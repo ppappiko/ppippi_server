@@ -163,11 +163,21 @@ final class GearCard {
 
     private static final int COMMON = 0xff66bb53;
 
+    /** 악세서리 등급 = 옵션 줄 중 가장 높은 등급 ([레어] ... 1단계, [에픽] ... 2단계·보스 전용), 줄이 없으면 -1 (일반). */
+    private static int accessoryGrade(ItemStack stack) {
+        int best = -1;
+        for (String l : lore(stack)) {
+            Matcher m = LINE.matcher(l);
+            if (m.matches()) best = Math.max(best, gradeIndex(m.group(1)));
+        }
+        return best;
+    }
+
     /** Card of a non-gear server item: same header (icon, name, rarity, category) + the lore as a description panel. 재료 = 레어 colour. */
     static void drawItem(GuiGraphics g, Font font, ItemStack stack, int mx, int my, int sw, int sh) {
         String category = category(stack);
-        boolean rare = category.equals("재료");
-        int accent = rare ? GRADE_COL[0] : COMMON;
+        int grade = category.equals("재료") ? 0 : category.equals("악세서리") ? accessoryGrade(stack) : -1;
+        int accent = grade >= 0 ? GRADE_COL[grade] : COMMON;
         String name = ChatFormatting.stripFormatting(stack.getHoverName().getString());
         List<net.minecraft.util.FormattedCharSequence> desc = new ArrayList<>();
         for (Component c : stack.getOrDefault(DataComponents.LORE, ItemLore.EMPTY).lines()) {
@@ -208,7 +218,7 @@ final class GearCard {
         g.pose().scale(1.15f, 1.15f, 1f);
         g.drawString(font, name, 0, 0, accent, true);
         g.pose().popPose();
-        g.drawString(font, rare ? GRADES[0] : "일반", 44, 24, accent, false);
+        g.drawString(font, grade >= 0 ? GRADES[grade] : "일반", 44, 24, accent, false);
         g.drawString(font, category, 44, 35, TEXT, false);
         if (descH > 0) {
             g.fill(8, descTop, w - 8, descTop + descH, 0xff181b20);
