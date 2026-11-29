@@ -88,6 +88,7 @@ final class RaidSorrow implements Listener {
 
     static final class Session {
         int gate = 1;
+        int bgmTick;
         boolean solo; // admin solo test: no party size check, pair mechanics accept one player, no reward / clear record
         final Set<UUID> members = new LinkedHashSet<>();
         final Set<UUID> dead = new HashSet<>();
@@ -126,7 +127,7 @@ final class RaidSorrow implements Listener {
         c.addDefault(P + "rules.vessel-range", 5.0);        // 눈물 성배가 가호를 바꾸는 범위
         c.addDefault(P + "rules.vessel-cooldown-seconds", 50); // 눈물 성배 재사용 대기 (가호 60초보다 조금 짧게)
         c.addDefault(P + "rules.shield-range", 3.5);        // 수정 보호막 반지름: 이 안에서 쳐야 한다
-        c.addDefault(P + "rules.crystal-hp", 12000);         // 통곡 수정 체력 (가호자 + 일반이 함께 칠 때만 들어감, 인원 보정)
+        c.addDefault(P + "rules.crystal-hp", 1);             // 통곡 수정 체력: 1 = 가호자 + 일반이 함께 한 대 치면 깨진다 (인원 보정)
         c.addDefault(P + "rules.crystal-seconds", 30);      // 시간 제한 있는 수정 (1관문)
         c.addDefault(P + "mob.hp-per-extra-player-pct", 10);
         c.addDefault(P + "mob.hp.wailer", 9000);
@@ -152,13 +153,15 @@ final class RaidSorrow implements Listener {
         c.addDefault(P + "mob.damage.wizard", 170);
         c.addDefault(P + "mob.damage.knight-cannon", 340);
         c.addDefault(P + "mob.damage.keeper", 320);
-        c.addDefault(P + "mob.damage.ogre-beam", 240);       // 비탄의 거인이 멀리 있는 대상에게 얼굴에서 쏘는 레이저 구체          // 문지기 점프 쌍검 내려찍기
+        c.addDefault(P + "mob.damage.ogre-beam", 40);        // 비탄의 거인 원거리 연사: 한 발 피해 (기관총처럼 mob.ogre-burst-shots 발)
+        c.addDefault(P + "mob.ogre-burst-shots", 12);
+        c.addDefault(P + "mob.ogre-burst-interval-ticks", 3);       // 비탄의 거인이 멀리 있는 대상에게 얼굴에서 쏘는 레이저 구체          // 문지기 점프 쌍검 내려찍기
         c.addDefault(P + "mob.knight-front-armor-pct", 60);
         c.addDefault(P + "g1.time-limit-minutes", 25);
         c.addDefault(P + "g1.phases", 4);
         c.addDefault(P + "g1.trickle-max", 3);              // (예전 구역 방식, 사용 안 함)
-        c.addDefault(P + "g1.wave-seconds", 13);            // 몬스터 소환 간격 (초)
-        c.addDefault(P + "g1.wave-count", 3);               // 한 번에 소환되는 몬스터 수
+        c.addDefault(P + "g1.wave-seconds", 2);             // 몬스터 소환 간격 (초)
+        c.addDefault(P + "g1.wave-count", 1);               // 한 번에 소환되는 몬스터 수
         c.addDefault(P + "g1.crystal-count", 2);            // 한 번에 나오는 통곡 수정 수 (보석 자리 5곳 중 랜덤)
         c.addDefault(P + "g1.crystal-delay-seconds", 10);   // 거인이 나오고 수정까지
         c.addDefault(P + "g2.time-limit-minutes", 25);
@@ -190,7 +193,8 @@ final class RaidSorrow implements Listener {
         c.addDefault(P + "g3.gate.stun-seconds", 12);
         c.addDefault(P + "g3.gate.hand-hits", 3);
         c.addDefault(P + "g3.gate.fireball-interval-seconds", 1);
-        c.addDefault(P + "g3.dps.stagger-seconds", 15);
+        c.addDefault(P + "g3.dps.stagger-seconds", 10);      // 진짜 군주가 제자리에서 기절해 있는 시간 (흩어진 인원이 모이는 시간)
+        c.addDefault(P + "g3.gate.idle-fireball-seconds", 4); // 문지기가 서 있는 동안 군주가 화염구를 던지는 간격
         c.addDefault(P + "g3.dps.seconds", 10);
         c.addDefault(P + "g3.hands.seconds", 15);
         // 손 페이지 = 영혼 촉수 기둥: 기둥이 다 살아 있으면 charge-seconds 만에 보석이 가득 차서 전멸
@@ -657,6 +661,8 @@ final class RaidSorrow implements Listener {
         try {
             voteTick(s);
             if (session != s || s.vote != null) return;
+            if ((s.stage == Stage.FIGHT || s.stage == Stage.CLEARED) && ++s.bgmTick % 100 == 1)   // 관문 배경음악 (PipiFacilities RaidMusic): 1관문 ambient · 2관문 tension · 3관문 action
+                for (Player p : online(s)) if (p.getWorld().getName().equals(SorrowMap.WORLD)) p.sendMessage("PIPI_BGM:" + s.gate);
             if (s.stage == Stage.FIGHT && s.fight != null) s.fight.tick();
             else if (s.stage == Stage.CLEARED) {
                 if (--s.clearTimer <= 0) endSession(s, "§7관문이 끝나 거주지로 돌아갑니다.");

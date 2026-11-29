@@ -42,15 +42,15 @@ public final class PipiLife extends JavaPlugin implements Listener {
         ANGELPIG(EntityType.PIG, "천사픽", Facility.FARM, 2, "flower_forest"),
         FROG(EntityType.FROG, "가마", Facility.LUMBER, 2, "mangrove_swamp"),
         SUNLIZARD(EntityType.AXOLOTL, "파로", Facility.FARM, 3, "stony_peaks"),
-        VAMPBAT(EntityType.BAT, "블벳", Facility.TRANSPORT, 1, "fortress"),
+        VAMPBAT(EntityType.BAT, "블벳", Facility.TRANSPORT, 1, "wild_se"),   // 남동 대륙 (운반 해금 후 낮은 확률)
         COW(EntityType.COW, "젖소", Facility.RANCH, 2, "meadow"),
         // ---- 적성 기획 (2026-11-27): 1레벨 = 흔한 바이옴 + 채집지, 2레벨 = 채집지 3곳, 3레벨 = 남동(농사·가공) / 북동(벌목·채광)
-        SQUIRREL(EntityType.FOX, "도토리", Facility.FARM, 1, "birch_forest"),
+        SQUIRREL(EntityType.FOX, "도토리", Facility.FARM, 1, "forest"),
         BEAVER(EntityType.RABBIT, "댐돌이", Facility.LUMBER, 1, "river"),
-        WOODPECKER(EntityType.PARROT, "딱따구", Facility.LUMBER, 1, "taiga"),
+        WOODPECKER(EntityType.PARROT, "딱따구", Facility.LUMBER, 1, "forest"),
         HEDGEHOG(EntityType.ARMADILLO, "뾰족", Facility.MINE, 1, "plains"),
         HERMITCRAB(EntityType.TURTLE, "집게", Facility.MINE, 1, "beach"),
-        MONKEY(EntityType.OCELOT, "망고", Facility.CRAFT, 1, "savanna"),
+        MONKEY(EntityType.OCELOT, "망고", Facility.CRAFT, 1, "plains"),
         HAMSTER(EntityType.RABBIT, "토실", Facility.CRAFT, 1, "plains"),
         OSTRICH(EntityType.CHICKEN, "깃털이", Facility.FARM, 2, "savanna"),
         BEE(EntityType.BEE, "꿀벌찌", Facility.FARM, 2, "flower_forest"),
@@ -98,10 +98,15 @@ public final class PipiLife extends JavaPlugin implements Listener {
          * se (천상계), or "deepdark" (딥 다크 시티). 1·2레벨 in all three regions; 3레벨 농사·가공 in se, 벌목·채광 in ne; 두류 only in the 딥 다크 시티.
          */
         java.util.Set<String> spawnRegions() {
-            if (this == MOLE) return java.util.Set.of("deepdark");
-            if (aptitude == Facility.TRANSPORT) return java.util.Set.of();
+            if (this == MOLE) return java.util.Set.of("deepdark", "nw");   // 2레벨 중 유일하게 딥 다크 시티 + 북서 대륙
+            if (aptitude == Facility.TRANSPORT) return java.util.Set.of("se");   // 블벳: 남동 대륙
             if (level <= 2) return java.util.Set.of("nw", "ne", "se");
-            return aptitude == Facility.FARM || aptitude == Facility.CRAFT ? java.util.Set.of("se") : java.util.Set.of("ne");
+            // 3레벨: 적성(농사·벌목·채광·제작)을 섞어 세 대륙에 나눔
+            return switch (this) {
+                case DEER, TORTOISE, RACCOON -> java.util.Set.of("nw");        // 북서: 벌목 · 채광 · 제작
+                case MOONBEAR, RHINO, SUNLIZARD -> java.util.Set.of("ne");     // 북동: 벌목 · 채광 · 농사
+                default -> java.util.Set.of("se");                             // 남동: 포포(제작) · 뭉게(농사)
+            };
         }
         /** 방목 적성: can graze in a ranch (as a second aptitude for 썬더쉽 / 해달수). */
         /** Name used in commands and tab completion (바라 keeps the internal id REDPANDA for saved data). */
@@ -4184,10 +4189,10 @@ public final class PipiLife extends JavaPlugin implements Listener {
         return true;
     }
     boolean bossCleared(UUID id, String boss) { return town != null && town.bossCleared(id, boss); }
-    /** 탑승 적성: listed in config mounts.allowed (empty list = every pet). */
+    /** Extra 탑승 적성 beyond Pet.rideLevel: pets listed in config mounts.allowed (empty list = none). */
     boolean rideable(Pet pet) {
         List<String> list = getConfig().getStringList("mounts.allowed");
-        return list.isEmpty() || list.contains(pet.name().toLowerCase(Locale.ROOT));
+        return list.contains(pet.name().toLowerCase(Locale.ROOT));
     }
 
     /** Wild only: the residence is reachable just through a 귀환석 (starts its channel). False when not started. */

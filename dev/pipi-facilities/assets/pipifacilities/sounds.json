@@ -1,0 +1,71 @@
+{
+  "work_farm": {
+    "sounds": [
+      {
+        "name": "pipifacilities:farm",
+        "stream": false,
+        "attenuation_distance": 12
+      }
+    ]
+  },
+  "work_mine": {
+    "sounds": [
+      {
+        "name": "pipifacilities:mine",
+        "stream": false,
+        "attenuation_distance": 12
+      }
+    ]
+  },
+  "work_lumber": {
+    "sounds": [
+      {
+        "name": "pipifacilities:lumber",
+        "stream": false,
+        "attenuation_distance": 12
+      }
+    ]
+  },
+  "work_eat": {
+    "sounds": [
+      {
+        "name": "pipifacilities:eat",
+        "stream": false,
+        "attenuation_distance": 12
+      }
+    ]
+  },
+  "work_craft": {
+    "sounds": [
+      {
+        "name": "pipifacilities:craft",
+        "stream": false,
+        "attenuation_distance": 12
+      }
+    ]
+  },
+  "bgm_gate1": {
+    "sounds": [
+      {
+        "name": "minecraft:music/game/nether/soulsand_valley/so_below",
+        "stream": true
+      }
+    ]
+  },
+  "bgm_gate2": {
+    "sounds": [
+      {
+        "name": "minecraft:music/game/deeper",
+        "stream": true
+      }
+    ]
+  },
+  "bgm_gate3": {
+    "sounds": [
+      {
+        "name": "minecraft:music/game/end/boss",
+        "stream": true
+      }
+    ]
+  }
+}

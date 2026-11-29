@@ -110,7 +110,7 @@ final class CustomPets implements Listener {
   List<PipiLife.Pet> pool=new ArrayList<>();for(PipiLife.Pet pet:PipiLife.Pet.values())if(pet.spawnRegions().contains("deepdark"))pool.add(pet);
   if(pool.isEmpty())return;
   PipiLife.Pet pet=pool.get(rnd.nextInt(pool.size()));
-  if(rnd.nextDouble()>=levelChance(pet.level))return;
+  if(rnd.nextDouble()>=plugin.getConfig().getDouble("pet-spawn.deepdark-chance",.15))return;   // 딥 다크 시티 두류: 시도마다 15%
   double angle=rnd.nextDouble()*Math.PI*2,radius=12+rnd.nextDouble()*20;
   Location spot=undergroundSpot(world,player.getLocation().getBlockX()+(int)Math.round(Math.cos(angle)*radius),player.getLocation().getBlockZ()+(int)Math.round(Math.sin(angle)*radius),player.getLocation().getBlockY());
   if(spot==null)return;
@@ -152,7 +152,7 @@ final class CustomPets implements Listener {
   for(PipiLife.Pet pet:PipiLife.Pet.values()){
    if(allowed!=null&&!allowed.contains(pet.name().toLowerCase(Locale.ROOT)))continue;
    if(pet.netherPlace()){if(pet.place.equals("fortress")&&!fortress)continue;if(pet.place.equals("bastion")&&!bastion)continue;transport.add(pet);}
-   else if(region!=null){if(pet.spawnRegions().contains(region))normal.add(pet);}
+   else if(region!=null){if(pet.spawnRegions().contains(region))(pet.transport()?transport:normal).add(pet);}   // 운반 펫은 해금 후 낮은 확률로
    else if(pet.level==1&&pet.place.equals(biome))normal.add(pet);
   }
   if(!transport.isEmpty()&&transportUnlocked&&rnd.nextDouble()<transportChance)return transport.get(rnd.nextInt(transport.size()));

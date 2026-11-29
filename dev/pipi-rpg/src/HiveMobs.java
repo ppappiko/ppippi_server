@@ -15,9 +15,9 @@ import org.bukkit.util.Vector;
  *  - acolyte 군체 사도: keeps ~10 blocks away, fires a 3-shot burst of small fire bolts from its arm cannon.
  *  - knight  통곡 기사: charges its blue siege cannon and fires a slow orb that explodes (area); bashes players that come close.
  *            Its front armour soaks most damage: hit it from behind or the side.
- *  - wizard  군체 주술사: floats ~12 blocks away and hurls two slowly homing fireballs, one from each hand.
+ *  - wizard  군체 주술사: floats ~12 blocks away and hurls two straight fireballs, one from each hand.
  *  - ogre    비탄의 거인: about three players tall. Close: raises both fists and pounds the ground in front (area + knockback).
- *            Far: charges and fires a fast laser-like orb from the middle of its face (mob.damage.ogre-beam).
+ *            Far: charges, then fires a machine-gun burst of small orbs from the middle of its face (mob.ogre-burst-shots x mob.damage.ogre-beam).
  *  - keeper  문지기 (3관문): short fat brute with two swords. Signature attack: leaps at a player with both swords raised and
  *            slams them down together where it lands (area around the landing + knockback).
  *            Holds still while its AI is off (stunned).
@@ -175,7 +175,7 @@ final class HiveMobs {
             case "keeper" -> { if (d < 14 && b.e.hasLineOfSight(t)) start(b, 27); }
             case "ogre" -> {
                 if (d < 5.5) start(b, 20);
-                else if (d < 30 && b.e.hasLineOfSight(t)) { b.atk = 200; act(b.e, 3, 16); w.playSound(b.e.getLocation(), Sound.ENTITY_GUARDIAN_ATTACK, SoundCategory.HOSTILE, 1.6f, .6f); }
+                else if (d < 30 && b.e.hasLineOfSight(t)) { b.atk = 200; act(b.e, 3, 10 + Math.max(1, raid.ci("mob.ogre-burst-shots")) * Math.max(1, raid.ci("mob.ogre-burst-interval-ticks"))); w.playSound(b.e.getLocation(), Sound.ENTITY_GUARDIAN_ATTACK, SoundCategory.HOSTILE, 1.6f, .6f); }
             }
             default -> { }
         }
@@ -250,7 +250,7 @@ final class HiveMobs {
                 if (a % 3 == 0) for (int s = -1; s <= 1; s += 2) w.spawnParticle(Particle.FLAME, muzzle(b, 1.75, .7, .34 * s), 1, .08, .08, .08, .01);
                 if ((a == 6 || a == 14) && t != null) {
                     Location from = muzzle(b, 1.85, .95, a == 6 ? .34 : -.34);
-                    shoot(b, from, aimAt(t, from, 0), .55, .07, 1.8, raid.cd("mob.damage.wizard"), .8,
+                    shoot(b, from, aimAt(t, from, 0), .55, 0, 1.8, raid.cd("mob.damage.wizard"), .8,   // straight (no homing)
                         Color.fromRGB(255, 120, 30), Particle.FLAME, 1.6f, Sound.ENTITY_GHAST_SHOOT);
                 }
                 if (a >= 24) done(b, 45 + rnd.nextInt(25));
@@ -287,16 +287,17 @@ final class HiveMobs {
                 if (a >= 27) { b.burst = false; done(b, 45 + rnd.nextInt(25)); }
             }
             case "ogre" -> {
-                if (a >= 200) { // face beam: charge at the face (0-9), fire a fast orb at tick 10
-                    int k = a - 200;
+                if (a >= 200) { // face gun: charge at the face (0-9), then a machine-gun burst of small purple orbs (straight, re-aimed per shot)
+                    int k = a - 200, shots = Math.max(1, raid.ci("mob.ogre-burst-shots")), gap = Math.max(1, raid.ci("mob.ogre-burst-interval-ticks"));
                     Location face = muzzle(b, 1.25, .8, 0);
                     if (k < 10 && k % 2 == 0) {
                         w.spawnParticle(Particle.END_ROD, face, 3, .15, .15, .15, .01);
                         w.spawnParticle(Particle.DUST, face, 4, .25, .25, .25, 0, new Particle.DustOptions(Color.fromRGB(205, 165, 255), 1.4f), true);
                     }
-                    if (k == 10 && t != null) shoot(b, face, aimAt(t, face, 0), 1.7, 0, 0, raid.cd("mob.damage.ogre-beam"), .9,
-                        Color.fromRGB(215, 180, 255), Particle.END_ROD, 1.7f, Sound.ENTITY_SHULKER_SHOOT);
-                    if (k >= 16) done(b, 40 + rnd.nextInt(30));
+                    if (k >= 10 && (k - 10) % gap == 0 && (k - 10) / gap < shots && t != null)
+                        shoot(b, face, aimAt(t, face, rnd.nextDouble(-.12, .12)), 1.4, 0, 0, raid.cd("mob.damage.ogre-beam"), .7,
+                            Color.fromRGB(215, 180, 255), Particle.END_ROD, 1.1f, Sound.ENTITY_SHULKER_SHOOT);
+                    if (k >= 10 + shots * gap + 4) done(b, 40 + rnd.nextInt(30));
                     return;
                 }
                 // both fists raised (ticks 0-10), pounded down in front at tick 12

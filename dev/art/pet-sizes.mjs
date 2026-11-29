@@ -1,7 +1,7 @@
 // In-game render scale per pet (model size multiplier). Keep in sync with PipiPets.SIZE (hitbox + renderer).
 // 2026-11-20: sized by concept / real-world animal size (a fox is small, a cow is big), recomputed after the
 // creature-collector style remodel so each pet keeps its target height (player = 1.8 blocks): scale = target * 16 / model px.
-// imugi keeps 2 (its hitbox is fixed and the mount seat is tuned for it).
+// (이무기는 삭제된 펫, 2026-11-29)
 export const SIZE = {
   // 작은 동물 (≈0.4~0.6 블록)
   sparrow: .43, bee: .55, hamster: .5, fairy: .6, woodpecker: .55, rabbit: .52, ferret: .53, mole: .45, squirrel: .51, hedgehog: .61, hermitcrab: .62, owl: .63, frog: .71,

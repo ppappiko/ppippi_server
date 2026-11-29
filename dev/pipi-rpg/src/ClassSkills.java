@@ -973,29 +973,40 @@ final class ClassSkills implements Listener {
 
     // ---------------------------------------------------------------- warrior
 
+    /**
+     * Warrior basic: a small 검기 난사 - the crimson crescent (fx_ult_crescent) sweeps around the warrior and cuts every enemy within
+     * 6 blocks (same as 검기 난사; all directions, no aim cone), then sweeps back the other way 5 ticks later. 55% x 2 per attack.
+     */
     private void warriorBasic(Player p) {
         Location eye = p.getEyeLocation();
         Vector dir = eye.getDirection().normalize();
         World w = p.getWorld();
-        Vector side = new Vector(-dir.getZ(), 0, dir.getX());
-        if (side.lengthSquared() > 0) side.normalize();
-        // 분신 무기: a glowing red copy of the sword appears in front of the warrior and does the swing
-        Location far = eye.clone().add(dir.clone().multiply(8.1)).add(0, -.25, 0); // at the edge of the 9-block reach, out of the way
+        final double reach = 6;   // same radius as 검기 난사
         final boolean first = flip;
+        final float yaw = (float) Math.atan2(dir.getX(), dir.getZ());
         phantomAct(p, Job.WARRIOR, first);
-        lineSlash(far, dir, side, first);
-        Bukkit.getScheduler().runTaskLater(plugin, () -> { // second hit: the sword cuts back the other way
+        basicSweep(p, yaw, first ? 1f : -1f, reach);
+        Bukkit.getScheduler().runTaskLater(plugin, () -> { // second swing: the crescent sweeps back the other way
             if (!p.isOnline() || p.isDead()) return;
             phantomAct(p, Job.WARRIOR, !first);
-            lineSlash(far, dir, side, !first);
-            snd(p.getWorld(), far, Sound.ENTITY_PLAYER_ATTACK_SWEEP, .5f, 1.3f);
+            basicSweep(p, yaw + (float) Math.PI, first ? -1f : 1f, reach);
+            snd(p.getWorld(), p.getLocation(), Sound.ENTITY_PLAYER_ATTACK_SWEEP, .5f, 1.3f);
         }, 5);
         flip = !flip;
         snd(w, eye, Sound.ENTITY_PLAYER_ATTACK_SWEEP, .7f, flip ? 1.1f : 1f);
         double dmg = power(p, Job.WARRIOR) * BASIC_WARRIOR;
-        for (LivingEntity target : near(p, eye, 9)) { // reach 9 blocks (x1.5)
-            Vector rel = target.getBoundingBox().getCenter().subtract(eye.toVector());
-            if (rel.lengthSquared() > 0 && dir.dot(rel.clone().normalize()) >= .35) burst(p, target, dmg, 2); // 55% x 2
+        for (LivingEntity target : near(p, p.getLocation().add(0, 1, 0), reach)) burst(p, target, dmg, 2); // 55% x 2, everyone in reach
+    }
+
+    /** One basic-attack crescent around the warrior (same look as 검기 난사, sized to {@code reach}) with embers off the rim. */
+    private void basicSweep(Player p, float yaw, float spin, double reach) {
+        World w = p.getWorld();
+        Location at = p.getLocation().add(0, .8, 0);
+        crescentSweep(at, yaw, 0, spin, (float) (4.2 * reach / 6));
+        for (int n = 0; n < 6; n++) {
+            double a = yaw + (n - 2.5) * .35;
+            Location rim = at.clone().add(Math.sin(a) * (reach - .4), 0, Math.cos(a) * (reach - .4));
+            w.spawnParticle(Particle.DUST, rim, 1, .12, .12, .12, 0, new Particle.DustOptions(n % 2 == 0 ? Color.fromRGB(255, 214, 140) : Color.fromRGB(255, 70, 40), 1f));
         }
     }
 
@@ -1241,7 +1252,7 @@ final class ClassSkills implements Listener {
     private void seek(Player p) {
         Location eye = p.getEyeLocation();
         Vector dir = aimDir(p, eye, 20);
-        List<LivingEntity> targets = near(p, p.getLocation(), 20);
+        List<LivingEntity> targets = aimNear(p, p.getLocation(), 20);
         targets.sort(Comparator.comparingDouble(t -> t.getLocation().distanceSquared(p.getLocation())));
         double dmg = power(p, Job.MAGE) * 1.2;
         World w = p.getWorld();
@@ -1342,7 +1353,7 @@ final class ClassSkills implements Listener {
             if (cur[0] != null && (!cur[0].isValid() || cur[0].isDead())) {
                 cur[0] = null;
                 double best = 100;
-                for (LivingEntity t : near(p, pos, 10)) { double dd = t.getLocation().distanceSquared(pos); if (dd < best) { best = dd; cur[0] = t; } }
+                for (LivingEntity t : aimNear(p, pos, 10)) { double dd = t.getLocation().distanceSquared(pos); if (dd < best) { best = dd; cur[0] = t; } }
             }
             Location goal = cur[0] != null ? cur[0].getBoundingBox().getCenter().toLocation(w) : aimed;
             if (goal != null) {
@@ -1967,7 +1978,7 @@ final class ClassSkills implements Listener {
             w.spawnParticle(Particle.CLOUD, pos, 1, .15, .15, .15, .01);
             w.spawnParticle(Particle.DUST, pos, 1, .2, .2, .2, 0, new Particle.DustOptions(Color.fromRGB(160, 240, 210), 1f));
             if (i % 10 == 9) {
-                List<LivingEntity> targets = near(p, p.getLocation(), 25);
+                List<LivingEntity> targets = aimNear(p, p.getLocation(), 25);
                 targets.sort(Comparator.comparingDouble(t -> t.getLocation().distanceSquared(p.getLocation())));
                 if (!targets.isEmpty()) {
                     LivingEntity t = targets.get(0);
@@ -2020,7 +2031,7 @@ final class ClassSkills implements Listener {
                 Location from = at[rnd.nextInt(5)];
                 Vector d = look.clone().rotateAroundY(Math.toRadians(rnd.nextDouble(-3, 3)));
                 LivingEntity lock = null; double best = Double.MAX_VALUE;
-                for (LivingEntity t : near(p, from, 25)) {
+                for (LivingEntity t : aimNear(p, from, 25)) {
                     Vector rel = t.getBoundingBox().getCenter().subtract(from.toVector());
                     double score = rel.length() - 8 * look.dot(rel.clone().normalize());
                     if (score < best) { best = score; lock = t; }
@@ -2082,7 +2093,7 @@ final class ClassSkills implements Listener {
             }
             if (i % 20 == 19) {
                 Location pl = p.getLocation();
-                List<LivingEntity> targets = near(p, pl, 25);
+                List<LivingEntity> targets = aimNear(p, pl, 25);
                 targets.sort(Comparator.comparingDouble(t -> t.getLocation().distanceSquared(pl)));
                 if (!targets.isEmpty()) phoenixFireball(p, now.clone(), targets.get(0), dmg);
             }
@@ -2996,7 +3007,7 @@ final class ClassSkills implements Listener {
         Vector f = look.clone().setY(0);
         if (f.lengthSquared() < 1e-6) f = new Vector(0, 0, 1); else f.normalize();
         Vector right = new Vector(-f.getZ(), 0, f.getX());
-        return p.getEyeLocation().add(right.multiply(-1.15)).add(f.multiply(1.6)).add(0, -.2, 0);
+        return p.getEyeLocation().add(right.multiply(-.6)).add(f.multiply(.75)).add(0, -.25, 0);   // close to the body so point-blank targets are not behind the launch point
     }
 
     /** Archer basic: the green phantom bow beside the archer shoots a green arrow at the aimed point (45% x 2, 25 blocks). */
@@ -3059,7 +3070,7 @@ final class ClassSkills implements Listener {
         run(4, 25, i -> {
             if (!ready(p, w)) return true;
             Location c = p.getLocation();
-            List<LivingEntity> foes = near(p, c, 11.7);
+            List<LivingEntity> foes = aimNear(p, c, 11.7);
             for (int k = 0; k < 2; k++) {
                 Location at;
                 if (!foes.isEmpty()) at = foes.get(rnd.nextInt(foes.size())).getLocation(); // homing: an enemy nearby is always struck
@@ -3237,6 +3248,9 @@ final class ClassSkills implements Listener {
     }
 
     private boolean autoAim() { return plugin.getConfig().getBoolean("combat.auto-aim", true); }
+
+    /** Enemies in range that homing / auto-targeting skills may pick (never raid orbs, vessels, crystals: pipi_noaim). */
+    private List<LivingEntity> aimNear(Player p, Location c, double r) { List<LivingEntity> o = near(p, c, r); o.removeIf(t -> !aimable(p, t)); return o; }
 
     /** Valid auto-aim candidate: an enemy that is not one of the caster's own entities. */
     private boolean aimable(Player p, Entity e) {

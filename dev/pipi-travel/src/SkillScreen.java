@@ -30,7 +30,7 @@ final class SkillScreen extends Screen {
     // per tab: [0] basic, [1] skills (6 equippable general, 3 buffs (pick 1), shield) or dash, [2] ultimates (pick 1)
     private static final List<List<List<Skill>>> DATA = List.of(
         List.of(
-            List.of(new Skill("w_basic", "가르기", "좌클릭", "0.5초", "55% × 2", "앞에 빨간 분신 검이 나타나 전방 6칸 부채꼴을 휘둘러 베고 사라집니다.")),
+            List.of(new Skill("w_basic", "가르기", "좌클릭", "0.5초", "55% × 2", "빨간 분신 검이 나타나 검기 초승달로 주변을 한 바퀴 휩쓸어 반경 6칸 안의 모든 적을 벱니다.")),
             List.of(
                 new Skill("w_rush", "돌진 베기", EQUIP, "4초", "60% × 3", "전방으로 약 8칸 대쉬하며 지나친 모든 적을 벱니다."),
                 new Skill("w_whirl", "회오리 베기", EQUIP, "5초", "40% × 4", "반경 6칸을 360도로 휩쓸어 벱니다."),

@@ -1,0 +1,33 @@
+{
+  "packVersion": "2026.11.30-1",
+  "minecraft": "1.21.1",
+  "neoforge": "21.1.192",
+  "news": [
+    {
+      "date": "2026-11-30",
+      "title": "삐삐서버 전용 런처 오픈!",
+      "body": "플레이 버튼 하나로 설치부터 서버 접속까지. 문제가 있으면 디스코드로 알려 주세요."
+    }
+  ],
+  "mods": [
+    {
+      "file": "PipiFacilities-1.0.91.jar",
+      "url": "https://github.com/OWNER/REPO/releases/download/modpack-latest/PipiFacilities-1.0.91.jar",
+      "sha1": "7f91956105ade11d0e95f5985ac269a7c682d964",
+      "size": 2763540
+    },
+    {
+      "file": "PipiTravel-1.4.143.jar",
+      "url": "https://github.com/OWNER/REPO/releases/download/modpack-latest/PipiTravel-1.4.143.jar",
+      "sha1": "c9db5130a6f75de7aa633ed621d876c4f5cf58b5",
+      "size": 806706
+    },
+    {
+      "file": "voicechat-neoforge-1.21.1-2.6.27.jar",
+      "url": "https://github.com/OWNER/REPO/releases/download/modpack-latest/voicechat-neoforge-1.21.1-2.6.27.jar",
+      "sha1": "8aded3a22614a8e1641973623e7817dccea513fa",
+      "size": 4936802
+    }
+  ],
+  "config": []
+}
