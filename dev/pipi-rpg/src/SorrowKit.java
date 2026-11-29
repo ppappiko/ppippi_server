@@ -474,6 +474,23 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
     }
 
     // ------------------------------------------------------------------ 눈물 성배 / 가호 구체
+    /** 가호 구체 자리: 경계선 가운데 (홀 중심에서 이 거리), 2관문 · 3관문 같은 자리. */
+    static final double ORB_R = 20;
+    /** 가호 구체도 1관문 눈물 성배 모델로 그린다 (조금 작게). */
+    static final float ORB_VESSEL_SCALE = 2.2f;
+
+    /** 눈물 성배 모델 (PipiFacilities fx_tear_vessel, feet at model y 0, centre = entity + scale / 2 up); null without the mod. */
+    static ItemDisplay vesselFx(World w, Location at, float scale) {
+        if (!(RaidSorrow.fxMaterial("tear_vessel") instanceof Material vm)) return null;
+        return w.spawn(at.clone().add(0, scale / 2, 0), ItemDisplay.class, d -> {
+            d.setItemStack(new ItemStack(vm));
+            d.setPersistent(false);
+            d.addScoreboardTag(RaidSorrow.FX);
+            d.setBrightness(new Display.Brightness(13, 13));
+            d.setTransformation(new Transformation(new Vector3f(), new Quaternionf(), new Vector3f(scale, scale, scale), new Quaternionf()));
+        });
+    }
+
     Bowl spawnBowl(Location at, String name, boolean orb, double range, boolean once, Consumer<List<Player>> after) {
         Bowl o = new Bowl(at.clone(), name, orb, range, once, after);
         o.hb = w.spawn(at, Shulker.class, e -> {
@@ -491,7 +508,9 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
             var sc = e.getAttribute(Attribute.GENERIC_SCALE);
             if (sc != null) sc.setBaseValue(orb ? 2.2 : 3.0);   // 눈물 성배: 3 x 3
         });
-        if (orb) {
+        if (orb && vesselFx(w, at, ORB_VESSEL_SCALE) instanceof ItemDisplay vd) {
+            o.fx = vd;   // 가호 구체 = 작은 눈물 성배
+        } else if (orb) {
             Material m = RaidSorrow.fxMaterial("orb");
             ItemStack item = new ItemStack(m != null ? m : Material.HEART_OF_THE_SEA);
             o.fx = w.spawn(at.clone().add(0, 1.3, 0), ItemDisplay.class, d -> {
@@ -524,7 +543,7 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
             });
         }
         if (!orb) o.ring = floorRing(w, at, (float) range);
-        o.label = w.spawn(at.clone().add(0, orb ? 3.4 : 3.7, 0), TextDisplay.class, d -> {
+        o.label = w.spawn(at.clone().add(0, orb ? ORB_VESSEL_SCALE + 1.2 : 3.7, 0), TextDisplay.class, d -> {
             d.setPersistent(false);
             d.addScoreboardTag(RaidSorrow.FX);
             d.setBillboard(Display.Billboard.CENTER);
@@ -582,7 +601,7 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
                 w.spawnParticle(Particle.DUST, c.getX() + o.range * Math.sin(ph) * Math.cos(th), c.getY() + o.range * Math.cos(ph), c.getZ() + o.range * Math.sin(ph) * Math.sin(th), 1, 0, 0, 0, 0, d, true);
             }
             if (!o.orb) w.spawnParticle(Particle.SOUL_FIRE_FLAME, o.at.clone().add(0, 1.35, 0), 2, .35, .3, .35, .01, null, true);
-            if (o.orb && o.fx != null && o.fx.isValid() && ft % 20 == 0) {
+            if (o.orb && o.fx != null && o.fx.isValid() && ft % 20 == 0 && !(o.fx instanceof ItemDisplay idp && idp.getItemStack().getType() == RaidSorrow.fxMaterial("tear_vessel"))) {
                 o.fx.setInterpolationDelay(0);
                 o.fx.setInterpolationDuration(20);
                 o.fx.setTransformation(new Transformation(new Vector3f(), new Quaternionf().rotateY(ft * .03f), new Vector3f(2f, 2f, 2f), new Quaternionf()));

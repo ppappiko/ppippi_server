@@ -35,7 +35,7 @@ final class Mounts implements Listener {
         this.plugin = plugin;
         this.pets = pets;
         var c = plugin.getConfig();
-        c.addDefault("mounts.allowed", List.of("imugi"));   // 탑승 적성(rideLevel) 펫은 따로 허용
+        c.addDefault("mounts.allowed", List.of());   // 탑승 적성(rideLevel) 펫 외에 추가로 태울 펫 (비우면 없음)
         // Ridden pets are shown bigger than their walking size (render + hitbox, Attribute.GENERIC_SCALE). 1 = unchanged.
         c.addDefault("mounts.scale", Map.of("moonbear", 1.1, "tortoise", 1.2, "thundersheep", 1.2, "sunlizard", 1.3, "cow", 1.1));
         c.addDefault("mounts.default-speed", 0.3);
@@ -52,7 +52,7 @@ final class Mounts implements Listener {
 
     private ConfigurationSection cfg() { return plugin.getConfig().getConfigurationSection("mounts"); }
 
-    /** config mounts.allowed 가 비어 있으면 모든 펫, 아니면 적힌 펫(명령어 이름)만 탈 수 있다. */
+    /** 탑승 적성(rideLevel) 펫은 항상, 그 밖에는 config mounts.allowed 에 적힌 펫(명령어 이름)만 탈 수 있다. */
     private boolean allowed(PipiLife.Pet pet) {
         if (pet.rideLevel() > 0) return true;   // 탑승 적성 (PipiLife.Pet.rideLevel); config mounts.allowed can add more
         List<String> list = plugin.getConfig().getStringList("mounts.allowed");
@@ -105,7 +105,7 @@ final class Mounts implements Listener {
         if (sub.equals("test") && args.length == 3) {
             if (!player.isOp()) { player.sendMessage("§c관리자 전용 명령어입니다."); return true; }
             PipiLife.Pet pet = pet(args[2]);
-            if (pet == null) { player.sendMessage("펫 이름을 확인하세요. 예: /pipilife mount test imugi"); return true; }
+            if (pet == null) { player.sendMessage("펫 이름을 확인하세요. 예: /pipilife mount test tortoise"); return true; }
             return toggle(player, pet);
         }
         if (sub.equals("off")) { dismount(player, true); return true; }

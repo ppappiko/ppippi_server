@@ -9,8 +9,8 @@ import org.bukkit.potion.PotionEffectType;
 
 /**
  * 통곡의 왕좌 2관문 「비탄의 허상」 (the hall it shares with 3관문).
- *  - 시작: 허브의 군주를 한 번 치면 가호 장판과 함께 세 방에 보호막을 두른 비탄의 허상이 나타난다. 가호자 + 일반 인원이 허상의
- *    보호막 안에서 함께 치면 셋 중 하나만 남는다. 남은 허상의 방이 보스방, 시계 방향으로 다음 방이 가호방, 그다음이 일반방.
+ *  - 시작: 처음부터 세 방에 비탄의 허상이 하나씩 서 있다. 누구든 허상 하나를 치면 그 순간 레이드가 시작되어 셋 중 하나만 남고
+ *    (나머지 허상은 사라진다) 곧바로 방 사이에 장막이 내려온다. 남은 허상의 방이 보스방, 시계 방향으로 다음 방이 가호방, 그다음이 일반방.
  *  - 한 사이클 (방 사이는 통곡의 장막으로 막힘):
  *    1. 가호방 장판에서 한 명이 가호를 받고 각 방의 적을 정리. 빛나는 거인까지 쓰러뜨리면 가호방|일반방 경계에 가호 구체 ->
  *       구체에서 가호를 바꾸면 그 경계의 장막이 걷힌다.
@@ -20,7 +20,7 @@ import org.bukkit.potion.PotionEffectType;
  */
 final class SorrowDecoy extends SorrowKit {
     private enum St { OPEN, DECOYS, ROLES, S1, S2, S3, RESET }
-    private static final double ORB_R = 20, DECOY_REACH = 4.5, DECOY_SPLASH = 8;
+    private static final double ORB_R = SorrowKit.ORB_R, DECOY_REACH = 4.5, DECOY_SPLASH = 8;
 
     private St st = St.OPEN;
     private long stAt, nextTrickle, vulnerableEnd = -1;
@@ -59,12 +59,14 @@ final class SorrowDecoy extends SorrowKit {
     @Override public void begin(List<Player> on) {
         for (Player p : on) bar.addPlayer(p);
         scrubVeil();
+        SorrowMap.clearHubDais(w, gate);   // 가운데 제단 없음
         Location lord = hallAt(0, 0, 2.5);
         lordBody = prop("sorrow_body", Material.WITHER_SKELETON_SKULL, lord, 3.2f);
         handL = prop("sorrow_hand_l", Material.BONE, lord, 1.6f);
         handR = prop("sorrow_hand_r", Material.BONE, lord, 1.6f);
         lordHb = w.spawn(hallAt(0, 0, 1.2), Shulker.class, e -> {
             e.addScoreboardTag(RaidSorrow.VESSEL);
+            e.addScoreboardTag(NOAIM);   // 유도 스킬이 가운데 군주 판정으로 끌려가지 않게
             e.setAI(false);
             e.setSilent(true);
             e.setGravity(false);
@@ -77,29 +79,24 @@ final class SorrowDecoy extends SorrowKit {
             if (sc != null) sc.setBaseValue(2.4);
         });
         props.add(lordHb);
+        for (int z = 0; z < 3; z++) {
+            Mob d = spawnMob("decoy", hallAt(SorrowMap.ZONE[z], SorrowMap.ZONE_R, 0), false, z);
+            d.max = d.hp = Math.max(1, gd("hp.decoy-per-player") * Math.max(1, n));
+            d.shield = true;
+            d.e.setGlowing(true);
+            d.e.setAI(false);   // 서 있기만 한다: 누가 치면 시작
+            nameMob(d);
+        }
         say("허상들아, 나를 대신해 울어라. …감히 나를 칠 수 있겠느냐?");
-        all("§7허브의 §5군주§7를 한 번 치면 시작합니다. 세 방에 §5비탄의 허상§7이 나타나고, 가호 장판에서 가호를 받을 수 있습니다.");
-        all("§7허상의 보호막은 §a가호자 + 일반 인원§7이 §f보호막 안에서§7 함께 쳐야 벗겨집니다.");
-        titleAll("§5비탄의 허상", "§7허브의 군주를 한 번 치면 시작합니다");
+        all("§7세 방의 §5비탄의 허상§7 중 하나를 치면 시작합니다.");
+        titleAll("§5비탄의 허상", "§7허상 하나를 치면 시작합니다");
     }
 
     private void to(St next) { st = next; stAt = ft; }
 
     @Override void onOtherHit(Entity t, Player p, double dmg) {
         if (lordHb == null || !t.getUniqueId().equals(lordHb.getUniqueId())) return;
-        if (st != St.OPEN) { hint(p, "§7군주에게는 지금 공격이 통하지 않습니다. §5허상§7을 쫓으세요"); return; }
-        openedHit = true;
-        to(St.DECOYS);
-        w.playSound(lordHb.getLocation(), Sound.ENTITY_ELDER_GUARDIAN_CURSE, SoundCategory.HOSTILE, 2f, .8f);
-        say("셋 중 누가 나인지 맞혀 보아라.");
-        for (int z = 0; z < 3; z++) {
-            Mob d = spawnMob("decoy", hallAt(SorrowMap.ZONE[z], SorrowMap.ZONE_R, 0), false, z);
-            d.max = d.hp = Math.max(1, gd("hp.decoy-per-player") * Math.max(1, n));
-            d.shield = true;
-            d.e.setGlowing(true);
-            nameMob(d);
-        }
-        titleAll("§5허상 셋", "§7가호를 받고, 허상의 보호막 안에서 가호자 + 일반 인원이 함께 치세요");
+        hint(p, st == St.OPEN ? "§7세 방의 §5허상§7 중 하나를 치면 시작합니다" : "§7군주에게는 지금 공격이 통하지 않습니다. §5허상§7을 쫓으세요");
     }
 
     // ------------------------------------------------------------------ decoy shield
@@ -118,6 +115,7 @@ final class SorrowDecoy extends SorrowKit {
 
     @Override boolean onMobHit(Mob m, Player p, double dmg) {
         if (!m.kind.equals("decoy")) return false;
+        if (st == St.OPEN) { openedHit = true; w.playSound(m.e.getLocation(), Sound.ENTITY_ELDER_GUARDIAN_CURSE, SoundCategory.HOSTILE, 2f, .8f); chooseBoss(m); return true; }
         if (!m.shield) {
             if (st == St.S3) return false; // vulnerable: normal mob, only non-holders hurt it
             hint(p, "§7지금은 허상에게 공격이 통하지 않습니다");
@@ -164,10 +162,7 @@ final class SorrowDecoy extends SorrowKit {
         bless = (boss + 1) % 3;
         plain = (boss + 2) % 3;
         say("…하나는 진짜에 가깝지. 찾아낼 수 있을까?");
-        all("§5보스방: §f" + zoneName(boss) + " §8· §a가호방: §f" + zoneName(bless) + " §8· §7일반방: §f" + zoneName(plain));
-        all("§710초 뒤 방 사이에 §f통곡의 장막§7이 내려옵니다. 각자 방으로 흩어지세요. 가호 장판은 §a가호방§7에 생깁니다.");
-        titleAll("§5" + zoneName(boss) + " = 보스방", "§a가호방 " + zoneName(bless) + " §8· §7일반방 " + zoneName(plain));
-        to(St.ROLES);
+        startCycle();
     }
 
     // ------------------------------------------------------------------ cycle
@@ -190,6 +185,14 @@ final class SorrowDecoy extends SorrowKit {
         decoy.e.teleport(decoy.home);
         List<int[]> cols = new ArrayList<>();
         for (int[] c : SorrowMap.veilColumns(gate, true, 7)) if (!orbHole(c[0], c[1])) cols.add(c);
+        // 보스방에 남아 있으면 첫 가호 구체(가호방|일반방 경계)에 갈 수 없다: 장막이 내려오기 전에 가호방 / 일반방으로 옮긴다 (혼자 테스트는 항상 가호방)
+        List<Player> stuck = playersIn(boss);
+        for (int i = 0; i < stuck.size(); i++) {
+            int room = s.solo ? bless : playersIn(bless).size() <= playersIn(plain).size() ? bless : plain;
+            Player p = stuck.get(i);
+            p.teleport(hallAt(SorrowMap.ZONE[room] + (i % 3 - 1) * 4, SorrowMap.ZONE_R, 0).add(0, .1, 0));
+            p.sendMessage("§7보스방에서는 가호 구체로 갈 수 없어 §f" + zoneName(room) + "§7(으)로 옮겨졌습니다.");
+        }
         lowerVeil(null);
         raiseVeil(cols);
         b.cleanup();
@@ -357,7 +360,7 @@ final class SorrowDecoy extends SorrowKit {
 
     @Override String barText() {
         return switch (st) {
-            case OPEN -> "허브의 군주를 치세요";
+            case OPEN -> "허상 하나를 치면 시작";
             case DECOYS -> "허상의 보호막을 함께 벗기세요";
             case ROLES -> "각자 방으로";
             case S1 -> "사이클 " + cycle + " · 가호방에서 빛나는 거인까지" + (bowls.isEmpty() ? "" : " · 가호 구체!");

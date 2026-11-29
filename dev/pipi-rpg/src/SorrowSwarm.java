@@ -12,7 +12,7 @@ import org.joml.Vector3f;
  * 통곡의 왕좌 1관문 「군체 저지」 (hall 1), 2026-11-28 사용자 그림대로 다시 짠 판: 구역 없이 넓은 맵 하나.
  *  - 남쪽 U자 제단 안의 가호 마법진(연두)에 4초 서 있으면 가호를 받고 시작. 플레이어는 마법진 남쪽에 입장한다.
  *    가호 60초 -> 저주 -> 사망. 제단 안 눈물 성배를 가호자 + 일반 인원이 함께 치면 성배 주변 모두의 가호가 뒤바뀐다.
- *  - 몬스터는 빨간 원 5곳 중 랜덤 위치에 마법진이 떠오르며 소환된다: 13초마다 3마리 (g1.wave-seconds / wave-count).
+ *  - 몬스터는 빨간 원 5곳 중 랜덤 위치에 마법진이 떠오르며 소환된다: 2초마다 1마리 (g1.wave-seconds / wave-count).
  *  - 한 페이즈: 통곡 기사 2 (가호자만) -> 비탄의 거인 2 (빛나는 거인 = 가호자 / 일반 거인 = 일반 인원) -> 잠시 뒤 통곡 수정
  *    (보라 원 5곳 중 랜덤, 1블록 크기, 1~3블록 높이에 떠 있음, 체력 1: 보호막 안에서 가호자 + 일반 인원이 동시에 한 대씩 치면 깨진다;
  *    제한 시간 안에 못 깨면 전멸) -> 소환을 멈추고 남은 적을 모두 쓰러뜨리면 페이즈 끝. 페이즈 4번이면 클리어.
@@ -103,7 +103,7 @@ final class SorrowSwarm extends SorrowKit {
         titleAll("§5페이즈 " + phase + " / " + phases(), "§7통곡 기사가 나타납니다 · 가호자가 쓰러뜨리세요");
         to(St.KNIGHTS);
         waves = true;
-        nextWave = ft + secs("wave-seconds", 3);
+        nextWave = ft + secs("wave-seconds", 1);
         for (double[] sp : pick(SorrowMap.G1_SPAWNS, 2)) summon("knight", sp, true);
         say(phase == 1 ? "내 기사들이 길을 막는다." : "…아직이다. 군단은 끝이 없다.");
     }
@@ -152,7 +152,7 @@ final class SorrowSwarm extends SorrowKit {
 
     @Override void step() {
         long k = ft - stAt;
-        if (waves && st != St.WAIT && ft >= nextWave) { nextWave = ft + secs("wave-seconds", 3); wave(); }
+        if (waves && st != St.WAIT && ft >= nextWave) { nextWave = ft + secs("wave-seconds", 1); wave(); }
         placeLord();
         switch (st) {
             case WAIT -> { }

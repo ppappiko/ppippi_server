@@ -49,10 +49,17 @@ public final class HudBar {
             || id.equals(VanillaGuiLayers.FOOD_LEVEL) || id.equals(VanillaGuiLayers.EXPERIENCE_BAR) || id.equals(VanillaGuiLayers.EXPERIENCE_LEVEL);
     }
 
+    /** Riding a PipiFacilities pet: the vanilla jump meter and vehicle hearts are hidden. */
+    private static boolean onPet() {
+        var v = client().player.getVehicle();
+        return v != null && "pipifacilities".equals(net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(v.getType()).getNamespace());
+    }
+
     static void layerPre(RenderGuiLayerEvent.Pre event) {
         if (!hudOn()) return;
         var id = event.getName();
         if (replaced(id)) event.setCanceled(true);
+        else if (onPet() && (id.equals(VanillaGuiLayers.JUMP_METER) || id.equals(VanillaGuiLayers.VEHICLE_HEALTH))) event.setCanceled(true); // 펫 탑승: 점프바 / 펫 체력 숨김
         else if (id.equals(VanillaGuiLayers.AIR_LEVEL)) { // vanilla stacks the bubbles above food: lift them above our bar instead
             event.getGuiGraphics().pose().pushPose();
             event.getGuiGraphics().pose().translate(0, -16, 0);

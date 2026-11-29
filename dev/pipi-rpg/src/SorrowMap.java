@@ -208,7 +208,7 @@ final class SorrowMap {
         // hub: low dais (gate 1 keeps the middle free for the 눈물 성배)
         for (int dx = -HUB_R; dx <= HUB_R; dx++) for (int dz = -HUB_R; dz <= HUB_R; dz++) {
             double r = Math.hypot(dx, dz);
-            if (r <= 2.5 && gate != 1) set(cx + dx, FLOOR + 1, cz + dz, r > 1.5 ? accent : Material.CHISELED_POLISHED_BLACKSTONE);
+            // (2·3관문 가운데 제단은 없앴다: 그 자리에서 모두 함께 가호를 받는다)
 
         }
         int[] bl = bell(gate);
@@ -217,6 +217,18 @@ final class SorrowMap {
     }
 
     private static final BlockData AIR = Material.AIR.createBlockData();
+
+    /** Removes the old low dais in the middle of the gate 2/3 hall (maps built before it was dropped). */
+    static void clearHubDais(World w, int gate) {
+        int cx = hallX(gate), cz = hallZ(gate);
+        for (int dx = -3; dx <= 3; dx++) for (int dz = -3; dz <= 3; dz++) {
+            if (Math.hypot(dx, dz) > 2.6) continue;
+            org.bukkit.block.Block bl = w.getBlockAt(cx + dx, FLOOR + 1, cz + dz);
+            Material t = bl.getType();
+            if (t == Material.CHISELED_POLISHED_BLACKSTONE || t == Material.AMETHYST_BLOCK || t == Material.GILDED_BLACKSTONE)
+                bl.setBlockData(AIR, false);
+        }
+    }
 
     /** 1관문: monster summoning circles (빨간 원), gem marks (보라 원), the U-shaped altar wall (검은 선) around the magic circle (연두). */
     private void gate1Layout(int cx, int cz) {

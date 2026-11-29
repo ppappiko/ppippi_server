@@ -32,9 +32,9 @@ import org.joml.Vector3f;
  *  - 구역: 잡몹 60초 -> 보호막 망령 3회 (보호막은 가호자만 벗기고, 맨몸 망령은 일반 인원만 피해) -> 문지기 (가호자 + 일반 인원이 함께 때려
  *    보호막을 벗기면 기절, 깬 가호자는 가호를 잃음) -> 군주가 초록빛 손으로 화염구, 빛나는 손 3번 적중 -> 도끼로 바로 앞 붉은 원 찍기
  *    (문지기가 원 안이면 죽음, 아니면 보호막 복구).
- *  - 시작된 모든 구역의 문지기가 사라지면 벽이 내려가고 (그 라운드엔 다시 안 올라옴) 딜 페이지: 군주들이 손을 내리고 이마의 보석이 빛난다.
- *    보석에 일정 피해 -> 허상은 사라지고 진짜는 휘청인다. 진짜가 아직 시작 안 한 구역에 있으면 그 구역을 마저 진행한다.
- *  - 진짜: 홀 중앙으로 끌려와 무릎 꿇음(그로기) -> 보석이 빛나는 동안 딜 -> 영혼 촉수 기둥(인원별 2~4개, 무작위 위치)에서 영혼이 보석으로
+ *  - 군주가 남아 있는 모든 구역의 문지기가 쓰러져야 벽이 내려가고 (그 라운드엔 다시 안 올라옴) 군주들이 손을 내리고 보석이 빛난다.
+ *    군주를 때려 일정 피해 -> 허상은 사라진다. 허상이 모두 사라진 뒤 진짜를 때리면 그 자리에서 10초 기절 (흩어진 인원이 모이는 시간).
+ *  - 진짜: 제자리에서 무릎 꿇음(그로기) -> 몸 어디를 때려도 딜 -> 영혼 촉수 기둥(인원별 2~4개, 무작위 위치)에서 영혼이 보석으로
  *    흘러들어 충전 (가득 차면 전멸, 이때 군주는 공격 불가). 기둥을 모두 부수면 다시 딜: 그때 충전 10% 이내 20초 · 50% 15초 · 90% 10초
  *    (g3.pillar.*) -> 다음 라운드 (새 허상 2 + 진짜 1).
  * 가호 이동은 경계 가운데의 가호 구체에서만: 10타를 맞으면 (가호자가 한 번은 때려야 함) 구체 범위 안 모든 사람의 가호가 뒤바뀐다.
@@ -88,6 +88,12 @@ final class SorrowCrown implements RaidSorrow.GateFight {
         Shulker hb, hbl, hbr;
         TextDisplay label;
         final double[] lift = new double[2]; // 0 = rest, 1 = at the gem
+        final double[] up = new double[2];   // 0..1 raised over the head (throw wind-up, axe held up)
+        final Location[] grab = new Location[2]; // hand pulled to this point (axe chop), weight grabW
+        final double[] grabW = new double[2];
+        Shulker hbMid, hbTop;                // body hitboxes stacked up the figure, so hitting the body anywhere counts
+        long nextIdleBall = -1;
+        int idleSide;
         Location feet;
         float yaw;
         double gemHp;
@@ -106,8 +112,8 @@ final class SorrowCrown implements RaidSorrow.GateFight {
         // 문지기 + 도끼
         LivingEntity keeper;
         boolean keeperShield = true;
-        long keeperStunEnd = -1, axeAt = -1, nextBall;
-        int throwSide = -1, handHits;
+        long keeperStunEnd = -1, axeAt = -1, nextBall, grabUntil = -1;
+        int throwSide = -1, handHits, axeSide = -1;
         ItemDisplay axe;
         // 통곡 수정
         Shulker crystal;
@@ -119,7 +125,7 @@ final class SorrowCrown implements RaidSorrow.GateFight {
         Zone(int i) { this.i = i; this.ang = SorrowMap.ZONE[i]; }
         boolean fighting() { return step == ZStep.MOBS || step == ZStep.SHIELD || step == ZStep.GATE; }
         boolean hasFigure() { return body != null || hb != null; }
-        List<Entity> figure() { List<Entity> o = new ArrayList<>(); for (Entity e : new Entity[]{body, hl, hr, gem, hb, hbl, hbr, label}) if (e != null) o.add(e); return o; }
+        List<Entity> figure() { List<Entity> o = new ArrayList<>(); for (Entity e : new Entity[]{body, hl, hr, gem, hb, hbMid, hbTop, hbl, hbr, label}) if (e != null) o.add(e); return o; }
         String name() { return (i + 1) + "구역"; }
     }
 
@@ -131,7 +137,7 @@ final class SorrowCrown implements RaidSorrow.GateFight {
         ItemDisplay fx;
         TextDisplay label;
         long readyAt;
-        Orb(int i) { c = SorrowMap.hall(w, 3, SorrowMap.ZONE[i] + 24, 27, 0); } // inside zone i, on its right side
+        Orb(int i) { c = SorrowMap.hall(w, 3, SorrowMap.BOUND[i], SorrowKit.ORB_R, 0); } // the middle of boundary i (same spot as 2관문)
     }
 
     SorrowCrown(RaidSorrow raid, RaidSorrow.Session s, World w, int n) {
@@ -189,17 +195,8 @@ final class SorrowCrown implements RaidSorrow.GateFight {
         RaidSorrow.bar(p, text);
     }
 
-    /** Refill pad (fewer holders than the target): in a zone that has players but no holder, else where the first player is. */
-    private Location refillSpot() {
-        List<Player> al = alive();
-        for (Zone z : zones) {
-            boolean people = false, holder = false;
-            for (Player p : al) if (zoneOf(p) == z) { people = true; if (b.holder(p)) holder = true; }
-            if (people && !holder) return at(z.ang + 35, 11, 0);
-        }
-        Zone z = al.isEmpty() ? zones[0] : zoneOf(al.get(0));
-        return at(z.ang + 35, 11, 0);
-    }
+    /** Refill pad (fewer holders than the target): always the middle of the hall, where the altar used to be - everyone gathers there. */
+    private Location refillSpot() { return at(0, 0, 0); }
 
     // ================================================================ start / rounds
     @Override public Location spawn(int i, int nn) { return SorrowMap.hallSpawn(w, 4, i, nn); }
@@ -216,6 +213,7 @@ final class SorrowCrown implements RaidSorrow.GateFight {
         gemMax = Math.max(1, raid.cd("g3.hp.gem") * hpMult());
         handMax = Math.max(1, raid.cd("g3.hp.hand") * hpMult());
         clearWallGlass();
+        SorrowMap.clearHubDais(w, 3);
         for (int i = 0; i < 3; i++) spawnOrb(i);
         newRound();
         say("왕관 앞까지 왔구나. 셋 중 누가 진짜 나인지 알겠느냐?");
@@ -257,9 +255,13 @@ final class SorrowCrown implements RaidSorrow.GateFight {
         z.hl = part("sorrow_hand_l", z.feet, k);
         z.hr = part("sorrow_hand_r", z.feet, k);
         z.hb = hitbox(z.feet, k * 1.1, "§5비탄의 망령 군주");
+        z.hbMid = hitbox(z.feet, k * 1.0, "§5비탄의 망령 군주");
+        z.hbTop = hitbox(z.feet, k * .8, "§5비탄의 망령 군주");
         z.hbl = hitbox(z.feet, k * .9, "§7왼손");
         z.hbr = hitbox(z.feet, k * .9, "§7오른손");
         parts.put(z.hb.getUniqueId(), new Object[]{z, "body"});
+        parts.put(z.hbMid.getUniqueId(), new Object[]{z, "body"});
+        parts.put(z.hbTop.getUniqueId(), new Object[]{z, "body"});
         parts.put(z.hbl.getUniqueId(), new Object[]{z, "l"});
         parts.put(z.hbr.getUniqueId(), new Object[]{z, "r"});
         z.label = w.spawn(z.feet.clone().add(0, 2.85 * k, 0), TextDisplay.class, d -> {
@@ -327,7 +329,8 @@ final class SorrowCrown implements RaidSorrow.GateFight {
     private void removeFigure(Zone z) {
         for (Entity e : z.figure()) { parts.remove(e.getUniqueId()); b.hits.remove(e.getUniqueId()); if (e.isValid()) e.remove(); }
         z.body = z.hl = z.hr = z.gem = null;
-        z.hb = z.hbl = z.hbr = null;
+        z.hb = z.hbMid = z.hbTop = z.hbl = z.hbr = null;
+        z.up[0] = z.up[1] = 0; z.grabW[0] = z.grabW[1] = 0;
         z.label = null;
     }
 
@@ -337,12 +340,12 @@ final class SorrowCrown implements RaidSorrow.GateFight {
         String head = known ? "§5§l비탄의 망령 군주\n§c" + RaidSorrow.fmt(Math.ceil(lordHp)) + " §7/ " + RaidSorrow.fmt(lordMax) : "§5§l비탄의 망령 군주 §7?";
         String tail = switch (z.step) {
             case IDLE -> "\n§a" + z.name() + " · 가호 마법진에 서세요";
-            case REVEAL -> "\n§a보석 " + (int) Math.ceil(z.gemHp / gemMax * 100) + "%";
+            case REVEAL -> "\n§a" + (int) Math.ceil(z.gemHp / gemMax * 100) + "%";
             default -> "";
         };
         if (known && page == Page.HANDS) tail = "\n§a보석 충전 " + (int) Math.floor(charge * 100) + "% §8· §a남은 기둥 " + pillarsLeft();
-        else if (known && (page == Page.DPS1 || page == Page.DPS2)) tail = "\n§e보석이 빛납니다 · 공격하세요";
-        else if (known && page == Page.STAGGER) tail = "\n§7휘청이는 중…";
+        else if (known && (page == Page.DPS1 || page == Page.DPS2)) tail = "\n§e쓰러졌다 · 공격하세요";
+        else if (known && page == Page.STAGGER) tail = "\n§7기절 · 모이세요 " + Math.max(0, (pageEnd - ft + 19) / 20) + "초";
         z.label.setText(head + tail);
     }
 
@@ -356,6 +359,7 @@ final class SorrowCrown implements RaidSorrow.GateFight {
         if (!raid.cb("barriers")) return;   // 통곡의 장막 꺼짐 (기본)
         var glass = Material.BARRIER.createBlockData();
         for (int[] c : SorrowMap.veilColumns(4, true, 7)) for (int y = SorrowMap.FLOOR + 1; y <= SorrowMap.FLOOR + SorrowMap.VEIL_H; y++) {
+            if (nearOrb(c[0], c[1])) continue;
             Block bl = w.getBlockAt(c[0], y, c[1]);
             if (!bl.getType().isAir()) continue;
             bl.setBlockData(glass, false);
@@ -374,7 +378,12 @@ final class SorrowCrown implements RaidSorrow.GateFight {
             p.teleport(to);
         }
         w.playSound(centre(), Sound.BLOCK_BEACON_ACTIVATE, SoundCategory.HOSTILE, 4f, .6f);
-        all("§f통곡의 장막§7이 구역 사이를 막았습니다. §7가호 구체는 구역마다 오른쪽에 있습니다.");
+        all("§f통곡의 장막§7이 구역 사이를 막았습니다. §7가호 구체는 구역 경계 가운데에 있습니다.");
+    }
+
+    private boolean nearOrb(int x, int z) {
+        for (Orb o : orbs) if (o != null && Math.hypot(x + .5 - o.c.getX(), z + .5 - o.c.getZ()) <= 1.6) return true;
+        return false;
     }
 
     private void lowerWalls(boolean announce) {
@@ -408,17 +417,8 @@ final class SorrowCrown implements RaidSorrow.GateFight {
         orbs[i] = o;
         o.hb = hitbox(o.c.clone(), 2.6, "§b가호 구체");
         o.hb.addScoreboardTag(SorrowKit.NOAIM);
-        Material m = RaidSorrow.fxMaterial("orb");
-        if (m != null) o.fx = w.spawn(o.c.clone().add(0, 1.3, 0), ItemDisplay.class, d -> {
-            d.setItemStack(new ItemStack(m));
-            d.setPersistent(false);
-            d.addScoreboardTag(RaidSorrow.FX);
-            d.setBrightness(new Display.Brightness(15, 15));
-            d.setGlowing(true);
-            d.setGlowColorOverride(Color.fromRGB(110, 200, 255));
-            d.setTransformation(new Transformation(new Vector3f(), new Quaternionf(), new Vector3f(2f, 2f, 2f), new Quaternionf()));
-        });
-        o.label = w.spawn(o.c.clone().add(0, 3.4, 0), TextDisplay.class, d -> {
+        o.fx = SorrowKit.vesselFx(w, o.c, SorrowKit.ORB_VESSEL_SCALE);
+        o.label = w.spawn(o.c.clone().add(0, SorrowKit.ORB_VESSEL_SCALE + 1.2, 0), TextDisplay.class, d -> {
             d.setPersistent(false);
             d.addScoreboardTag(RaidSorrow.FX);
             d.setBillboard(Display.Billboard.CENTER);
@@ -476,23 +476,23 @@ final class SorrowCrown implements RaidSorrow.GateFight {
                 double th = rnd.nextDouble(Math.PI * 2), ph = Math.acos(rnd.nextDouble(-1, 1));
                 w.spawnParticle(Particle.DUST, c.getX() + ORB_RANGE * Math.sin(ph) * Math.cos(th), c.getY() + ORB_RANGE * Math.cos(ph), c.getZ() + ORB_RANGE * Math.sin(ph) * Math.sin(th), 1, 0, 0, 0, 0, d, true);
             }
-            if (o.fx != null && o.fx.isValid() && ft % 20 == 0) {
-                o.fx.setInterpolationDelay(0);
-                o.fx.setInterpolationDuration(20);
-                o.fx.setTransformation(new Transformation(new Vector3f(), new Quaternionf().rotateY(ft * .03f), new Vector3f(2f, 2f, 2f), new Quaternionf()));
-            }
+
         }
     }
 
     // ================================================================ placement
     private void place(Zone z) {
         if (!z.hasFigure()) return;
+        for (int sd = 0; sd < 2; sd++) {
+            if (z.grabW[sd] > 0 && ft > z.grabUntil) z.grabW[sd] = Math.max(0, z.grabW[sd] - .08);
+            if (z.step != ZStep.GATE && z.up[sd] > 0 && page == Page.ROUND) z.up[sd] = Math.max(0, z.up[sd] - .06);   // hands come back down after the gate
+        }
         double dx = -Math.cos(Math.toRadians(z.ang)), dz = -Math.sin(Math.toRadians(z.ang)); // toward the hall centre
         if (z.atCentre) { dx = -dx; dz = -dz; } // in the centre: facing back toward its own zone
         z.yaw = (float) Math.toDegrees(Math.atan2(-dx, dz)); // model face (-Z) toward the centre
         boolean awake = z.step != ZStep.IDLE;
         // groggy: slumped down to its knees and swaying while the gem shines (and in the short stagger before it)
-        boolean stagger = z == realZone && z.atCentre && (page == Page.STAGGER || page == Page.DPS1 || page == Page.DPS2);
+        boolean stagger = z == realZone && (page == Page.STAGGER || page == Page.DPS1 || page == Page.DPS2);
         double bob = stagger ? -.24 * k + Math.sin(ft / 5.0) * .1 : awake ? Math.sin(ft / 14.0 + z.ang) * .2 : 0;
         z.feet = at(z.ang, z.atCentre ? 0 : FIG_R, bob);
         float tilt = stagger ? (float) Math.sin(ft / 6.0) * 7f : 0;
@@ -506,16 +506,27 @@ final class SorrowCrown implements RaidSorrow.GateFight {
             Location goal = gemAt.clone().add(ux * sg * .45 * k + fx * -.35 * k, -.15 * k, uz * sg * .45 * k + fz * -.35 * k);
             double t = z.lift[side];
             Location hand = new Location(w, rest.getX() + (goal.getX() - rest.getX()) * t, rest.getY() + (goal.getY() - rest.getY()) * t, rest.getZ() + (goal.getZ() - rest.getZ()) * t);
+            if (z.up[side] > 0) {   // raised high over the head, a little out to its side
+                Location over = z.feet.clone().add(ux * sg * .75 * k + fx * -.15 * k, 3.35 * k, uz * sg * .75 * k + fz * -.15 * k);
+                hand = lerp(hand, over, z.up[side]);
+            }
+            if (z.grabW[side] > 0 && z.grab[side] != null) hand = lerp(hand, z.grab[side], z.grabW[side]);
             ItemDisplay h = side == 0 ? z.hl : z.hr;
             if (h != null && h.isValid()) h.teleport(yaw(hand.clone(), z.yaw));
             Shulker hb = side == 0 ? z.hbl : z.hbr;
             if (ft % 2 == 0 && hb != null && hb.isValid()) hb.teleport(hand.clone().add(0, -.65 * k, 0));
         }
         if (ft % 2 == 0 && z.hb != null && z.hb.isValid()) z.hb.teleport(z.feet.clone().add(0, .35 * k, 0));
+        if (ft % 2 == 0 && z.hbMid != null && z.hbMid.isValid()) z.hbMid.teleport(z.feet.clone().add(fx * -.2 * k, 1.25 * k, fz * -.2 * k));
+        if (ft % 2 == 0 && z.hbTop != null && z.hbTop.isValid()) z.hbTop.teleport(z.feet.clone().add(fx * -.45 * k, 2.0 * k, fz * -.45 * k));
         if (z.label != null && z.label.isValid() && ft % 2 == 0) z.label.teleport(z.feet.clone().add(0, 2.85 * k, 0));
         if (z.gem != null && z.gem.isValid() && ft % 2 == 0) z.gem.teleport(gemAt);
         if (ft % 5 == 0) crown(z);
         if (stagger && ft % 4 == 0) w.spawnParticle(Particle.CRIT, z.feet.clone().add(0, 2.3 * k, 0), 5, .5, .1, .5, .05, null, true);
+    }
+
+    private Location lerp(Location a, Location b, double t) {
+        return new Location(w, a.getX() + (b.getX() - a.getX()) * t, a.getY() + (b.getY() - a.getY()) * t, a.getZ() + (b.getZ() - a.getZ()) * t);
     }
 
     private Location gemSpot(Zone z) {
@@ -611,10 +622,10 @@ final class SorrowCrown implements RaidSorrow.GateFight {
 
     private int playersIn(Zone z) { int c = 0; for (Player p : alive()) if (zoneOf(p) == z) c++; return Math.max(1, c); }
 
-    /** Every started zone has lost its 문지기: walls down, the lords lower their hands and the gems light up. */
+    /** Every zone that still has a lord has lost its 문지기 (none idle, none fighting): walls down, the lords lower their hands, hit them. */
     private void checkAllGates() {
         boolean any = false;
-        for (Zone z : zones) { if (z.fighting()) return; if (z.step == ZStep.DONE) any = true; }
+        for (Zone z : zones) { if (z.fighting()) return; if (z.hasFigure() && z.step == ZStep.IDLE) return; if (z.step == ZStep.DONE) any = true; }
         if (!any) return;
         lowerWalls(true);
         wallsOpened = true;
@@ -624,8 +635,8 @@ final class SorrowCrown implements RaidSorrow.GateFight {
             gemOn(z, true);
             to(z, ZStep.REVEAL);
         }
-        say("내 문지기들이… 그럼 보석을 깨 보아라. 진짜라면 말이지.");
-        titleAll("§a딜 페이지", "§7군주의 이마 보석이 빛납니다 · 보석에 피해를 입혀 진짜를 찾으세요");
+        say("내 문지기들이… 그럼 나를 쳐 보아라. 진짜라면 말이지.");
+        titleAll("§a허상을 지워라", "§7군주들을 공격하세요 · 허상은 사라지고, 허상이 모두 사라지면 진짜가 쓰러집니다");
         for (Player p : raid.online(s)) p.playSound(p.getLocation(), Sound.BLOCK_BEACON_POWER_SELECT, 1f, .7f);
     }
 
@@ -640,11 +651,9 @@ final class SorrowCrown implements RaidSorrow.GateFight {
             to(z, ZStep.GONE);
             say("…들켰구나. 나는 허상일 뿐.");
             all("§7" + z.name() + "의 군주는 §f허상§7이었습니다.");
-            boolean waiting = false;
-            for (Zone o : zones) if (o.step == ZStep.REVEAL || o.fighting()) waiting = true;
-            if (!waiting) for (Zone o : zones) if (o.step == ZStep.IDLE && o.real) {
-                titleAll("§7진짜는 " + o.name() + "에", "§7" + o.name() + " 마법진에서 시작하세요");
-                all("§e진짜 군주는 아직 시작하지 않은 §f" + o.name() + "§e에 있습니다. 그 구역의 마법진에서 시작하세요.");
+            if (!decoysLeft()) for (Zone o : zones) if (o.real && o.step == ZStep.REVEAL) {
+                titleAll("§a허상을 모두 지웠다!", "§7" + o.name() + "의 진짜 군주를 공격하세요");
+                all("§a허상이 모두 사라졌습니다. §f" + o.name() + "§a의 진짜 군주를 공격하면 그 자리에서 쓰러집니다.");
             }
             return;
         }
@@ -659,21 +668,21 @@ final class SorrowCrown implements RaidSorrow.GateFight {
             to(o, ZStep.GONE);
         }
         to(z, ZStep.GONE);
-        // pulled into the centre of the hall and brought to its knees, so every class can reach it
-        Location from = z.feet.clone();
-        w.spawnParticle(Particle.SOUL, from.clone().add(0, k, 0), 90, .8, k, .8, .07, null, true);
-        z.atCentre = true;
-        Location mid = at(z.ang, 0, 0);
+        // brought to its knees where it stands; the others have the stagger time to gather
+        z.lift[0] = z.lift[1] = 0; z.up[0] = z.up[1] = 0;
+        Location mid = z.feet.clone();
         w.spawnParticle(Particle.FLASH, mid.clone().add(0, k, 0), 1, 0, 0, 0, 0, null, true);
         w.spawnParticle(Particle.EXPLOSION_EMITTER, mid.clone().add(0, .5, 0), 2, .5, .2, .5, 0, null, true);
         w.spawnParticle(Particle.SOUL_FIRE_FLAME, mid.clone().add(0, .3, 0), 120, 3, .3, 3, .08, null, true);
         w.playSound(mid, Sound.ENTITY_WARDEN_SONIC_BOOM, SoundCategory.HOSTILE, 3f, .6f);
         w.playSound(mid, Sound.ENTITY_IRON_GOLEM_DEATH, SoundCategory.HOSTILE, 3f, .5f);
         page(Page.STAGGER, secs("g3.dps.stagger-seconds", 1));
-        say("크윽…! 내 보석이…!");
-        titleAll("§a진짜 군주!", "§7군주가 중앙으로 끌려와 쓰러졌습니다 · 모두 중앙으로!");
-        all("§a" + z.name() + "§7의 군주가 진짜입니다! 군주가 §f홀 중앙§7으로 끌려와 무릎을 꿇었습니다. 보석이 빛나는 동안 중앙에서 공격하세요.");
+        say("크윽…! 어떻게 나를…!");
+        titleAll("§a진짜 군주 기절!", "§7" + (pageEnd - ft) / 20 + "초 뒤 딜 타임 · 모두 " + z.name() + "으로 모이세요");
+        all("§a" + z.name() + "§7의 군주가 진짜입니다! 그 자리에서 쓰러졌습니다. §f" + (pageEnd - ft) / 20 + "초§7 안에 모두 모여 딜을 준비하세요.");
     }
+
+    private boolean decoysLeft() { for (Zone o : zones) if (!o.real && o.hasFigure()) return true; return false; }
 
     private void page(Page p, long len) { page = p; pageAt = ft; pageEnd = ft + len; if (realZone != null) label(realZone); }
 
@@ -681,7 +690,10 @@ final class SorrowCrown implements RaidSorrow.GateFight {
         Zone z = realZone;
         if (z == null) return;
         switch (page) {
-            case STAGGER -> { if (ft >= pageEnd) dps(Page.DPS1); }
+            case STAGGER -> {
+                if (ft >= pageEnd) dps(Page.DPS1);
+                else if ((pageEnd - ft) % 20 == 0 && pageEnd - ft <= 100) titleAll("§e" + (pageEnd - ft) / 20, "§7딜 타임까지");
+            }
             case DPS1, DPS2 -> {
                 if (z.gem != null && z.gem.isValid() && ft % 4 == 0) w.spawnParticle(Particle.HAPPY_VILLAGER, z.gem.getLocation(), 3, .2, .2, .2, 0, null, true);
                 if (ft >= pageEnd) {
@@ -709,13 +721,14 @@ final class SorrowCrown implements RaidSorrow.GateFight {
     private void dps(Page p, long len) {
         gemOn(realZone, true);
         page(p, len);
-        titleAll("§e딜 타임!", "§7보석이 빛나는 동안 공격하세요 (" + (pageEnd - ft) / 20 + "초)");
+        titleAll("§e딜 타임!", "§7군주를 공격하세요 (" + (pageEnd - ft) / 20 + "초)");
         for (Player pl : raid.online(s)) pl.playSound(pl.getLocation(), Sound.BLOCK_BEACON_POWER_SELECT, 1f, .9f);
     }
 
     private void startHands() {
         Zone z = realZone;
-        z.lift[0] = z.lift[1] = .5;   // hands raised to the chest, drawing the souls in
+        z.lift[0] = z.lift[1] = 0;
+        z.up[0] = z.up[1] = 1;        // both hands raised high over the head, drawing the souls in (영상: 딜 중 양손을 들어 올린다)
         glow(z.hl, GREEN);
         glow(z.hr, GREEN);
         charge = 0;
@@ -818,6 +831,7 @@ final class SorrowCrown implements RaidSorrow.GateFight {
         double sec = c <= .1 ? fast : c <= .5 ? fast + (mid - fast) * (c - .1) / .4 : c <= .9 ? mid + (slow - mid) * (c - .5) / .4 : slow;
         removePillars();
         z.lift[0] = z.lift[1] = 0;
+        z.up[0] = z.up[1] = 0;
         glow(z.hl, null);
         glow(z.hr, null);
         w.playSound(z.feet, Sound.ENTITY_ELDER_GUARDIAN_CURSE, SoundCategory.HOSTILE, 2f, 1.4f);
@@ -839,6 +853,7 @@ final class SorrowCrown implements RaidSorrow.GateFight {
     private void handsBlocked() {
         Zone z = realZone;
         z.lift[0] = z.lift[1] = 0;
+        z.up[0] = z.up[1] = 0;
         glow(z.hl, null);
         glow(z.hr, null);
         w.playSound(z.feet, Sound.ENTITY_ELDER_GUARDIAN_CURSE, SoundCategory.HOSTILE, 2f, 1.4f);
@@ -966,6 +981,7 @@ final class SorrowCrown implements RaidSorrow.GateFight {
         z.keeperStunEnd = -1;
         z.throwSide = -1;
         z.axeAt = -1;
+        z.nextIdleBall = ft + secs("g3.gate.idle-fireball-seconds", 1);
         shieldKeeper(z, true);
         w.spawnParticle(Particle.SOUL, l.clone().add(0, 1, 0), 40, .5, 1, .5, .03, null, true);
     }
@@ -997,23 +1013,26 @@ final class SorrowCrown implements RaidSorrow.GateFight {
         z.throwSide = rnd.nextInt(2);
         z.handHits = 0;
         z.nextBall = ft + 20;
-        z.lift[z.throwSide] = .3;
+        z.lift[z.throwSide] = 0;
+        z.up[1 - z.throwSide] = 0;
         glow(z.throwSide == 0 ? z.hl : z.hr, GREEN);
         titleZone(z, "§a초록빛 손!", "§7화염구를 던지는 §a" + (z.throwSide == 0 ? "왼손" : "오른손") + "§7을 " + Math.max(1, raid.ci("g3.gate.hand-hits")) + "번 맞히세요");
     }
 
     private void stopThrow(Zone z) {
-        if (z.throwSide >= 0) { z.lift[z.throwSide] = 0; glow(z.throwSide == 0 ? z.hl : z.hr, null); }
+        if (z.throwSide >= 0) { z.lift[z.throwSide] = 0; z.up[z.throwSide] = 0; glow(z.throwSide == 0 ? z.hl : z.hr, null); }
         z.throwSide = -1;
     }
 
-    private void launchBall(Zone z) {
+    private void launchBall(Zone z) { launchBall(z, z.throwSide); }
+
+    private void launchBall(Zone z, int side) {
         List<Player> here = new ArrayList<>();
         for (Player p : alive()) if (zoneOf(p) == z) here.add(p);
-        if (here.isEmpty() || z.throwSide < 0) return;
+        if (here.isEmpty() || side < 0) return;
         Player t = here.get(rnd.nextInt(here.size()));
         Fireball o = new Fireball();
-        o.at = handLoc(z, z.throwSide).clone();
+        o.at = handLoc(z, side).clone();
         Vector d = t.getLocation().add(0, 1, 0).toVector().subtract(o.at.toVector());
         double len = Math.max(1, d.length());
         o.v = d.normalize().multiply(.75);
@@ -1045,12 +1064,16 @@ final class SorrowCrown implements RaidSorrow.GateFight {
 
     private Location axeSpot(Zone z) { return at(z.ang, AXE_R, 0); }
 
+    /** Hand hit enough: green light gathers in that hand, an axe forms in it and is lifted high over the head (wind-up 1.5 s). */
     private void startAxe(Zone z) {
         int side = z.throwSide;
         stopThrow(z);
+        z.axeSide = side;
         z.axeAt = ft + 30;
+        z.up[side] = 1;
         w.playSound(z.feet, Sound.ENTITY_RAVAGER_ROAR, SoundCategory.HOSTILE, 2f, .6f);
-        Location from = handLoc(z, side).add(0, 1.2, 0);
+        w.playSound(handLoc(z, side), Sound.ITEM_TRIDENT_RIPTIDE_3, SoundCategory.HOSTILE, 2f, .6f);
+        Location from = handLoc(z, side).add(0, .6 * k, 0);
         from.setYaw(z.yaw);
         float sc = 2.9f * k;
         z.axe = w.spawn(from, ItemDisplay.class, d -> {
@@ -1058,28 +1081,60 @@ final class SorrowCrown implements RaidSorrow.GateFight {
             d.setPersistent(false);
             d.addScoreboardTag(RaidSorrow.FX);
             d.setBrightness(new Display.Brightness(12, 12));
+            d.setGlowing(true);
+            d.setGlowColorOverride(GREEN);
             d.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.FIXED);
-            d.setTeleportDuration(4);
-            d.setTransformation(new Transformation(new Vector3f(), new Quaternionf().rotateX(-.9f), new Vector3f(sc, sc, sc), new Quaternionf()));
+            d.setTeleportDuration(3);
+            d.setTransformation(new Transformation(new Vector3f(), new Quaternionf().rotateX(-.4f), new Vector3f(.05f, .05f, .05f), new Quaternionf()));
         });
+        // forms out of green light in 6 ticks, then tips back over the shoulder while the hand rises
+        ItemDisplay ax = z.axe;
+        ax.setInterpolationDelay(0);
+        ax.setInterpolationDuration(6);
+        ax.setTransformation(new Transformation(new Vector3f(), new Quaternionf().rotateX(-.4f), new Vector3f(sc, sc, sc), new Quaternionf()));
+        Bukkit.getScheduler().runTaskLater(raid.plugin, () -> {
+            if (!ax.isValid()) return;
+            ax.setInterpolationDelay(0);
+            ax.setInterpolationDuration(16);
+            ax.setTransformation(new Transformation(new Vector3f(), new Quaternionf().rotateX(-1.9f), new Vector3f(sc, sc, sc), new Quaternionf()));
+        }, 7L);
+        w.spawnParticle(Particle.DUST, handLoc(z, side), 60, .5 * k, .5 * k, .5 * k, 0, new Particle.DustOptions(GREEN, 2f), true);
         titleZone(z, "§c도끼!", "§7붉은 원에서 피하세요 · 문지기는 원 안에 두세요");
     }
 
     private void chop(Zone z) {
         z.axeAt = -1;
         Location c = axeSpot(z);
+        int side = z.axeSide >= 0 ? z.axeSide : 0;
+        z.axeSide = -1;
+        // the raised hand swings down onto the red circle and rests there a moment (place() lerps it, released in gateTick)
+        z.up[side] = 0;
+        z.grab[side] = c.clone().add(0, .9 * k, 0);
+        z.grabW[side] = 1;
+        z.grabUntil = ft + 24;
         if (z.axe != null && z.axe.isValid()) {
             Location down = c.clone().add(0, 1.4, 0);
             down.setYaw(z.yaw);
+            z.axe.setTeleportDuration(4);
             z.axe.teleport(down);
             z.axe.setInterpolationDelay(0);
             z.axe.setInterpolationDuration(4);
             float sc = 2.9f * k;
             z.axe.setTransformation(new Transformation(new Vector3f(), new Quaternionf().rotateX(1.3f), new Vector3f(sc, sc, sc), new Quaternionf()));
             ItemDisplay gone = z.axe;
-            Bukkit.getScheduler().runTaskLater(raid.plugin, () -> { if (gone.isValid()) gone.remove(); }, 25L);
+            Bukkit.getScheduler().runTaskLater(raid.plugin, () -> {   // sinks into green light
+                if (!gone.isValid()) return;
+                gone.setInterpolationDelay(0);
+                gone.setInterpolationDuration(8);
+                gone.setTransformation(new Transformation(new Vector3f(0, -.6f, 0), new Quaternionf().rotateX(1.3f), new Vector3f(.05f, .05f, .05f), new Quaternionf()));
+                w.spawnParticle(Particle.DUST, gone.getLocation(), 40, 1, 1, 1, 0, new Particle.DustOptions(GREEN, 1.6f), true);
+            }, 20L);
+            Bukkit.getScheduler().runTaskLater(raid.plugin, () -> { if (gone.isValid()) gone.remove(); }, 30L);
             z.axe = null;
         }
+        w.spawnParticle(Particle.EXPLOSION_EMITTER, c.clone().add(0, .4, 0), 1, 0, 0, 0, 0, null, true);
+        for (int i = 0; i < 36; i++) { double a = i * Math.PI / 18;   // shockwave ring
+            w.spawnParticle(Particle.DUST, c.getX() + Math.cos(a) * (AXE_SIZE + 1.2), c.getY() + .2, c.getZ() + Math.sin(a) * (AXE_SIZE + 1.2), 2, .1, .05, .1, 0, new Particle.DustOptions(Color.fromRGB(255, 70, 50), 1.8f), true); }
         w.playSound(c, Sound.ENTITY_GENERIC_EXPLODE, SoundCategory.HOSTILE, 3f, .6f);
         w.spawnParticle(Particle.EXPLOSION, c.clone().add(0, .5, 0), 6, 1.2, .3, 1.2, 0, null, true);
         w.spawnParticle(Particle.BLOCK, c.clone().add(0, .3, 0), 80, 1.5, .2, 1.5, 0, Material.DEEPSLATE.createBlockData(), true);
@@ -1088,6 +1143,8 @@ final class SorrowCrown implements RaidSorrow.GateFight {
         if (z.keeper != null && z.keeper.isValid() && flat(z.keeper.getLocation(), c) <= AXE_SIZE + .6) {
             w.spawnParticle(Particle.SOUL, z.keeper.getLocation().add(0, 1, 0), 60, .5, 1, .5, .06, null, true);
             all("§a" + z.name() + "의 문지기가 도끼에 쓰러졌습니다!");
+            keeperDeath(z.keeper);
+            z.keeper = null;   // the body is handed to keeperDeath (falls, then dissolves)
             removeKeeper(z);
             removeCrystal(z);
             z.crystalDue = -1;
@@ -1101,6 +1158,27 @@ final class SorrowCrown implements RaidSorrow.GateFight {
             z.keeperStunEnd = -1;
             shieldKeeper(z, true);
         }
+    }
+
+    /** The chopped 문지기: knocked flat, hit flash, then sinks into the floor in a burst of souls over ~1.5 s. */
+    private void keeperDeath(LivingEntity e) {
+        if (e == null || !e.isValid()) return;
+        b.hits.remove(e.getUniqueId());
+        hive.forget(e.getUniqueId());
+        if (e instanceof Mob m) m.setAI(false);
+        e.setCustomNameVisible(false);
+        try { e.playHurtAnimation(0); } catch (RuntimeException | LinkageError ignored) { }
+        e.setVelocity(new Vector(0, .35, 0));
+        w.playSound(e.getLocation(), Sound.ENTITY_IRON_GOLEM_DEATH, SoundCategory.HOSTILE, 2f, .7f);
+        new org.bukkit.scheduler.BukkitRunnable() {
+            int t;
+            @Override public void run() {
+                if (!e.isValid() || ++t > 32) { if (e.isValid()) e.remove(); cancel(); return; }
+                if (t > 10) { Location l = e.getLocation(); l.add(0, -.09, 0); e.teleport(l); }   // sinking
+                if (t % 3 == 0) w.spawnParticle(Particle.SOUL, e.getLocation().add(0, 1, 0), 6, .5, .8, .5, .03, null, true);
+                if (t == 32) w.spawnParticle(Particle.SCULK_SOUL, e.getLocation().add(0, 1, 0), 30, .6, 1, .6, .05, null, true);
+            }
+        }.runTaskTimer(raid.plugin, 1L, 1L);
     }
 
     private void ring(Location c, double r, Color col, float size, int pts) {
@@ -1132,12 +1210,17 @@ final class SorrowCrown implements RaidSorrow.GateFight {
         String where = (String) pt[1];
         int side = where.equals("l") ? 0 : where.equals("r") ? 1 : -1;
         if (z == realZone) {
-            if (page == Page.DPS1 || page == Page.DPS2) { damageLord((LivingEntity) target, side < 0 ? dmg : dmg * .5); return; }
+            if (page == Page.DPS1 || page == Page.DPS2) { damageLord((LivingEntity) target, dmg); return; }   // 몸 어디를 때려도 (손 포함) 그대로
             w.playSound(target.getLocation(), Sound.ITEM_SHIELD_BLOCK, SoundCategory.HOSTILE, .8f, 1.2f);
-            hint(p, page == Page.HANDS ? "§7군주는 공격이 통하지 않습니다 · §a영혼 촉수 기둥§7을 부수세요" : "§7보석이 다시 빛날 때 공격하세요");
+            hint(p, page == Page.HANDS ? "§7군주는 공격이 통하지 않습니다 · §a영혼 촉수 기둥§7을 부수세요" : page == Page.STAGGER ? "§7모두 모이면 딜 타임이 시작됩니다" : "§7지금은 공격이 통하지 않습니다");
             return;
         }
         if (z.step == ZStep.REVEAL) {
+            if (z.real && decoysLeft()) {
+                w.playSound(target.getLocation(), Sound.ITEM_SHIELD_BLOCK, SoundCategory.HOSTILE, .8f, 1.2f);
+                hint(p, "§7이 군주는 꿈쩍도 하지 않습니다 · 다른 구역의 §f허상§7을 먼저 지우세요");
+                return;
+            }
             double before = z.gemHp;
             z.gemHp = Math.max(0, z.gemHp - dmg);
             raid.numbers.show((LivingEntity) target, before - z.gemHp);
@@ -1161,7 +1244,7 @@ final class SorrowCrown implements RaidSorrow.GateFight {
             case MOBS -> "§7먼저 몰려오는 망령을 처치하세요";
             case SHIELD -> "§7보호막 망령을 먼저 처치하세요";
             case GATE -> z.throwSide >= 0 ? "§7화염구를 던지는 §a빛나는 손§7을 맞히세요" : "§7먼저 문지기의 보호막을 벗기세요";
-            case DONE -> "§7다른 구역의 문지기가 모두 쓰러지면 보석이 빛납니다";
+            case DONE -> "§7군주가 남은 모든 구역의 문지기가 쓰러져야 공격할 수 있습니다";
             default -> "§7지금은 공격이 통하지 않습니다";
         });
     }
@@ -1458,7 +1541,20 @@ final class SorrowCrown implements RaidSorrow.GateFight {
     }
 
     private void gateTick(Zone z) {
+        if (z.axe != null && z.axe.isValid() && z.axeAt >= 0 && z.axeSide >= 0) { Location hl = handLoc(z, z.axeSide).add(0, .6 * k, 0); hl.setYaw(z.yaw); z.axe.teleport(hl); }
         if (z.keeper == null || !z.keeper.isValid()) { spawnKeeper(z); return; }
+        // 문지기가 서 있는 동안에도 군주가 양손을 번갈아 들어 화염구를 던진다 (초록빛 없이, 맞혀도 소용없음)
+        if (z.keeperShield && z.axeAt < 0 && z.nextIdleBall >= 0) {
+            int sd = z.idleSide;
+            long left = z.nextIdleBall - ft;
+            z.up[sd] = left <= 16 ? Math.min(1, (16 - left) / 12.0) * .8 : Math.max(0, z.up[sd] - .1);
+            if (ft >= z.nextIdleBall) {
+                launchBall(z, sd);
+                z.up[sd] = .2;
+                z.idleSide = 1 - sd;
+                z.nextIdleBall = ft + secs("g3.gate.idle-fireball-seconds", 1);
+            }
+        }
         if (z.keeperBubble != null && z.keeperBubble.isValid()) z.keeperBubble.teleport(keeperCentre(z));
         Location c = axeSpot(z);
         boolean windup = z.axeAt >= 0;
@@ -1468,7 +1564,9 @@ final class SorrowCrown implements RaidSorrow.GateFight {
         if (!z.keeperShield) {
             if (ft % 6 == 0) w.spawnParticle(Particle.CRIT, z.keeper.getLocation().add(0, 2.4, 0), 4, .3, .1, .3, .03, null, true);
             if (z.throwSide >= 0) {
-                if (ft >= z.nextBall) { launchBall(z); z.nextBall = ft + secs("g3.gate.fireball-interval-seconds", 1); }
+                long left = z.nextBall - ft;   // the glowing hand winds up over the head just before each throw
+                z.up[z.throwSide] = left <= 10 ? Math.min(1, (10 - left) / 8.0) * .85 : Math.max(.15, z.up[z.throwSide] - .12);
+                if (ft >= z.nextBall) { launchBall(z); z.up[z.throwSide] = .15; z.nextBall = ft + secs("g3.gate.fireball-interval-seconds", 1); }
                 if (ft % 3 == 0) w.spawnParticle(Particle.DUST, handLoc(z, z.throwSide), 3, .3 * k, .3 * k, .3 * k, 0, new Particle.DustOptions(GREEN, 1.4f), true);
             }
             if (!windup && z.keeperStunEnd >= 0 && ft >= z.keeperStunEnd) {

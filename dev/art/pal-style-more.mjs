@@ -124,48 +124,84 @@ export const MORE = {
         m.G("hat_flap_b", [0, 12, -7], [m.cube("hat_flap_b_cube", [-3.5, 10.5, -7], [3.5, 12, -5.5], flat(HYD))]), m.G("hat_flap_f", [0, 12, -11], [m.cube("hat_flap_f_cube", [-3.5, 11.6, -12.6], [3.5, 12, -11], flat(HYD))])])]), m.G("tail", [0, 3, 5], tail)]),
       leg("leg_fl", -2.4, -4), leg("leg_fr", 2.4, -4), leg("leg_bl", -2.4, 3.5), leg("leg_br", 2.4, 3.5)])];
   },
-  // 딱지 — 아기 바위 용: chunky stone body with moss on the back, huge baby head with amber eyes, curled bone horns,
-  // stubby stone wings (it flies low like the sparrow while active), spiked tail; when working it spits a rock (rock_work) from its mouth.
-  // Legs sit inside the body bone so they follow it while it flies / bobs.
+  // 딱지 — 아기 바위 용 (용암 비룡): rust-orange muscular little drake, its neck / back / head armoured with dark charcoal scale plates
+  // split by glowing molten-orange cracks, a crest of black spikes on the head, white fangs, ember eyes. The wings are its arms: tan
+  // bone arm + forearm, three long bone fingers fanning back with black claw tips and a leathery membrane between them, a thumb claw at
+  // the wrist. Strong hind legs with black claws, small front claws under the chest (baby). It flies low while active and spits a
+  // rock while working (rock_work). Bone names / pivots are the same as before so every animation still fits.
   tortoise(m) {
-    const ST = "#8b8c96", STD = "#5e5f6b", STL = "#b4b5bf", MS = "#6f9e48", MSL = "#94c264", BEL = "#cdb88c", BELD = "#a8925f",
-      HN = "#eee3c6", HND = "#bfae84", MB = "#7d8a96", MBD = "#5b6674", AMB = "#ffb21e";
-    const stone = (base = ST) => (x, y, z, f, i, j, w, h) => {
-      const n = hash(Math.floor(x * 1.5), Math.floor(y * 1.5), Math.floor(z * 1.5));
-      let c = f === "up" ? STL : f === "down" ? STD : (f === "east" || f === "west") && base === ST ? "#7e7f89" : base;
-      if (n < .16) c = STD; else if (n > .9) c = STL;
-      if ((i * 3 + j * 5) % 11 === 0 && hash(i, j, w) < .55) c = "#4a4b56";   // hairline cracks
-      return c;
+    const SK = "#b0562a", SKD = "#7e3a1c", SKL = "#cf7a3e", BEL = "#d99a5e", BELD = "#b87a44",
+      SC = "#3a2a2e", SCD = "#241a1e", SCL = "#4e3a3e", LV = "#ff7a1a", LVL = "#ffb347",
+      BN = "#e0a85a", BND = "#b87a34", BNL = "#f2c98a", CLW = "#1e1a1e", MEM = "#8f5a30", MEMD = "#6e4122", TT = "#f4ead8", MOUTH = "#9a2a26";
+    // skin: rust with darker blotches and light highlights on top
+    const skin = (base = SK) => (x, y, z, f, i, j, w, h) => {
+      const n = hash(Math.floor(x * 1.4), Math.floor(y * 1.4), Math.floor(z * 1.4));
+      if (f === "up") return n < .3 ? SKL : base;
+      if (f === "down") return SKD;
+      return n < .14 ? SKD : n > .92 ? SKL : base;
     };
-    const bellyFace = (x, y, z, f, i, j, w, h) => f === "down" ? (j % 2 ? BEL : BELD) : f === "north" && j >= h - 3 && i >= 1 && i < w - 1 ? (j % 2 ? BEL : BELD) : stone()(x, y, z, f, i, j, w, h);
-    const body = [m.cube("body_cube", [-4.5, 4, -5], [4.5, 11, 5], bellyFace),
-      m.cube("spike_a", [-1, 11, -3.4], [1, 12.6, -1.6], edge(HN, HND)), m.cube("spike_b", [-1.1, 11, -.4], [1.1, 13.2, 1.8], edge(HN, HND)), m.cube("spike_c", [-.8, 11, 2.8], [.8, 12.2, 4.4], edge(HN, HND)),
-      m.cube("moss_a", [-4, 10.8, -2], [-1.4, 11.5, 2.2], (x, y, z, f, i, j) => (i + j) % 3 ? MS : MSL), m.cube("moss_b", [1.3, 10.8, .6], [4, 11.4, 4.2], (x, y, z, f, i, j) => (i + j) % 3 ? MS : MSL),
-      m.cube("moss_c", [-4.7, 7, 1], [-4.4, 9, 3.5], flat(MS))];
-    const eyeFace = bigEyes(stone(), 1, 2, { iris: AMB, pupil: "#3a2206", blush: "#e9a08a" });
-    const head = [m.cube("neck", [-2.6, 8, -8.5], [2.6, 12, -4], stone()),
-      m.cube("head_cube", [-4, 9, -14], [4, 15, -8], eyeFace),
-      m.cube("snout", [-2.6, 9, -16.2], [2.6, 12, -14], faces({ north: (x, y, z, f, i, j, w) => j === 0 && (i === 1 || i === w - 2) ? "#2c2c34" : ST }, stone())),
-      m.cube("brow", [-4.2, 14.2, -14.3], [4.2, 15.2, -12.8], flat(STD)),
-      m.cube("horn_l", [-3.8, 15, -11], [-2.2, 17, -9.4], edge(HN, HND)), m.cube("horn_l_tip", [-3.6, 16.4, -9.4], [-2.4, 17.4, -7.4], flat(HND)),
-      m.cube("horn_r", [2.2, 15, -11], [3.8, 17, -9.4], edge(HN, HND)), m.cube("horn_r_tip", [2.4, 16.4, -9.4], [3.6, 17.4, -7.4], flat(HND)),
-      m.cube("cheek_l", [-4.6, 9.4, -12.5], [-4, 11.2, -9.5], flat(STD)), m.cube("cheek_r", [4, 9.4, -12.5], [4.6, 11.2, -9.5], flat(STD))];
-    const jaw = [m.cube("jaw_cube", [-2.4, 8, -15.8], [2.4, 9.1, -9], faces({ up: flat("#c4505a"), north: (x, y, z, f, i, j) => j === 0 && i % 2 === 0 ? HN : STD }, stone(STD)))];
-    // the spat rock: starts inside the mouth, the work animation pushes it out forward and lets it fall
-    const rock = [m.cube("rock_cube", [-1.6, 8.4, -17.2], [1.6, 11.4, -14.2], (x, y, z, f, i, j) => (i + j) % 3 === 0 ? "#6a5a48" : (i * j) % 4 === 1 ? "#a3907a" : "#857360")];
-    const wing = (n, s) => m.G(n, [s * 4.5, 10.5, -1.5], [
-      m.cube(n + "_arm", s < 0 ? [-10.5, 10.2, -2.2] : [4.5, 10.2, -2.2], s < 0 ? [-4.5, 11.2, -1] : [10.5, 11.2, -1], stone(STD)),
-      m.cube(n + "_cube", s < 0 ? [-10, 9.8, -1] : [4.5, 9.8, -1], s < 0 ? [-4.5, 10.4, 4] : [10, 10.4, 4], (x, y, z, f, i, j) => (f === "up" || f === "down") && i % 3 === 0 ? MBD : MB),
-      m.cube(n + "_claw", s < 0 ? [-11.2, 10.2, -2.6] : [10.5, 10.2, -2.6], s < 0 ? [-10.4, 11, -1.4] : [11.2, 11, -1.4], flat(HN))]);
-    const tail = [m.cube("tail_cube", [-2, 5.5, 4.5], [2, 8.5, 10], stone())];
-    const tip = [m.cube("tail_tip_cube", [-1.2, 6, 10], [1.2, 7.8, 14], stone()), m.cube("tail_spike", [-.5, 7.8, 10.6], [.5, 9.2, 12.6], flat(HN)), m.cube("tail_end", [-1.6, 6.2, 14], [1.6, 7.6, 15.2], edge(HN, HND))];
-    const leg = (n, x, z, t) => m.G(n, [x, 5, z], [m.cube(n + "_cube", [x - t, 0, z - t], [x + t, 5.5, z + t], stone(STD)),
-      m.cube(n + "_claw", [x - t - .1, 0, z - t - .8], [x + t + .1, .8, z - t], (X, y, Z, f, i) => i % 2 ? HN : HND)]);
+    // armour plates: dark scales in a brick pattern, the seams glow with lava
+    const scales = (x, y, z, f, i, j, w, h) => {
+      const row = j, off = row % 2 ? 1 : 0, col = Math.floor((i + off) / 2);
+      if ((i + off) % 2 === 0 && hash(col, row, w) < .45) return hash(i, j, h) < .5 ? LV : LVL;   // molten seam
+      if (row % 2 === 0 && hash(i, j, 7) < .2) return LV;
+      const n = hash(i * 3 + 1, j * 5 + 2, w + h);
+      return n < .25 ? SCD : n > .85 ? SCL : SC;
+    };
+    const plate = (base) => (x, y, z, f, i, j, w, h) => (f === "up" || f === "north" || f === "south" || ((f === "east" || f === "west") && j < 2)) ? scales(x, y, z, f, i, j, w, h) : base(x, y, z, f, i, j, w, h);
+    const belly = (x, y, z, f, i, j, w, h) => f === "down" ? (j % 2 ? BEL : BELD) : f === "north" && j >= 2 && i >= 1 && i < w - 1 ? (j % 2 ? BEL : BELD) : skin()(x, y, z, f, i, j, w, h);
+    const spike = (n, from, to, rot) => m.G(n, from.map((v, k) => k === 1 ? v : (v + to[k]) / 2), [m.cube(n + "_cube", from, to, (x, y, z, f, i, j, w, h) => j === 0 && f !== "down" && f !== "up" ? "#5a3a2e" : f === "up" ? SCL : SCD)], rot);
+    const body = [m.cube("body_cube", [-4.5, 4, -5], [4.5, 10.6, 5], belly),
+      m.cube("back_plate", [-3.9, 10.6, -4.6], [3.9, 11.8, 4.6], scales),
+      m.cube("shoulder_l", [-5, 8.6, -4.4], [-3.6, 11.2, -1.2], scales), m.cube("shoulder_r", [3.6, 8.6, -4.4], [5, 11.2, -1.2], scales),
+      spike("spike_a", [-.7, 11.8, -3.8], [.7, 13.6, -2.4], [-25, 0, 0]), spike("spike_b", [-.8, 11.8, -1], [.8, 14.2, .6], [-25, 0, 0]),
+      spike("spike_c", [-.7, 11.8, 1.8], [.7, 13.6, 3.2], [-25, 0, 0]), spike("spike_d", [-.5, 11.8, 4], [.5, 12.9, 5], [-25, 0, 0])];
+    const eyeFace = bigEyes(scales, 1, 2, { iris: "#ffcc33", pupil: "#3a1004", h2: true });
+    const head = [m.cube("neck", [-2.6, 8, -8.6], [2.6, 12.4, -4], plate(skin())),
+      m.cube("head_cube", [-3.8, 9.4, -14], [3.8, 14.6, -8.2], (x, y, z, f, i, j, w, h) => f === "down" ? SKD : eyeFace(x, y, z, f, i, j, w, h)),
+      m.cube("snout", [-2.5, 10.2, -17.2], [2.5, 12.8, -14], (x, y, z, f, i, j, w) => f === "north" && j === 0 && (i === 1 || i === w - 2) ? "#1a0e0a" : f === "up" ? scales(x, y, z, f, i, j, w, 3) : skin()(x, y, z, f, i, j, w, 3)),
+      m.cube("teeth_top", [-2.3, 9.6, -16.9], [2.3, 10.2, -14.1], (x, y, z, f, i) => f === "down" || i % 2 === 0 ? TT : "#d8c8b0"),
+      m.cube("brow_l", [-4, 13.4, -14.2], [-1, 14.4, -11.8], flat(SCD)), m.cube("brow_r", [1, 13.4, -14.2], [4, 14.4, -11.8], flat(SCD)),
+      m.cube("cheek_l", [-4.4, 9.6, -12.8], [-3.8, 11.6, -9.4], scales), m.cube("cheek_r", [3.8, 9.6, -12.8], [4.4, 11.6, -9.4], scales),
+      // crest: a ring of black spikes sweeping back from the brow and the cheeks
+      spike("crest_a", [-.8, 14.6, -12.4], [.8, 17, -11], [-40, 0, 0]), spike("crest_b", [-2.9, 14.4, -11.2], [-1.5, 16.4, -9.8], [-45, 0, 20]),
+      spike("crest_c", [1.5, 14.4, -11.2], [2.9, 16.4, -9.8], [-45, 0, -20]), spike("crest_d", [-.7, 14.6, -9.6], [.7, 16.4, -8.4], [-50, 0, 0]),
+      spike("crest_e", [-4.2, 12.6, -10], [-3.2, 14.6, -8.8], [-50, 0, 40]), spike("crest_f", [3.2, 12.6, -10], [4.2, 14.6, -8.8], [-50, 0, -40]),
+      spike("horn_l", [-3.6, 14.2, -9.4], [-2.2, 17.2, -8], [-60, 0, 15]), spike("horn_r", [2.2, 14.2, -9.4], [3.6, 17.2, -8], [-60, 0, -15])];
+    const jaw = [m.cube("jaw_cube", [-2.3, 8.2, -16.8], [2.3, 9.4, -9.2], faces({ up: (x, y, z, f, i, j) => j <= 1 ? TT : MOUTH, north: (x, y, z, f, i) => i % 2 ? TT : SKD }, skin(SKD))),
+      m.cube("teeth_low", [-2.1, 9.4, -16.6], [2.1, 9.9, -14.6], (x, y, z, f, i) => i % 2 === 0 ? TT : "#d8c8b0")];
+    // the spat rock: starts inside the mouth, the work animation pushes it out forward and lets it fall (molten cracks)
+    const rock = [m.cube("rock_cube", [-1.6, 9, -17.6], [1.6, 12, -14.6], (x, y, z, f, i, j) => (i + j) % 4 === 0 ? LV : (i * j) % 3 === 1 ? SCL : SC)];
+    // wing = arm: upper arm out to the side, forearm further out, three bone fingers fanning back with claw tips, membrane between
+    const wing = (n, s) => {
+      const X = v => s * v, box = (a, b) => [Math.min(X(a), X(b)), Math.max(X(a), X(b))];
+      const c = (id, xa, xb, ya, yb, za, zb, fn) => { const [x0, x1] = box(xa, xb); return m.cube(n + "_" + id, [x0, ya, za], [x1, yb, zb], fn); };
+      const bone = (x, y, z, f, i, j) => f === "up" ? BNL : (i + j) % 5 === 0 ? BND : BN;
+      const membrane = (x, y, z, f, i, j) => f === "up" || f === "down" ? ((Math.abs(x) % 3.2 < .45) ? MEMD : (j % 3 === 0 && hash(i, j, 3) < .3 ? MEMD : MEM)) : MEMD;
+      return m.G(n, [X(4.5), 10.5, -1.5], [
+        c("arm", 4.2, 9.2, 9.9, 11.5, -2.6, -1, skin()), c("elbow", 8.6, 10.2, 9.7, 11.7, -2.8, -.8, bone),
+        c("forearm", 9.6, 14, 10.1, 11.3, -2.4, -1.2, bone), c("wrist", 13.4, 14.8, 9.9, 11.5, -2.6, -.6, bone),
+        c("thumb", 14, 15.4, 10.2, 11.2, -3.8, -2.4, flat(CLW)),
+        // three long fingers fan back from the wrist (outer one straight back, the others angled in toward the body)
+        ...[["a", 10.4, 0], ["b", 10.2, 28], ["c", 9.4, 52]].map(([id, len, deg]) => m.G(n + "_finger_" + id, [X(14.1), 10.55, -1.2], [
+          c("finger_" + id, 13.7, 14.5, 10.2, 10.9, -1.2, -1.2 + len, bone), c("claw_" + id, 13.6, 14.6, 9.8, 10.9, -1.2 + len, .4 + len, flat(CLW)),
+          // the membrane panel behind this finger hangs off it (toward the body), so it fans and folds with the finger
+          c("mem_" + id, 13.7 - (id === "c" ? 4.6 : 4.2), 13.8, 10.3, 10.55, -1.2, -1.6 + len, membrane)], [0, -s * deg, 0])),
+        c("membrane", 4.4, 13, 10.25, 10.5, -1, 2.6, membrane)]);   // inner strip along the arm; the rest of the membrane rides on the fingers
+    };
+    const tail = [m.cube("tail_cube", [-2.2, 5.6, 4.5], [2.2, 9, 10.4], plate(skin())), m.cube("tail_spike_a", [-.5, 9, 6], [.5, 10.4, 7.4], flat(SCD))];
+    const tip = [m.cube("tail_tip_cube", [-1.4, 6, 10.2], [1.4, 8.2, 14.6], plate(skin())), m.cube("tail_spike", [-.5, 8.2, 10.8], [.5, 9.6, 12.4], flat(SCD)),
+      m.cube("tail_end", [-1.8, 6.3, 14.4], [1.8, 7.9, 16.2], (x, y, z, f, i) => f === "north" ? SCD : i % 2 ? SCD : "#5a3a2e")];
+    const hind = (n, x, z) => m.G(n, [x, 6, z], [m.cube(n + "_thigh", [x - 1.9, 3, z - 2.2], [x + 1.9, 7.4, z + 1.8], skin()),
+      m.cube(n + "_cube", [x - 1.4, 0, z - 1.6], [x + 1.4, 3.2, z + 1], skin(SKD)),
+      m.cube(n + "_claw", [x - 1.7, 0, z - 3.2], [x + 1.7, .9, z - 1.6], (X, y, Z, f, i) => i % 2 ? CLW : "#3a3036")]);
+    const fore = (n, x, z) => m.G(n, [x, 5, z], [m.cube(n + "_cube", [x - 1.1, .8, z - 1.1], [x + 1.1, 5.4, z + 1.1], skin()),
+      m.cube(n + "_claw", [x - 1.3, 0, z - 2.2], [x + 1.3, .9, z - .9], (X, y, Z, f, i) => i % 2 ? CLW : "#3a3036")]);
     return [m.G("root", [0, 0, 0], [m.G("body", [0, 7, 0], [...body,
       m.G("head", [0, 10, -5], [...head, m.G("jaw", [0, 9, -9], jaw), m.G("rock_work", [0, 10, -15.5], rock)]),
       wing("wing_l", -1), wing("wing_r", 1),
       m.G("tail", [0, 7, 4.5], [...tail, m.G("tail_tip", [0, 7, 10], tip)]),
-      leg("leg_fl", -2.8, -2.6, 1.3), leg("leg_fr", 2.8, -2.6, 1.3), leg("leg_bl", -2.9, 3, 1.5), leg("leg_br", 2.9, 3, 1.5)])])];
+      fore("leg_fl", -2.6, -3), fore("leg_fr", 2.6, -3), hind("leg_bl", -3, 2.6), hind("leg_br", 3, 2.6)])])];
   },
   // 피토 — 손재주 너구리: grey raccoon with bandit mask, goggles pushed up, ringed tail, little tool belt
   raccoon(m) {
