@@ -62,8 +62,23 @@ const PETS = {
       m.cube("nose", [-1, 5, -9.8], [1, 6, -9.5], flat(NVL))];
     const tail = [m.cube("tail_bolt_a", [-.6, 7, 4.5], [.6, 9.5, 5.5], flat(Y)), m.cube("tail_bolt_b", [-.6, 8.5, 5.2], [.6, 9.7, 7.2], flat(YD)), m.cube("tail_bolt_c", [-.6, 9.5, 6.8], [.6, 12, 7.8], flat(Y))];
     const leg = (n, x, z) => m.G(n, [x, 4, z], [m.cube(n + "_cube", [x - 1.1, 0, z - 1.1], [x + 1.1, 4, z + 1.1], (X, y) => y < 1.2 ? "#1f2333" : NV)]);
+    // 탑승 = 서커스 양털 공: the sheep curls into a wool ball (only drawn while ridden, *_ride) with a lightning band and its sleepy face
+    // on one side; the rider stands on top and rolls it. The ride animations shrink the normal body and legs away.
+    const ballPaint = (x, y, z, f, i, j, w, h) => {
+      if (f === "north" && i >= 3 && i <= 8 && j >= 3 && j <= 8) {
+        if ((j === 5 && (i === 4 || i === 7)) || (j === 6 && (i === 3 || i === 5 || i === 6 || i === 8))) return "#2a1c16";   // ^ ^ eyes
+        if (j === 7 && (i === 3 || i === 8)) return "#f4a3b0";
+        return "#56618a";
+      }
+      if (f !== "up" && f !== "down") {
+        const u = f === "east" || f === "west" ? z : x, yb = 6.5 + (Math.abs(((u + 8) % 4) - 2) - 1) * 1.6;
+        if (Math.abs(y - yb) < .6) return (Math.floor(u) & 1) ? Y : YD;
+      }
+      return wool(x, y, z, f, i, j, w, h);
+    };
+    const ball = [m.cube("ball_cube", [-6, .5, -6], [6, 12.5, 6], ballPaint), m.cube("ball_horn_l", [-6.6, 7, -4.5], [-5.8, 9, -2.5], edge(HR, HRD)), m.cube("ball_horn_r", [5.8, 7, -4.5], [6.6, 9, -2.5], edge(HR, HRD))];
     return [m.G("root", [0, 5, 0], [m.G("body", [0, 4, 0], [...body, m.G("tail", [0, 8, 4.5], tail), m.G("marks_glow", [0, 8, 0], marks), m.G("head", [0, 7, -4.5], head)]),
-      leg("leg_fl", -2.5, -2.5), leg("leg_fr", 2.5, -2.5), leg("leg_bl", -2.5, 2.5), leg("leg_br", 2.5, 2.5)])];
+      leg("leg_fl", -2.5, -2.5), leg("leg_fr", 2.5, -2.5), leg("leg_bl", -2.5, 2.5), leg("leg_br", 2.5, 2.5), m.G("ball_ride", [0, 6.5, 0], ball)])];
   },
   // 젖소 — 방울 젖소: chibi big head with flower-crown hay bit, big brown eyes, heart-shaped patch, golden bell, chunky short legs
   cow(m) {

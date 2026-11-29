@@ -50,7 +50,7 @@ final class RaidAuction {
     RaidAuction(PipiLife plugin, String raidName, List<Player> players, List<Lot> lots, boolean solo, long step, long lotMs, long extendMs, long gapMs) {
         this.plugin = plugin;
         this.raidName = raidName;
-        for (Player p : players) { members.add(p.getUniqueId()); names.put(p.getUniqueId(), p.getName()); }
+        for (Player p : players) { members.add(p.getUniqueId()); names.put(p.getUniqueId(), p.getDisplayName()); }
         this.lots = lots;
         this.solo = solo;
         this.step = Math.max(1, step);
@@ -166,7 +166,7 @@ final class RaidAuction {
             sc.setScore((int) (sc.getScore() - price));
             give(w, lot.item);
             lot.state = 2;
-            lot.winner = w.getName();
+            lot.winner = w.getDisplayName();
             lot.finalPrice = price;
             lot.top = w.getUniqueId();
             lot.price = price;

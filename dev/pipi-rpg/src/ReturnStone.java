@@ -45,18 +45,22 @@ final class ReturnStone implements Listener {
     }
 
     static ItemStack item(int amount) {
-        ItemStack it = new ItemStack(MATERIAL, Math.max(1, amount));
+        Material mod = ModItems.byIdOrNull("return_stone"); // PipiFacilities return_stone (old stacks: HEART_OF_THE_SEA + CustomModelData)
+        ItemStack it = new ItemStack(mod != null ? mod : MATERIAL, Math.max(1, amount));
         var meta = it.getItemMeta();
         meta.setDisplayName("§b귀환석");
         meta.setLore(List.of("§7우클릭하면 3초 뒤 거주지로 귀환합니다.", "§7움직이거나 피해를 받으면 취소됩니다.", "§8사용 시 1개 소모"));
-        meta.setCustomModelData(MODEL);
+        if (mod == null) meta.setCustomModelData(MODEL);
         meta.getPersistentDataContainer().set(KEY, PersistentDataType.BYTE, (byte) 1);
         it.setItemMeta(meta);
         return it;
     }
 
+    /** Tagged stone of either material, or a tagless mod stone (creative tab). */
     static boolean is(ItemStack it) {
-        return it != null && it.getType() == MATERIAL && it.hasItemMeta() && it.getItemMeta().getPersistentDataContainer().has(KEY, PersistentDataType.BYTE);
+        if (it == null || it.getType().isAir()) return false;
+        if (it.getType() == ModItems.byIdOrNull("return_stone")) return true;
+        return it.getType() == MATERIAL && it.hasItemMeta() && it.getItemMeta().getPersistentDataContainer().has(KEY, PersistentDataType.BYTE);
     }
 
     private static void bar(Player p, String text) { p.spigot().sendMessage(ChatMessageType.ACTION_BAR, TextComponent.fromLegacyText(text)); }

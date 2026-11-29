@@ -67,7 +67,7 @@ final class SorrowBlessing {
 
     String holders() {
         List<String> out = new ArrayList<>();
-        for (UUID id : bless.keySet()) { Player p = Bukkit.getPlayer(id); if (p != null) out.add(p.getName()); }
+        for (UUID id : bless.keySet()) { Player p = Bukkit.getPlayer(id); if (p != null) out.add(p.getDisplayName()); }
         return out.isEmpty() ? "없음" : String.join(", ", out);
     }
 
@@ -106,7 +106,7 @@ final class SorrowBlessing {
         to.sendTitle("§a비탄의 가호", "§7" + h.blessTicks() / 20 + "초", 0, 30, 8);
         for (Player p : List.of(from, to)) p.playSound(p.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_RESONATE, 1.2f, 1.3f);
         h.world().spawnParticle(Particle.HAPPY_VILLAGER, to.getLocation().add(0, 1, 0), 20, .4, .6, .4, 0, null, true);
-        h.all("§a" + how + " §f" + from.getName() + " §7→ §a" + to.getName() + " §7가호가 옮겨갔습니다.");
+        h.all("§a" + how + " §f" + from.getDisplayName() + " §7→ §a" + to.getDisplayName() + " §7가호가 옮겨갔습니다.");
     }
 
     /** Takes the blessing away (no hand-over). */
@@ -143,12 +143,12 @@ final class SorrowBlessing {
             if (left == 0) {
                 p.sendTitle("§5저주", "§7" + h.curseTicks() / 20 + "초 안에 가호를 넘기지 못하면 사망합니다", 0, 40, 10);
                 p.playSound(p.getLocation(), Sound.ENTITY_WITHER_AMBIENT, 1f, .7f);
-                h.all("§5" + p.getName() + "님의 가호가 저주로 바뀌었습니다!");
+                h.all("§5" + p.getDisplayName() + "님의 가호가 저주로 바뀌었습니다!");
             }
             if (left <= -h.curseTicks()) {
                 bless.remove(p.getUniqueId());
                 p.setGlowing(false);
-                h.all("§5" + p.getName() + "님이 저주에 삼켜졌습니다.");
+                h.all("§5" + p.getDisplayName() + "님이 저주에 삼켜졌습니다.");
                 p.setHealth(0);
                 continue;
             }
@@ -241,8 +241,8 @@ final class SorrowBlessing {
             h.world().spawnParticle(Particle.HAPPY_VILLAGER, p.getLocation().add(0, 1, 0), 16, .4, .6, .4, 0, null, true);
         }
         List<String> l = new ArrayList<>(), g = new ArrayList<>();
-        for (Player p : lose) l.add(p.getName());
-        for (Player p : gain) g.add(p.getName());
+        for (Player p : lose) l.add(p.getDisplayName());
+        for (Player p : gain) g.add(p.getDisplayName());
         h.all("§b" + how + " §7가호 내려놓음: §f" + (l.isEmpty() ? "없음" : String.join(", ", l)) + " §8· §7가호 받음: §a" + (g.isEmpty() ? "없음" : String.join(", ", g)));
         if (!gain.isEmpty() && !started) { started = true; h.started(); }
     }
@@ -253,7 +253,7 @@ final class SorrowBlessing {
         p.sendTitle("§a비탄의 가호", "§7" + h.blessTicks() / 20 + "초 안에 일반 인원에게 넘기세요", 5, 40, 10);
         p.playSound(p.getLocation(), Sound.BLOCK_BEACON_POWER_SELECT, 1f, 1.4f);
         h.world().spawnParticle(Particle.TOTEM_OF_UNDYING, p.getLocation().add(0, 1, 0), 30, .4, .8, .4, .2, null, true);
-        h.all("§a" + p.getName() + "님이 " + where + " 비탄의 가호를 받았습니다.");
+        h.all("§a" + p.getDisplayName() + "님이 " + where + " 비탄의 가호를 받았습니다.");
         if (!started) { started = true; h.started(); }
     }
 

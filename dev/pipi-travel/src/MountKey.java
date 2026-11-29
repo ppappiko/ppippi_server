@@ -6,7 +6,7 @@ import net.minecraft.client.Minecraft;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import org.lwjgl.glfw.GLFW;
 
-/** Z 키: 지정한 탈것 펫 타기/내리기 (서버 /pipilife mount). 키는 조작 설정에서 바꿀 수 있다. */
+/** Z 키: 타고 있으면 내리고, 아니면 탈 수 있는 펫을 동그란 선택 화면으로 고른다 (서버 /pipilife mount menu → PIPI_MOUNTMENU). */
 final class MountKey {
     static final KeyMapping KEY = new KeyMapping("탈것 펫 타기/내리기", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_Z, "PipiTravel");
     private static long last;
@@ -20,7 +20,7 @@ final class MountKey {
             long now = System.currentTimeMillis();
             if (now - last < 400) continue; // 연타로 소환/내리기가 겹치지 않게
             last = now;
-            client.getConnection().sendCommand("pipilife mount");
+            client.getConnection().sendCommand("pipilife mount menu");
         }
     }
 }

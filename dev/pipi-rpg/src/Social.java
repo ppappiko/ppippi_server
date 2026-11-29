@@ -88,7 +88,7 @@ final class Social implements Listener {
         } catch (RuntimeException | LinkageError ex) {
             plugin.getLogger().warning("자랑 툴팁을 만들지 못했습니다: " + ex);
         }
-        TextComponent line = new TextComponent(player.getName() + "님이 ");
+        TextComponent line = new TextComponent(player.getDisplayName() + "님이 ");
         line.setColor(ChatColor.YELLOW);
         line.addExtra(part);
         TextComponent tail = new TextComponent("을(를) 자랑합니다!");

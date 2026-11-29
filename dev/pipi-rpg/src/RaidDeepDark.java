@@ -88,7 +88,7 @@ final class RaidDeepDark implements Listener {
     }
 
     /** 입장/퇴장 투표: every voter must agree (the proposer agrees automatically). */
-    private enum VoteKind { ENTER, LEAVE }
+    private enum VoteKind { ENTER, LEAVE, EXIT }   // EXIT = 종으로 레이드 나가기 (보스전 밖, 파티 전원 동의)
     private static final class Vote {
         final VoteKind kind;
         final List<UUID> voters = new ArrayList<>();
@@ -167,7 +167,8 @@ final class RaidDeepDark implements Listener {
         c.addDefault(P + "recommended-item-level", 160);    // 봉인된 비석 입장 창에 표시되는 권장 장비 레벨 (표시만, 입장 제한 없음)
         c.addDefault(P + "reward.gold", 260000);
         c.addDefault(P + "reward.steel", 60);
-        c.addDefault(P + "reward.soul-stone", 1);
+        c.addDefault(P + "reward.soul-stone", 5);             // 전리품 경매 1번 물품: 워든의 영혼석 개수
+        c.addDefault(P + "reward.clear-soul-stones", 5);     // 클리어 보상 (전원): 워든의 영혼석 개수
         c.addDefault(P + "reward.level-vouchers", 5);
         // 1단계 장신구 (전원): count-min~max 개, 각각 부위 랜덤 + 힘/민첩/지능/행운 중 1줄 stat-min~max (모두 동일 확률)
         c.addDefault(P + "reward.accessory-count-min", 2);
@@ -176,9 +177,9 @@ final class RaidDeepDark implements Listener {
         c.addDefault(P + "reward.accessory-stat-max", 20);
         // 전리품 경매 (클리어 직후): 영혼석 -> 스킬북 순서
         c.addDefault(P + "auction.step", 55);                // 입찰 단위 (현재가 + step 이상)
-        c.addDefault(P + "auction.start", 55);               // 파티(2인 이상) 최소 입찰가
-        c.addDefault(P + "auction.solo-start-first", 200000);   // 솔로: 1번(영혼석) 최소 입찰가
-        c.addDefault(P + "auction.solo-start-other", 1000000);  // 솔로: 2번(스킬북) 최소 입찰가
+        c.addDefault(P + "auction.start", 55);               // 최소 입찰가 (1인 클리어 포함)
+        c.addDefault(P + "auction.solo-start-first", 200000);   // (사용 안 함: 1인 클리어도 auction.start)
+        c.addDefault(P + "auction.solo-start-other", 1000000);  // (사용 안 함)
         c.addDefault(P + "auction.lot-seconds", 20);
         c.addDefault(P + "auction.extend-seconds", 10);      // 입찰 시 남은 시간을 최소 이만큼으로
         c.addDefault(P + "auction.gap-seconds", 3);          // 낙찰/유찰 결과를 보여 준 뒤 다음 물품까지
@@ -244,12 +245,21 @@ final class RaidDeepDark implements Listener {
         p.teleport(DeepDarkMap.prepSpawn(w).add((Math.random() - .5) * 6, 0, (Math.random() - .5) * 3));
         p.setFallDistance(0);
         heal(p);
+        nightVision(p, true);
     }
 
     private void goHome(Player p) {
         Location home = plugin.homeFor(p);
         if (home != null) { p.teleport(home); p.setFallDistance(0); }
         p.removePotionEffect(PotionEffectType.DARKNESS);
+        nightVision(p, false);
+    }
+
+    /** 레이드 야간 투시: on entering a boss room (no particles / icon), off on the way home. Only our endless one is removed (a drunk potion stays). */
+    static void nightVision(Player p, boolean on) {
+        if (on) { p.addPotionEffect(new PotionEffect(PotionEffectType.NIGHT_VISION, PotionEffect.INFINITE_DURATION, 0, true, false, false)); return; }
+        PotionEffect nv = p.getPotionEffect(PotionEffectType.NIGHT_VISION);
+        if (nv != null && nv.isInfinite()) p.removePotionEffect(PotionEffectType.NIGHT_VISION);
     }
 
     // ---- spectators (dead party members while the rest still fight) ----
@@ -364,7 +374,7 @@ final class RaidDeepDark implements Listener {
                 s.members.add(player.getUniqueId());
                 s.lastActivity = System.currentTimeMillis();
                 toPrep(player);
-                for (Player m : online(s)) say(m, "§d" + player.getName() + "님이 준비방에 입장했습니다.");
+                for (Player m : online(s)) say(m, "§d" + player.getDisplayName() + "님이 준비방에 입장했습니다.");
             } else say(player, "파티장이 먼저 /pipilife raid deepdark 로 입장해야 합니다.");
             return;
         }
@@ -441,7 +451,7 @@ final class RaidDeepDark implements Listener {
             ItemStack head = new ItemStack(Material.PLAYER_HEAD);
             var meta = (org.bukkit.inventory.meta.SkullMeta) head.getItemMeta();
             meta.setOwningPlayer(m);
-            meta.setDisplayName("§f" + m.getName());
+            meta.setDisplayName("§f" + m.getDisplayName());
             boolean lead = leader == null ? m.equals(p) : leader.equals(m.getUniqueId());
             meta.setLore(List.of("§7장비 레벨 " + ilvl(m), lead ? "§6파티장" : "§7파티원"));
             head.setItemMeta(meta);
@@ -452,7 +462,7 @@ final class RaidDeepDark implements Listener {
         rewards.add(plugin.statusIcon(Material.GOLD_INGOT, "§6골드 " + fmt(gold), "§7클리어 보상 (전원)"));
         try { rewards.add(town.raidItem("plate", Math.max(1, ci("reward.steel")))); } catch (RuntimeException ignored) { }
         try { rewards.add(town.levelVoucher(Math.max(1, ci("reward.level-vouchers")))); } catch (RuntimeException ignored) { }
-        try { rewards.add(town.raidItem("soul", Math.max(1, ci("reward.soul-stone")))); } catch (RuntimeException ignored) { }
+        try { rewards.add(town.raidItem("soul", Math.max(1, ci("reward.clear-soul-stones")))); } catch (RuntimeException ignored) { }
         int[] acc = accessoryRange("reward.accessory-count-min", "reward.accessory-count-max");
         int[] stat = accessoryRange("reward.accessory-stat-min", "reward.accessory-stat-max");
         rewards.add(plugin.statusIcon(Material.ECHO_SHARD, "§91단계 장신구 " + acc[0] + "~" + acc[1] + "개",
@@ -506,7 +516,7 @@ final class RaidDeepDark implements Listener {
         s.gate = true;
         for (Player m : voters) {
             m.playSound(m.getLocation(), Sound.BLOCK_NOTE_BLOCK_CHIME, 1f, 1.2f);
-            say(m, "§d[" + RAID_NAME + "] §f" + leader.getName() + "님이 보스 입장을 신청했습니다. §a찬성 Y §7/ §c반대 N §8(/pipilife raid vote yes|no)");
+            say(m, "§d[" + RAID_NAME + "] §f" + leader.getDisplayName() + "님이 보스 입장을 신청했습니다. §a찬성 Y §7/ §c반대 N §8(/pipilife raid vote yes|no)");
         }
         sendVote(s);
     }
@@ -560,10 +570,12 @@ final class RaidDeepDark implements Listener {
                 if (s.members.size() >= cap) break;
                 if (!s.members.contains(m.getUniqueId()) && inPrepRoom(m) && !m.isDead() && plugin.canTravel(m) && sessionOf(m) == null) {
                     s.members.add(m.getUniqueId());
-                    for (Player o : online(s)) say(o, "§d" + m.getName() + "님이 레이드 파티에 합류했습니다.");
+                    for (Player o : online(s)) say(o, "§d" + m.getDisplayName() + "님이 레이드 파티에 합류했습니다.");
                 }
             }
             for (Player m : online(s)) if (inPrepRoom(m) && !m.isDead()) voters.add(m);
+        } else if (kind == VoteKind.EXIT) {
+            for (Player m : online(s)) if (!m.isDead()) voters.add(m);
         } else {
             if (s.stage != Stage.FIGHT || s.fight == null) { say(by, "보스전 중에만 퇴장 투표를 할 수 있습니다."); return; }
             voters.addAll(s.fight.alive());
@@ -577,7 +589,7 @@ final class RaidDeepDark implements Listener {
         s.lastActivity = System.currentTimeMillis();
         for (Player p : voters) {
             p.playSound(p.getLocation(), Sound.BLOCK_NOTE_BLOCK_CHIME, 1f, 1.2f);
-            say(p, "§d[" + RAID_NAME + "] §f" + by.getName() + "님이 " + (kind == VoteKind.ENTER ? "입장" : "퇴장") + " 투표를 시작했습니다. §a찬성 Y §7/ §c반대 N §8(/pipilife raid vote yes|no)");
+            say(p, "§d[" + RAID_NAME + "] §f" + by.getDisplayName() + "님이 " + (kind == VoteKind.ENTER ? "입장" : kind == VoteKind.EXIT ? "레이드 나가기" : "퇴장") + " 투표를 시작했습니다. §a찬성 Y §7/ §c반대 N §8(/pipilife raid vote yes|no)");
         }
         sendVote(s);
     }
@@ -590,7 +602,7 @@ final class RaidDeepDark implements Listener {
         if (v.state.getOrDefault(player.getUniqueId(), 0) == (yes ? 1 : 2)) return;
         v.state.put(player.getUniqueId(), yes ? 1 : 2);
         player.playSound(player.getLocation(), yes ? Sound.BLOCK_SCULK_SENSOR_CLICKING : Sound.BLOCK_SCULK_SENSOR_CLICKING_STOP, 1f, yes ? 1.2f : .8f);
-        if (!yes) { resolveVote(s, false, player.getName() + "님이 반대했습니다."); return; }
+        if (!yes) { resolveVote(s, false, player.getDisplayName() + "님이 반대했습니다."); return; }
         sendVote(s);
     }
 
@@ -637,7 +649,7 @@ final class RaidDeepDark implements Listener {
         endVoteHud(v, ok);
         List<Player> voters = new ArrayList<>();
         for (UUID id : v.voters) { Player p = Bukkit.getPlayer(id); if (p != null) voters.add(p); }
-        String what = v.kind == VoteKind.ENTER ? "입장" : "퇴장";
+        String what = v.kind == VoteKind.ENTER ? "입장" : v.kind == VoteKind.EXIT ? "레이드 나가기" : "퇴장";
         if (!ok) {
             for (Player p : voters) { say(p, "§c" + what + " 투표가 취소되었습니다. §7" + (why == null ? "" : why)); p.playSound(p.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 1f, .6f); }
             if (v.kind == VoteKind.ENTER && s.gate) { s.gate = false; endSession(s, null); } // nobody moved yet: just drop the reservation
@@ -652,6 +664,8 @@ final class RaidDeepDark implements Listener {
             s.ready.addAll(v.voters);
             s.countdown = Math.max(1, ci("countdown-seconds")) * 20;
             for (Player p : voters) say(p, "§a전원 찬성! §f" + s.countdown / 20 + "초 뒤 보스전이 시작됩니다.");
+        } else if (v.kind == VoteKind.EXIT) {
+            endSession(s, "§e파티 전원이 동의해 레이드를 나갑니다.");
         } else {
             if (s.stage != Stage.FIGHT) return;
             retreat(s);
@@ -673,7 +687,7 @@ final class RaidDeepDark implements Listener {
         Session s = session;
         if (s == null) { say(player, "딥 다크 시티: 현재 진행 중인 레이드가 없습니다."); return; }
         List<String> names = new ArrayList<>();
-        for (Player p : online(s)) names.add(p.getName() + (s.ready.contains(p.getUniqueId()) ? "(입장)" : "") + (s.dead.contains(p.getUniqueId()) ? "(사망)" : ""));
+        for (Player p : online(s)) names.add(p.getDisplayName() + (s.ready.contains(p.getUniqueId()) ? "(입장)" : "") + (s.dead.contains(p.getUniqueId()) ? "(사망)" : ""));
         say(player, "딥 다크 시티 · " + (s.stage == Stage.PREP ? "준비 중" : s.stage == Stage.FIGHT ? "전투 중" : "클리어") + " · " + String.join(", ", names));
     }
 
@@ -695,6 +709,8 @@ final class RaidDeepDark implements Listener {
 
     private void endSession(Session s, String message) {
         if (session == s) session = null;
+        World aw = world();
+        if (aw != null) for (int cx = -4; cx <= 3; cx++) for (int cz = -4; cz <= 3; cz++) aw.getChunkAt(cx, cz).removePluginChunkTicket(plugin);
         cancelVote(s);
         if (s.fight != null) { s.fight.cleanup(); s.fight = null; }
         for (UUID id : new ArrayList<>(s.members)) {
@@ -715,6 +731,7 @@ final class RaidDeepDark implements Listener {
         }
         Session s = session;
         if (s == null) return;
+        if (tick % 40 == 0) for (Player p : online(s)) if (p.getWorld().getName().equals(DeepDarkMap.WORLD) && !p.isDead() && !p.hasPotionEffect(PotionEffectType.NIGHT_VISION)) nightVision(p, true);   // after a death / respawn
         try {
             voteTick(s);
             if (session != s) return;
@@ -771,6 +788,9 @@ final class RaidDeepDark implements Listener {
             p.setFallDistance(0);
             heal(p);
         }
+        // keep the arena chunks loaded and ticking, and clear any warden left over from an older attempt
+        for (int cx = -4; cx <= 3; cx++) for (int cz = -4; cz <= 3; cz++) w.getChunkAt(cx, cz).addPluginChunkTicket(plugin);
+        for (Entity e : w.getEntities()) if (e instanceof Warden && e.getScoreboardTags().contains(TAG)) e.remove();
         s.fight = new Fight(s, w, n);
     }
 
@@ -878,7 +898,7 @@ final class RaidDeepDark implements Listener {
         if (s == null || s.stage != Stage.FIGHT || !p.getWorld().getName().equals(DeepDarkMap.WORLD)) return;
         s.dead.add(p.getUniqueId());
         s.deathAt.put(p.getUniqueId(), p.getLocation().clone());
-        for (Player m : online(s)) say(m, "§c" + p.getName() + "님이 쓰러졌습니다.");
+        for (Player m : online(s)) say(m, "§c" + p.getDisplayName() + "님이 쓰러졌습니다.");
         Bukkit.getScheduler().runTaskLater(plugin, () -> { if (p.isOnline() && p.isDead()) p.spigot().respawn(); }, 30L);
     }
 
@@ -956,6 +976,7 @@ final class RaidDeepDark implements Listener {
     public void ghostTarget(EntityTargetEvent e) { if (e.getTarget() instanceof Player p && ghost(p)) e.setCancelled(true); }
 
     @EventHandler public void changedWorld(PlayerChangedWorldEvent e) {
+        if (e.getFrom().getName().equals(DeepDarkMap.WORLD) || e.getFrom().getName().equals(SorrowMap.WORLD)) nightVision(e.getPlayer(), false);   // left a raid world
         Session s = sessionOf(e.getPlayer());
         if (s != null && !e.getPlayer().getWorld().getName().equals(DeepDarkMap.WORLD)) removeMember(s, e.getPlayer());
     }
@@ -1005,6 +1026,8 @@ final class RaidDeepDark implements Listener {
             Session s = sessionOf(p);
             if (arena && s != null && s.stage == Stage.FIGHT) {
                 if (s.vote != null) castVote(p, true); else startVote(s, p, VoteKind.LEAVE);
+            } else if (s != null && s.stage != Stage.FIGHT && online(s).size() > 1) {
+                if (s.vote != null) castVote(p, true); else startVote(s, p, VoteKind.EXIT);
             } else leaveCmd(p);
         }
     }
@@ -1062,10 +1085,11 @@ final class RaidDeepDark implements Listener {
         if (on.isEmpty()) return;
         if (auction != null && !auction.done()) auction.abort();
         boolean solo = on.size() < 2;
-        long first = solo ? ci("auction.solo-start-first") : ci("auction.start"), other = solo ? ci("auction.solo-start-other") : ci("auction.start");
+        long first = ci("auction.start"), other = ci("auction.start");   // 1인 클리어도 파티와 같은 최소 입찰가 (solo-start-* 는 더 이상 쓰지 않음)
         List<RaidAuction.Lot> lots = new ArrayList<>();
         lots.add(new RaidAuction.Lot("워든의 영혼석", town.raidItem("soul", Math.max(1, ci("reward.soul-stone"))), Math.max(1, first)));
-        lots.add(new RaidAuction.Lot("스킬북 · 깊은 어둠", ClassSkills.skillBook(plugin, "deepdark"), Math.max(1, other)));
+        String skill = ClassSkills.randomSkill("deepdark");
+        lots.add(new RaidAuction.Lot("스킬북 · " + ClassSkills.NAMES.get(skill), ClassSkills.skillBook(plugin, "deepdark", skill), Math.max(1, other)));
         auction = new RaidAuction(plugin, RAID_NAME, on, lots, solo, ci("auction.step"), ci("auction.lot-seconds") * 1000L,
             ci("auction.extend-seconds") * 1000L, ci("auction.gap-seconds") * 1000L);
         auction.start();
@@ -1079,6 +1103,14 @@ final class RaidDeepDark implements Listener {
         auction = new RaidAuction(plugin, raidName, live, lots, live.size() < 2, ci("auction.step"), ci("auction.lot-seconds") * 1000L,
             ci("auction.extend-seconds") * 1000L, ci("auction.gap-seconds") * 1000L);
         auction.start();
+    }
+
+    /** In a raid session, the prep room or near the boss arena: wild pets (두류) must not spawn around this player. */
+    boolean raidArea(Player p) {
+        if (sessionOf(p) != null || inPrepRoom(p)) return true;
+        Location l = p.getLocation();
+        return l.getWorld() != null && l.getWorld().getName().equals(DeepDarkMap.WORLD)
+            && Math.hypot(l.getX() - DeepDarkMap.ACX, l.getZ() - DeepDarkMap.ACZ) <= DeepDarkMap.R_OUT + 24;
     }
 
     // ---- shutdown ----
@@ -1136,7 +1168,10 @@ final class RaidDeepDark implements Listener {
                 sc.setScore((int) Math.min(Integer.MAX_VALUE, sc.getScore() + gold));
                 give(p, town.raidItem("plate", ci("reward.steel")));
                 give(p, town.levelVoucher(ci("reward.level-vouchers")));
-                say(p, "§6[클리어 보상] §f골드 " + fmt(gold) + " · 강철 " + ci("reward.steel") + " · 레벨 +1 교환권 " + ci("reward.level-vouchers"));
+                int souls = ci("reward.clear-soul-stones");
+                if (souls > 0) give(p, town.raidItem("soul", souls));
+                say(p, "§6[클리어 보상] §f골드 " + fmt(gold) + " · 강철 " + ci("reward.steel") + " · 레벨 +1 교환권 " + ci("reward.level-vouchers")
+                    + (souls > 0 ? " · 워든의 영혼석 " + souls : ""));
             } catch (RuntimeException ex) {
                 plugin.getLogger().severe("raid reward failed for " + p.getName() + ": " + ex);
                 say(p, "§c보상 지급 중 오류가 발생했습니다. 관리자에게 문의하세요.");
@@ -1412,7 +1447,8 @@ final class RaidDeepDark implements Listener {
         // -------- main loop --------
         void tick() {
             fightTick++;
-            if (!boss.isValid()) { fail(s, "보스가 사라졌습니다."); return; }
+            if (boss.isDead() || !boss.isValid() && fightTick > 100) { fail(s, "보스가 사라졌습니다."); return; }
+            if (!boss.isValid()) return;   // arena chunk still loading: wait (up to 5 s)
             if (boss.getHealth() < 100) { var a = boss.getAttribute(Attribute.GENERIC_MAX_HEALTH); if (a != null) boss.setHealth(a.getValue()); }
             List<Player> alive = alive();
             if (st != St.END && alive.isEmpty()) { fail(s, "전멸했습니다."); return; }
@@ -1854,7 +1890,8 @@ final class RaidDeepDark implements Listener {
             if (k == 0) {
                 atkType = 0;
                 clearMark("sonic"); clearMark("slam");
-                heartN = 1 + rnd.nextInt(Math.max(1, ci("orbs.count")));
+                int cap = n <= 1 ? 6 : n == 2 ? 8 : 10;   // 입장 인원별 심장 박동 최대 수
+                heartN = 1 + rnd.nextInt(Math.max(1, Math.min(ci("orbs.count"), cap)));
                 snd(w, bx, groundY(), bz, Sound.ENTITY_WARDEN_DIG, 5f, .7f);
                 boss.playEffect(EntityEffect.WARDEN_TENDRIL_SHAKE);
             }
@@ -1936,7 +1973,7 @@ final class RaidDeepDark implements Listener {
                         it.remove();
                         p.playSound(p.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 1f, .5f);
                         w.spawnParticle(Particle.SCULK_CHARGE_POP, o.x, o.y, o.z, 12, .3, .3, .3, .02, null, true);
-                        for (Player m : online(s)) say(m, "§8" + p.getName() + "님이 검은 구슬을 흡수했습니다.");
+                        for (Player m : online(s)) say(m, "§8" + p.getDisplayName() + "님이 검은 구슬을 흡수했습니다.");
                         break;
                     }
                 }
@@ -2002,7 +2039,15 @@ final class RaidDeepDark implements Listener {
             clearAllMarks();
             syncHud(true);
             guardBossDrops(boss.getLocation());
+            try { boss.setLootTable(null); } catch (RuntimeException ignored) { }   // no 스컬크 촉매 (vanilla warden loot)
+            final Location deathAt = boss.getLocation();
             boss.setHealth(0);
+            // the modded server can drop loot / XP without the Bukkit events: sweep what the dying warden left behind
+            for (long delay : new long[]{25L, 45L, 70L}) Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                if (deathAt.getWorld() == null) return;
+                for (Entity e : deathAt.getWorld().getNearbyEntities(deathAt, 24, 16, 24))
+                    if (e instanceof ExperienceOrb || e instanceof Item it && it.getItemStack().getType() == Material.SCULK_CATALYST) e.remove();
+            }, delay);
             snd(w, bx, groundY() + 3, bz, Sound.ENTITY_WARDEN_DEATH, 6f, .6f);
             unGhostAll(s);
             s.deathAt.clear();
@@ -2024,7 +2069,7 @@ final class RaidDeepDark implements Listener {
             pillars.clear();
             for (Orb o : orbs) if (o.d.isValid()) o.d.remove();
             orbs.clear();
-            if (boss.isValid()) boss.remove();
+            boss.remove();   // also when not valid (unloaded chunk): it must never stay behind in the arena
             for (Player p : online(s)) p.removePotionEffect(PotionEffectType.DARKNESS);
         }
     }

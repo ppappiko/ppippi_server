@@ -17,6 +17,17 @@ import net.minecraft.world.level.block.state.BlockState;
 public final class PipiFacilities {
     private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks("pipifacilities");
     private static final DeferredRegister.Items ITEMS = DeferredRegister.createItems("pipifacilities");
+    /** 크리에이티브 탭 "삐삐서버": every PipiFacilities item (not the fx_ effect models) in one place to take out easily. */
+    private static final DeferredRegister<net.minecraft.world.item.CreativeModeTab> TABS =
+        DeferredRegister.create(net.minecraft.core.registries.Registries.CREATIVE_MODE_TAB, "pipifacilities");
+    static {
+        TABS.register("pipi", () -> net.minecraft.world.item.CreativeModeTab.builder()
+            .title(net.minecraft.network.chat.Component.literal("삐삐서버"))
+            .icon(() -> ITEMS.getEntries().stream().filter(e -> e.getId().getPath().equals("warden_soul_stone")).findFirst()
+                .map(e -> new net.minecraft.world.item.ItemStack(e.get())).orElse(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.ECHO_SHARD)))
+            .displayItems((params, out) -> { for (var e : ITEMS.getEntries()) if (!e.getId().getPath().startsWith("fx_")) out.accept(e.get()); })
+            .build());
+    }
     /** Plain stackable custom materials (no vanilla behaviour; the plugin owns their logic). */
     private static final String[] MATERIALS = {
         "plank", "steel", "reinforced_plank", "coated_plank", "blue_diamond", "refined_diamond",
@@ -36,12 +47,16 @@ public final class PipiFacilities {
         }
         for (String id : MATERIALS)
             ITEMS.registerSimpleItem(id, new Item.Properties().stacksTo(64));
+        // 레이드 스킬북 (PipiLife ClassSkills): one item per learnable skill, texture = the skill icon; right-click teaches it
+        for (String id : new String[]{"w_heavy", "a_shotgun", "m_hammer", "w_iai", "a_gale", "m_bow", "w_thrust", "w_fort", "w_meteor", "a_tiger", "a_turtle", "a_dragon", "m_mrain", "m_spear", "m_reset"})
+            ITEMS.registerSimpleItem("skillbook_" + id, new Item.Properties().stacksTo(16));
         ITEMS.registerSimpleItem("club", new Item.Properties().stacksTo(1).durability(30));
         ITEMS.registerSimpleItem("iron_club", new Item.Properties().stacksTo(1).durability(30));
         ITEMS.registerSimpleItem("diamond_club", new Item.Properties().stacksTo(1).durability(30));
         ITEMS.registerSimpleItem("amber_club", new Item.Properties().stacksTo(1).durability(30));
         ITEMS.registerSimpleItem("warp_stone_blueprint", new Item.Properties().stacksTo(16));
         ITEMS.registerSimpleItem("hammer", new Item.Properties().stacksTo(1).durability(250));
+        PipiGear.register(ITEMS); // 장비 (검·활·지팡이·방어구·도구) + 귀환석/땅 문서/교환권/랜덤 스킬북/악세서리
         // 3D skill-effect models for ItemDisplay (not obtainable, no recipes).
         for (String fx : new String[]{"slash_arc","slash_red","whirl_ring","shockwave","giant_sword","arrow_big","wind_spiral","leaf","orb","ice_lance","meteor","heal_cross","crystal","tiger_claw","wind_bow","spirit_wolf","mana_hammer","mana_bow","dragon_head","lightning_bolt","rock_arrow","water_arrow","phoenix","dragon_breath","mana_beam","mana_circle","mana_shell","mana_blast","blue_bolt","phantom_bow","phantom_sword","phantom_staff","sorrow_body","sorrow_hand_l","sorrow_hand_r","ult_crescent","ult_sigil_gold","ult_halo_gold","ult_sigil_green","ult_beam_green","full_moon","mana_lance","tear_vessel","sorrow_crystal","soul_shield","soul_ring","village_chief","npc_smith","npc_merchant","npc_armory","npc_alchemist","moon_blue"})
             ITEMS.registerSimpleItem("fx_" + fx, new Item.Properties().stacksTo(1));
@@ -67,6 +82,7 @@ public final class PipiFacilities {
             .isValidSpawn((s, l, p, e) -> false).isSuffocating((s, l, p) -> false).isViewBlocking((s, l, p) -> false)));
         BLOCKS.register(bus);
         ITEMS.register(bus);
+        TABS.register(bus);
     }
 
     private static void regionBlock(String id, java.util.function.Supplier<Block> sup) {

@@ -220,7 +220,7 @@ final class Warps implements Listener {
         cfg.set(path + ".z", target.getZ());
         cfg.set(path + ".yaw", (double) p.getLocation().getYaw());
         cfg.set(path + ".category", HOME_CATEGORY);
-        cfg.set(path + ".name", p.getName() + "의 거주지");
+        cfg.set(path + ".name", p.getDisplayName() + "의 거주지");
         cfg.set(path + ".owners", List.of(p.getUniqueId().toString()));
         if (!save()) { cfg.set(path, null); p.sendMessage("저장 실패."); return; }
         target.setType(m, false);
@@ -587,7 +587,7 @@ final class Warps implements Listener {
             if (uuid != null && !uuid.isEmpty()) {
                 owner = "주인";
                 try {
-                    String n = Bukkit.getOfflinePlayer(UUID.fromString(uuid)).getName();
+                    String n = TutorialIsle.display(UUID.fromString(uuid), Bukkit.getOfflinePlayer(UUID.fromString(uuid)).getName());
                     if (n != null) owner = n;
                 } catch (IllegalArgumentException ignored) { }
                 owner = owner.replaceAll("[,|;]", "");

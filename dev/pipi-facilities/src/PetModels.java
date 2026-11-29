@@ -52,11 +52,12 @@ public final class PetModels {
 
   Model(ResourceLocation texture,float w,float h){this.texture=texture;resW=w;resH=h;}
 
-  /** action: 0 idle, 1 walk, 2 work, 3 eat. */
+  /** action: 0 idle, 1 walk, 2 work, 3 eat, 4 ridden + still (ride_idle), 5 ridden + moving (ride); missing ride anims fall back to idle / walk. */
   public void draw(Object key,float timeSeconds,int action,boolean hurt,PoseStack pose,VertexConsumer vc,int overlay,int light){
    Anim anim=null;
    if(hurt)anim=anims.get("hurt");
-   if(anim==null)anim=anims.get(switch(action){case 1->"walk";case 2->"work";case 3->"eat";default->"idle";});
+   if(anim==null&&action>=4)anim=anims.get(action==5?"ride":"ride_idle");
+   if(anim==null)anim=anims.get(switch(action){case 1,5->"walk";case 2->"work";case 3->"eat";default->"idle";});
    if(anim==null)anim=anims.get("idle");
    State st=states.computeIfAbsent(key,k->new State());
    float now=timeSeconds;
@@ -75,6 +76,9 @@ public final class PetModels {
    st.last=copy(pose9);
    for(Bone b:roots)drawBone(b,pose9,action,pose,vc,overlay,light);
   }
+
+  /** Last drawn pose of a bone for this entity (rot / pos / scale, see evalBone), or null before it was drawn. RideCamera uses "body". */
+  public float[] lastPose(Object key,String bone){State st=states.get(key);if(st==null||st.last==null)return null;for(int i=0;i<bones.size()&&i<st.last.length;i++)if(bone.equals(bones.get(i).name))return st.last[i];return null;}
 
   private static float[][] copy(float[][] a){float[][] r=new float[a.length][];for(int i=0;i<a.length;i++)r[i]=a[i].clone();return r;}
 
@@ -149,6 +153,7 @@ public final class PetModels {
    if(b.name.endsWith("_work")&&action!=2)return;
    if(b.name.endsWith("_eat")&&action!=3)return;
    if(b.name.endsWith("_rest")&&action==2)return;
+   if(b.name.endsWith("_ride")&&action<4)return;   // 탑승 전용 파츠 (썬더쉽 양털 공)
    int l=b.name.endsWith("_glow")?FULL_BRIGHT:light;
    float[] a=p[b.index];
    pose.pushPose();

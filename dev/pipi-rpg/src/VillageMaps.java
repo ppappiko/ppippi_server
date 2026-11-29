@@ -9,7 +9,8 @@ import org.bukkit.entity.Player;
 import org.bukkit.scheduler.BukkitRunnable;
 
 final class VillageMaps {
-    static final String TUTORIAL = "pipi_tutorial";
+    /** 튜토리얼 월드: 별빛 섬(pipi_isle)이 지어져 있으면 그것, 아니면 예전 pipi_tutorial (서버를 켤 때 정해짐). */
+    static final String TUTORIAL = new File(Bukkit.getWorldContainer(), TutorialIsle.WORLD + "/level.dat").isFile() ? TutorialIsle.WORLD : "pipi_tutorial";
     private static final int GROUND = 63;
     private static final String FLAT = """
         {"biome":"minecraft:plains","layers":[{"block":"minecraft:bedrock","height":1},
@@ -46,6 +47,7 @@ final class VillageMaps {
      * 기본값: 공동 마을 입장 문 앞 X 0.5, Y 64, Z 28.5, 북쪽(yaw 180)을 바라봄.
      */
     World applyTutorialSpawn(World world) {
+        if (TutorialIsle.isIsle(world)) { world.setSpawnLocation(TutorialIsle.arrival(world)); return world; }   // 별빛 섬: 도착 지점 고정
         if (world == null || !world.getName().equals(TUTORIAL)) return world;
         var cfg = plugin.getConfig();
         Location at = new Location(world, cfg.getDouble("tutorial.spawn.x", 0.5), cfg.getDouble("tutorial.spawn.y", 64),
@@ -135,7 +137,7 @@ final class VillageMaps {
     }
 
     /** 튜토리얼 맵에서 바라 안내 펫이 서 있는 자리 (펫 안내소 가운데). */
-    static Location tutorialPetSpot(World world) { return new Location(world, 8.5, 64, 12.5, 180, 0); }
+    static Location tutorialPetSpot(World world) { return TutorialIsle.isIsle(world) ? TutorialIsle.petSpot(world) : new Location(world, 8.5, 64, 12.5, 180, 0); }
 
     private void tutorial(World world) {
         fill(world, -17, GROUND, -10, 17, GROUND, 29, Material.SMOOTH_STONE);

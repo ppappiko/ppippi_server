@@ -146,7 +146,7 @@ final class SorrowDecoy extends SorrowKit {
         nameMob(m);
         vulnerableEnd = ft + secs("decoy.vulnerable-seconds", 2);
         List<String> lost = new ArrayList<>();
-        for (Player q : alive()) if (b.holder(q) && flat(q.getLocation(), m.e.getLocation()) <= DECOY_SPLASH) { lost.add(q.getName()); b.drop(q, null); }
+        for (Player q : alive()) if (b.holder(q) && flat(q.getLocation(), m.e.getLocation()) <= DECOY_SPLASH) { lost.add(q.getDisplayName()); b.drop(q, null); }
         all("§a허상의 보호막이 벗겨졌습니다! §7가호 없는 사람이 공격하세요 (" + (vulnerableEnd - ft) / 20 + "초)"
             + (lost.isEmpty() ? "" : " §8· §7가호 사라짐: §f" + String.join(", ", lost)));
         say("크윽… 내 껍질이…");

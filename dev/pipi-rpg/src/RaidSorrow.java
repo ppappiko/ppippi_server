@@ -104,6 +104,7 @@ final class RaidSorrow implements Listener {
         final Map<UUID, Integer> state = new HashMap<>(); // 0 pending, 1 yes, 2 no
         final int total;
         int left, age;
+        boolean exit;   // 종: 레이드 나가기 투표
         Vote(int total) { this.total = total; this.left = total; }
     }
 
@@ -123,6 +124,7 @@ final class RaidSorrow implements Listener {
         c.addDefault(P + "rules.curse-seconds", 5);         // 가호가 끝난 뒤 저주 (끝나면 사망)
         c.addDefault(P + "rules.sync-window-ticks", 20);    // 가호자 + 일반 인원이 이 시간 안에 함께 때려야 한다 (1초)
         c.addDefault(P + "rules.vessel-range", 5.0);        // 눈물 성배가 가호를 바꾸는 범위
+        c.addDefault(P + "rules.vessel-cooldown-seconds", 50); // 눈물 성배 재사용 대기 (가호 60초보다 조금 짧게)
         c.addDefault(P + "rules.shield-range", 3.5);        // 수정 보호막 반지름: 이 안에서 쳐야 한다
         c.addDefault(P + "rules.crystal-hp", 12000);         // 통곡 수정 체력 (가호자 + 일반이 함께 칠 때만 들어감, 인원 보정)
         c.addDefault(P + "rules.crystal-seconds", 30);      // 시간 제한 있는 수정 (1관문)
@@ -154,7 +156,10 @@ final class RaidSorrow implements Listener {
         c.addDefault(P + "mob.knight-front-armor-pct", 60);
         c.addDefault(P + "g1.time-limit-minutes", 25);
         c.addDefault(P + "g1.phases", 4);
-        c.addDefault(P + "g1.trickle-max", 3);              // 구역마다 동시에 있는 잡몹 = 이 값 + 구역 인원
+        c.addDefault(P + "g1.trickle-max", 3);              // (예전 구역 방식, 사용 안 함)
+        c.addDefault(P + "g1.wave-seconds", 13);            // 몬스터 소환 간격 (초)
+        c.addDefault(P + "g1.wave-count", 3);               // 한 번에 소환되는 몬스터 수
+        c.addDefault(P + "g1.crystal-count", 2);            // 한 번에 나오는 통곡 수정 수 (보석 자리 5곳 중 랜덤)
         c.addDefault(P + "g1.crystal-delay-seconds", 10);   // 거인이 나오고 수정까지
         c.addDefault(P + "g2.time-limit-minutes", 25);
         c.addDefault(P + "g2.hp.decoy-per-player", 30000);  // 비탄의 허상 체력 = 이 값 x 인원
@@ -206,8 +211,9 @@ final class RaidSorrow implements Listener {
         c.addDefault(P + "g3.reward.accessory-count-min", 2); // 2단계 장신구 개수 (동일 확률, 3관문만)
         c.addDefault(P + "g3.reward.accessory-count-max", 6);
         c.addDefault(P + "g3.auction.accessory-chance", 5.0); // 경매에 보스 전용 장신구가 올라올 확률 (%)
-        c.addDefault(P + "auction.start", 55);                // 3관문 클리어 전리품 경매(스킬북) 최소 입찰가: 파티
-        c.addDefault(P + "auction.solo-start", 1000000);      //   혼자 클리어
+        c.addDefault(P + "auction.start", 55);                // 3관문 클리어 전리품 경매(스킬북 · 보스 장신구) 최소 입찰가 (1인 클리어 포함)
+        c.addDefault(P + "auction.solo-start", 1000000);      // (사용 안 함: 1인 클리어도 auction.start)
+        c.addDefault(P + "barriers", false);                 // true = 1·3관문에도 통곡의 장막(투명 장벽). 2관문은 항상 사용
         c.addDefault(P + "g1.time-limit-minutes", 25);
         c.addDefault(P + "g1.blessing-seconds", 60);        // 비탄의 가호 지속 시간
         c.addDefault(P + "g1.curse-seconds", 15);           // 가호가 끝난 뒤 저주 (끝나면 사망)
@@ -284,6 +290,7 @@ final class RaidSorrow implements Listener {
         Location home = plugin.homeFor(p);
         if (home != null) { p.teleport(home); p.setFallDistance(0); }
         p.setGlowing(false);
+        RaidDeepDark.nightVision(p, false);
     }
 
     // ---- spectators: same tag as RaidDeepDark, so skills / escape / return stones and the join repair treat them alike ----
@@ -376,7 +383,7 @@ final class RaidSorrow implements Listener {
         Session s = session;
         if (s == null) { say(player, "통곡의 왕좌: 진행 중인 레이드가 없습니다."); return; }
         List<String> names = new ArrayList<>();
-        for (Player p : online(s)) names.add(p.getName() + (s.dead.contains(p.getUniqueId()) ? "(사망)" : ""));
+        for (Player p : online(s)) names.add(p.getDisplayName() + (s.dead.contains(p.getUniqueId()) ? "(사망)" : ""));
         say(player, "통곡의 왕좌 " + s.gate + "관문 · " + (s.vote != null ? "입장 투표 중" : s.stage == Stage.FIGHT ? "전투 중" : "클리어") + " · " + String.join(", ", names));
     }
 
@@ -451,7 +458,7 @@ final class RaidSorrow implements Listener {
             ItemStack head = new ItemStack(Material.PLAYER_HEAD);
             var meta = (org.bukkit.inventory.meta.SkullMeta) head.getItemMeta();
             meta.setOwningPlayer(m);
-            meta.setDisplayName("§f" + m.getName());
+            meta.setDisplayName("§f" + m.getDisplayName());
             boolean lead = leader == null ? m.equals(p) : leader.equals(m.getUniqueId());
             meta.setLore(List.of("§7장비 레벨 " + ilvl(m), lead ? "§6파티장" : "§7파티원"));
             head.setItemMeta(meta);
@@ -512,7 +519,7 @@ final class RaidSorrow implements Listener {
         s.vote = v;
         for (Player m : online(s)) {
             m.playSound(m.getLocation(), Sound.BLOCK_NOTE_BLOCK_CHIME, 1f, 1.2f);
-            say(m, "§d[" + RAID_NAME + "] §f" + leader.getName() + "님이 " + s.gate + "관문 입장을 신청했습니다. §a찬성 Y §7/ §c반대 N §8(/pipilife raid vote yes|no)");
+            say(m, "§d[" + RAID_NAME + "] §f" + leader.getDisplayName() + "님이 " + s.gate + "관문 입장을 신청했습니다. §a찬성 Y §7/ §c반대 N §8(/pipilife raid vote yes|no)");
         }
         sendVote(s);
     }
@@ -525,7 +532,7 @@ final class RaidSorrow implements Listener {
         if (v.state.getOrDefault(player.getUniqueId(), 0) == (yes ? 1 : 2)) return;
         v.state.put(player.getUniqueId(), yes ? 1 : 2);
         player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_HAT, 1f, yes ? 1.4f : .7f);
-        if (!yes) { resolveVote(s, false, player.getName() + "님이 반대했습니다."); return; }
+        if (!yes) { resolveVote(s, false, player.getDisplayName() + "님이 반대했습니다."); return; }
         sendVote(s);
     }
 
@@ -536,7 +543,7 @@ final class RaidSorrow implements Listener {
         for (UUID id : v.voters) st.append(v.state.getOrDefault(id, 0));
         for (int i = 0; i < v.voters.size(); i++) {
             Player p = Bukkit.getPlayer(v.voters.get(i));
-            if (p != null) p.sendMessage("PIPI_VOTE:enter:" + v.total + ":" + Math.max(0, v.left) + ":" + st + ":" + i + ":" + RAID_NAME);
+            if (p != null) p.sendMessage("PIPI_VOTE:" + (v.exit ? "leave" : "enter") + ":" + v.total + ":" + Math.max(0, v.left) + ":" + st + ":" + i + ":" + RAID_NAME);
         }
     }
 
@@ -565,6 +572,11 @@ final class RaidSorrow implements Listener {
         endVoteHud(v, ok);
         List<Player> voters = new ArrayList<>();
         for (UUID id : v.voters) { Player p = Bukkit.getPlayer(id); if (p != null) voters.add(p); }
+        if (v.exit) {
+            if (ok) endSession(s, "§e파티 전원이 동의해 레이드를 나갑니다.");
+            else for (Player p : voters) say(p, "§c레이드 나가기 투표가 취소되었습니다. §7" + (why == null ? "" : why));
+            return;
+        }
         if (!ok) {
             for (Player p : voters) { say(p, "§c입장 투표가 취소되었습니다. §7" + (why == null ? "" : why)); p.playSound(p.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 1f, .6f); }
             endSession(s, null);
@@ -595,6 +607,7 @@ final class RaidSorrow implements Listener {
             p.teleport(f.spawn(i, on.size()));
             p.setFallDistance(0);
             heal(p);
+            RaidDeepDark.nightVision(p, true);   // 보스방 야간 투시
             p.sendTitle("§d통곡의 왕좌", "§7" + s.gate + "관문 · " + GATE_NAMES[s.gate], 10, 60, 15);
             p.playSound(p.getLocation(), Sound.AMBIENT_SOUL_SAND_VALLEY_MOOD, 1f, .8f);
         }
@@ -640,6 +653,7 @@ final class RaidSorrow implements Listener {
         tick++;
         Session s = session;
         if (s == null) return;
+        if (tick % 40 == 0) for (Player p : online(s)) if (inWorld(p.getWorld()) && !p.isDead() && !p.hasPotionEffect(org.bukkit.potion.PotionEffectType.NIGHT_VISION)) RaidDeepDark.nightVision(p, true);   // after a death / respawn
         try {
             voteTick(s);
             if (session != s || s.vote != null) return;
@@ -724,7 +738,7 @@ final class RaidSorrow implements Listener {
         s.deathAt.put(p.getUniqueId(), p.getLocation().clone());
         p.setGlowing(false);
         if (s.fight != null) s.fight.forget(p.getUniqueId());
-        for (Player m : online(s)) say(m, "§c" + p.getName() + "님이 쓰러졌습니다.");
+        for (Player m : online(s)) say(m, "§c" + p.getDisplayName() + "님이 쓰러졌습니다.");
         Bukkit.getScheduler().runTaskLater(plugin, () -> { if (p.isOnline() && p.isDead()) p.spigot().respawn(); }, 30L);
     }
 
@@ -783,7 +797,18 @@ final class RaidSorrow implements Listener {
         Block b = e.getClickedBlock();
         if (b == null || e.getAction() != Action.RIGHT_CLICK_BLOCK || !inWorld(b) || b.getType() != Material.BELL) return;
         e.setCancelled(true);
-        if (e.getHand() == EquipmentSlot.HAND && !RaidDeepDark.ghost(e.getPlayer())) leaveCmd(e.getPlayer());
+        if (e.getHand() != EquipmentSlot.HAND || RaidDeepDark.ghost(e.getPlayer())) return;
+        Player p = e.getPlayer();
+        Session s = sessionOf(p);
+        if (s == null || online(s).size() <= 1) { leaveCmd(p); return; }
+        if (s.vote != null) { castVote(p, true); return; }
+        Vote v = new Vote(Math.max(5, ci("vote-seconds")) * 20);   // 파티 전원이 동의하면 다 같이 나간다
+        v.exit = true;
+        for (Player m : online(s)) { v.voters.add(m.getUniqueId()); v.state.put(m.getUniqueId(), 0); }
+        v.state.put(p.getUniqueId(), 1);
+        s.vote = v;
+        for (Player m : online(s)) say(m, "§d[" + RAID_NAME + "] §f" + p.getDisplayName() + "님이 레이드 나가기 투표를 시작했습니다. §a찬성 Y §7/ §c반대 N");
+        sendVote(s);
     }
 
     // ---- rewards ----
@@ -808,8 +833,9 @@ final class RaidSorrow implements Listener {
             RaidDeepDark dd = plugin.deepDarkRaid();
             List<Player> on = online(s);
             if (dd == null || on.isEmpty()) return;
-            long start = Math.max(1, ci(on.size() < 2 ? "auction.solo-start" : "auction.start"));
-            List<RaidAuction.Lot> lots = new ArrayList<>(List.of(new RaidAuction.Lot("스킬북 · 통곡의 왕좌", ClassSkills.skillBook(plugin, "sorrow"), start)));
+            long start = Math.max(1, ci("auction.start"));   // 1인 클리어도 같은 최소 입찰가
+            String skill = ClassSkills.randomSkill("sorrow");
+            List<RaidAuction.Lot> lots = new ArrayList<>(List.of(new RaidAuction.Lot("스킬북 · " + ClassSkills.NAMES.get(skill), ClassSkills.skillBook(plugin, "sorrow", skill), start)));
             ItemStack boss = rollBossAccessory();
             if (boss != null) lots.add(new RaidAuction.Lot("보스 전용 장신구", boss, start));
             try { dd.startLootAuction(RAID_NAME, on, lots, 0); }

@@ -92,7 +92,7 @@ public final class PipiLife extends JavaPlugin implements Listener {
         /** 운반 적성 (second aptitude): 블벳 and the flying 2·3레벨 pets (천사픽; new flyers join here). */
         boolean carries() { return aptitude == Facility.TRANSPORT || switch (this) { case ANGELPIG, BEE, BEETLE, OWL, CLOUDSHEEP, FAIRY -> true; default -> false; }; }
         /** 탑승 적성 레벨, 0 = cannot be ridden: 바라 1 (튜토리얼 펫) · 썬더쉽 / 딱지 / 젖소 2 · 달투 / 파로 3. */
-        int rideLevel() { return switch (this) { case REDPANDA -> 1; case THUNDERSHEEP, TORTOISE, COW -> 2; case MOONBEAR, SUNLIZARD -> 3; default -> 0; }; }
+        int rideLevel() { return switch (this) { case REDPANDA -> 1; case THUNDERSHEEP, OSTRICH, PENGUIN -> 2; case RHINO, FAIRY, TORTOISE, DEER -> 3; default -> 0; }; }
         /**
          * Where it spawns besides its 1레벨 biome ({@link #place}, outside the regions): the wild regions nw (중세 판타지) / ne (기계화) /
          * se (천상계), or "deepdark" (딥 다크 시티). 1·2레벨 in all three regions; 3레벨 농사·가공 in se, 벌목·채광 in ne; 두류 only in the 딥 다크 시티.
@@ -167,6 +167,7 @@ public final class PipiLife extends JavaPlugin implements Listener {
     private DamageNumbers damageNumbers;
     private HitEffects hitEffects;
     private Tutorial tutorial;
+    private TutorialIsle isle;
     private RaidDeepDark raid;
     private RaidSorrow sorrow;
     private DeepDarkFinder deepDarkFinder;
@@ -253,7 +254,7 @@ public final class PipiLife extends JavaPlugin implements Listener {
                     org.bukkit.World plotWorld = Bukkit.getWorld(plotWorldName(name));
                     if (owner == null || plotWorld == null || regions.hasRegion(name)) continue;
                     String ownerName;
-                    try { ownerName = Bukkit.getOfflinePlayer(UUID.fromString(owner)).getName(); } catch (IllegalArgumentException ex) { continue; }
+                    try { UUID oid = UUID.fromString(owner); ownerName = TutorialIsle.display(oid, Bukkit.getOfflinePlayer(oid).getName()); } catch (IllegalArgumentException ex) { continue; }
                     regions.claimPlot(name, owner, ownerName, plotWorld, plotX(name), plotZ(name));
                 }
             }, 120L);
@@ -288,6 +289,10 @@ public final class PipiLife extends JavaPlugin implements Listener {
         if(Bukkit.getPluginManager().isPluginEnabled("ModelEngine")){customPets=new CustomPets(this);getServer().getPluginManager().registerEvents(customPets,this);getServer().getScheduler().runTaskTimer(this,customPets::tick,40,10);getServer().getScheduler().runTaskTimer(this,customPets::spawnWild,60,Math.max(20,getConfig().getLong("pet-spawn.interval-ticks",200)));mounts=new Mounts(this,customPets);getServer().getPluginManager().registerEvents(mounts,this);}
         tutorial = new Tutorial(this);
         getServer().getPluginManager().registerEvents(tutorial, this);
+        isle = new TutorialIsle(this);   // 별빛 섬 튜토리얼 + 닉네임
+        isle.tutorial(tutorial);
+        tutorial.isle(isle);
+        getServer().getPluginManager().registerEvents(isle, this);
         getServer().getScheduler().runTaskTimer(this, tutorial::tick, 40, 20);
         captures=new CaptureSystem(this);
         healthBars=new MobHealthBars(this);
@@ -436,6 +441,21 @@ public final class PipiLife extends JavaPlugin implements Listener {
         return persist();
     }
 
+    static final NamespacedKey TUTORIAL_TRAP = NamespacedKey.fromString("pipilife:tutorial_trap");
+    /** 별빛 포획틀: a 기본 포획틀 that always catches, only on the 별빛 섬, never more than one in the bag (TutorialIsle). */
+    ItemStack tutorialTrap() {
+        ItemStack t = trapItem(0);
+        var meta = t.getItemMeta();
+        meta.setDisplayName("§d✦ 별빛 포획틀");
+        meta.setLore(List.of("§7우클릭을 누른 채 조준 · 놓으면 투척", "§d포획률 100% §7· 별빛 섬 전용", "§c섬 밖으로 가져갈 수 없어요 (1개만 가질 수 있음)"));
+        meta.getPersistentDataContainer().set(TUTORIAL_TRAP, PersistentDataType.BYTE, (byte) 1);
+        t.setItemMeta(meta);
+        return t;
+    }
+    static boolean isTutorialTrap(ItemStack item) {
+        return item != null && item.hasItemMeta() && item.getItemMeta().getPersistentDataContainer().has(TUTORIAL_TRAP, PersistentDataType.BYTE);
+    }
+
     ItemStack trapItem(int tier) {
         ItemStack result = new ItemStack(ModItems.trap(tier));
         var meta = result.getItemMeta();
@@ -520,7 +540,7 @@ public final class PipiLife extends JavaPlugin implements Listener {
         String village = getConfig().getString("village-world", "village");
         for (World w : Bukkit.getWorlds())
             if (w.getEnvironment() == World.Environment.NETHER && !w.getName().equals(wild)
-                && !w.getName().equals(village) && !w.getName().equals(Village2.WORLD) && !w.getName().equals("pipi_tutorial")) return w.getName();
+                && !w.getName().equals(village) && !w.getName().equals(Village2.WORLD) && !w.getName().equals("pipi_tutorial") && !w.getName().equals(TutorialIsle.WORLD)) return w.getName();
         return null;
     }
 
@@ -698,7 +718,7 @@ public final class PipiLife extends JavaPlugin implements Listener {
             player.sendMessage("선점 저장 실패.");
         } else {
             player.sendMessage(plotLabel(plot) + " 부지를 선점했습니다. 이제 내 땅이라 다른 사람은 건드릴 수 없어요.");
-            if (regions != null) regions.claimPlot(plot, uuid, player.getName(), player.getWorld(), plotX(plot), plotZ(plot));
+            if (regions != null) regions.claimPlot(plot, uuid, player.getDisplayName(), player.getWorld(), plotX(plot), plotZ(plot));
             if (warps != null) warps.refreshPlots();
         }
         return true;
@@ -712,7 +732,7 @@ public final class PipiLife extends JavaPlugin implements Listener {
             out.add("mount");
             out.add("escape");
             out.add("accessory");
-            if (sender.isOp()) out.addAll(List.of("petspawn", "petpreview", "spawninfo", "armory", "bossclear", "bossreward"));
+            if (sender.isOp()) out.addAll(List.of("petspawn", "petpreview", "spawninfo", "armory", "bossclear", "bossreward", "upgradelog"));
             if (regions != null && (sender.isOp() || sender.hasPermission("pipilife.admin"))) out.add("region");
             if (sender.isOp() || sender.hasPermission("pipilife.admin")) out.add("dummy");
             if (sender.isOp() || sender.hasPermission("pipilife.admin")) out.add("item");
@@ -824,6 +844,7 @@ public final class PipiLife extends JavaPlugin implements Listener {
         }
         if (args.length > 0 && args[0].equalsIgnoreCase("bossclear")) return town.bossClearCommand(player, args);
         if (args.length > 0 && args[0].equalsIgnoreCase("bossreward")) return bossRewardCommand(player, args);
+        if (args.length > 0 && args[0].equalsIgnoreCase("upgradelog")) return town.upgradeLog.command(player, args);   // 강화 기록 요약 (op)
         if (args.length > 0 && args[0].equalsIgnoreCase("quest") && quests != null) return quests.command(player, args);
         if (args.length > 0 && args[0].equalsIgnoreCase("item")) return itemCommand(player, args);
         if (args.length > 0 && args[0].equals("testgive")) return town.testGive(player, args);
@@ -841,6 +862,7 @@ public final class PipiLife extends JavaPlugin implements Listener {
             giveCompass(player);
             return true;
         }
+        if (args.length > 0 && args[0].equalsIgnoreCase("nick")) return isle == null || isle.command(player, args);
         if (args.length > 0 && args[0].equalsIgnoreCase("tutorial")) {
             if (tutorial == null) { player.sendMessage("튜토리얼 기능을 불러오지 못했습니다."); return true; }
             return tutorial.command(player, args);
@@ -1952,7 +1974,12 @@ public final class PipiLife extends JavaPlugin implements Listener {
                     && (producer ? paused == 0 && groupStock < cap : craftRunning(c, t));
             }
             if (producer) settleFacilityRaw(first.player(), first.facility(), first.anchor(), paused > 0 ? Math.min(paused, t) : t);
-            for (int i = 0; i < group.size(); i++) if (working[i]) decay(group.get(i), step);
+            double idleRate = getConfig().getDouble("pet-hunger.idle-per-minute", 1.0);   // 작업 대기 중(배치됐지만 쉬는 중)에도 천천히 배고파짐
+            for (int i = 0; i < group.size(); i++) {
+                WCtx c = group.get(i);
+                if (working[i]) decay(c, step);
+                else if (idleRate > 0 && eating[i].phase == Meal.WORK && !data.getBoolean(c.path() + ".away") && data.getInt(c.path() + ".food") > 0) decayAt(c, step, idleRate);
+            }
             for (int i = 0; i < group.size(); i++) mealStep(group.get(i), eating[i], t);
             last = t;
             hungerDirty = true;
@@ -1987,7 +2014,12 @@ public final class PipiLife extends JavaPlugin implements Listener {
 
     private void decay(WCtx c, long step) {
         int level = Math.max(1, c.facility() == Facility.CRAFT ? craftAptitude(c.player(), c.entry()) : productionAptitude(c.player(), c.entry(), c.facility()));
-        double acc = data.getDouble(c.path() + ".food-acc", 0) + hungerPerMinute(level) * step / 60000.0;
+        decayAt(c, step, hungerPerMinute(level));
+    }
+
+    /** Food loss at perMinute (working: by level, idle: config pet-hunger.idle-per-minute); fractions carry over in food-acc. */
+    private void decayAt(WCtx c, long step, double perMinute) {
+        double acc = data.getDouble(c.path() + ".food-acc", 0) + perMinute * step / 60000.0;
         int drop = (int) acc;
         acc -= drop;
         int food = data.getInt(c.path() + ".food");
@@ -2516,7 +2548,7 @@ public final class PipiLife extends JavaPlugin implements Listener {
     }
     private void openPetMarketBuyer(Player p,String plot,int page){
         String ownerId=data.getString(plotPath(plot)+".owner");UUID owner;try{owner=UUID.fromString(ownerId);}catch(RuntimeException ex){p.sendMessage("가판대 주인을 확인할 수 없습니다.");return;}
-        String name=Bukkit.getOfflinePlayer(owner).getName();
+        String name=TutorialIsle.display(owner,Bukkit.getOfflinePlayer(owner).getName());
         PetMarket h=new PetMarket(0,owner,plot,false);h.inventory=Bukkit.createInventory(h,54,"삐삐서버 · 펫 가판대");
         fillMarketRows(h.inventory,owner,false);
         h.inventory.setItem(53,statusIcon(Material.NAME_TAG,"구매자",name==null?"알 수 없음":name));h.inventory.setItem(49,statusIcon(Material.BARRIER,"닫기"));
@@ -2594,7 +2626,7 @@ public final class PipiLife extends JavaPlugin implements Listener {
                 Pet pet=entryPet(entry);
                 switch(marketTransfer(p,h.owner,row,price)){
                     case 0->{balance.setScore(balance.getScore()-price);p.sendMessage(pet.label+"을(를) "+TownSystems.fmt(price)+"골드에 구매했습니다. 펫 창고를 확인하세요.");
-                        Player owner=Bukkit.getPlayer(h.owner);if(owner!=null)owner.sendMessage("가판대에서 "+pet.label+"이(가) "+p.getName()+"님에게 "+TownSystems.fmt(price)+"골드에 판매되었습니다. 가판대에서 대금을 수령하세요.");}
+                        Player owner=Bukkit.getPlayer(h.owner);if(owner!=null)owner.sendMessage("가판대에서 "+pet.label+"이(가) "+p.getDisplayName()+"님에게 "+TownSystems.fmt(price)+"골드에 판매되었습니다. 가판대에서 대금을 수령하세요.");}
                     case 1->p.sendMessage("이미 판매되었거나 중지된 펫입니다.");
                     case 2->p.sendMessage("펫 창고에 빈 칸이 없어 구매할 수 없습니다.");
                     case 3->p.sendMessage("같은 종의 기본 펫이 이미 창고에 있어 구매할 수 없습니다.");
@@ -2689,8 +2721,8 @@ public final class PipiLife extends JavaPlugin implements Listener {
             if (pet.rideLevel() > 0) details.add("탑승 적성 Lv." + pet.rideLevel());
             if (pet.carries() && pet.aptitude != Facility.TRANSPORT) details.add("운반 적성");
             if (pet.grazes() && pet.aptitude != Facility.RANCH) details.add("방목 적성");
-            if (pet.grazes() && pet.aptitude != Facility.RANCH) details.add("방목 적성");
-            if (rideable(pet)) details.add("탑승 적성");
+            if (pet.rideLevel() <= 0 && rideable(pet)) details.add("탑승 적성");
+            details.add(aptitudeIcons(pet));   // PipiTravel 펫 창고: aptitude icon row (the text lines above are the plain-tooltip fallback)
             if (levelBonusText(pet.level, pet.aptitude) != null) details.add(levelBonusText(pet.level, pet.aptitude));
             if (saved.indexOf(':') < 0) {
                 Workshop state = workshop(player, pet, System.currentTimeMillis());
@@ -2991,7 +3023,9 @@ public final class PipiLife extends JavaPlugin implements Listener {
         String kind = aptitudeLabel(pet.aptitude);
         java.util.function.Function<String, Integer> lv = k -> k.equals(kind) ? pet.level : 0;
         return "APT:farm=" + lv.apply("농사") + ",lumber=" + lv.apply("벌목") + ",mine=" + lv.apply("채광") + ",craft=" + lv.apply("제작")
-            + ",transport=" + lv.apply("운반") + ",ranch=" + (pet.grazes() ? -1 : 0) + ",mount=" + (rideable(pet) ? -1 : 0);
+            + ",transport=" + (pet.aptitude == Facility.TRANSPORT ? pet.level : pet.carries() ? -1 : 0)
+            + ",ranch=" + (pet.grazes() || pet.aptitude == Facility.RANCH ? -1 : 0)
+            + ",mount=" + (pet.rideLevel() > 0 ? pet.rideLevel() : rideable(pet) ? -1 : 0);
     }
 
     private String petAssignment(Player player, String entry) {
@@ -3620,7 +3654,7 @@ public final class PipiLife extends JavaPlugin implements Listener {
         List<ItemStack> kit = new ArrayList<>(List.of(stationItem(Facility.PET_STORAGE), stationItem(Facility.RESEARCH)));
         if (!upgrading) {
             kit.add(stationItem(Facility.CRAFT));
-            ItemStack pickaxe = new ItemStack(Material.IRON_PICKAXE);
+            ItemStack pickaxe = new ItemStack(ModGear.mod(Material.IRON_PICKAXE, "철 곡괭이"));
             GearModels.apply(pickaxe);
             kit.add(pickaxe);
         }
@@ -3696,6 +3730,13 @@ public final class PipiLife extends JavaPlugin implements Listener {
                 player.sendMessage(world == null ? "먼저 /pipilife maps buildv2를 실행하세요." : installV2Npcs(world));
             } else if (args.length == 2 && args[1].equalsIgnoreCase("builddeepdark")) {
                 if (raid == null) player.sendMessage("레이드 기능을 불러오지 못했습니다."); else raid.build(player);
+            } else if (args.length >= 2 && (args[1].equalsIgnoreCase("relight") || args[1].equalsIgnoreCase("unlight"))) {
+                player.sendMessage(Relight.run(this, player, args));   // 숨은 조명: 보스방 · 파밍지 밝기
+            } else if (args.length == 2 && args[1].equalsIgnoreCase("buildisle")) {
+                if (isle != null) isle.build(player);   // 별빛 섬 튜토리얼 월드
+            } else if (args.length == 3 && args[1].equalsIgnoreCase("visit") && args[2].equalsIgnoreCase("isle")) {
+                World iw = isle == null ? null : isle.open();
+                if (iw != null) player.teleport(TutorialIsle.arrival(iw)); else player.sendMessage("먼저 /pipilife maps buildisle 을 실행하세요.");
             } else if (args.length == 2 && args[1].equalsIgnoreCase("buildsorrow")) {
                 if (sorrow == null) player.sendMessage("레이드 기능을 불러오지 못했습니다."); else sorrow.build(player);
             } else if (args.length == 3 && args[1].equalsIgnoreCase("visit") && args[2].toLowerCase(java.util.Locale.ROOT).matches("sorrow[1-3]?")) {
@@ -3753,6 +3794,19 @@ public final class PipiLife extends JavaPlugin implements Listener {
             return true;
         }
         if (args[0].equalsIgnoreCase("finish") && args.length == 1) {
+            if (TutorialIsle.isIsle(player.getWorld()) && !player.isOp() && !tutorialComplete(player)) {
+                player.sendMessage("§d별빛 섬 가운데 §e⑦ 별의 안내자§d에게 말을 걸면 닉네임을 정하고 마을로 갈 수 있어요.");
+                return true;
+            }
+            finishTutorial(player);
+        } else player.sendMessage("/pipilife finish");
+        return true;
+    }
+
+    /** 튜토리얼 마무리: 공동 마을로 이동, 완료 기록, 땅 문서·시작 키트·워프 청사진, 거주지 가이드 시작 (별의 안내자 / op finish). */
+    boolean finishTutorial(Player player) {
+        String path = tutorialPath(player);
+        {
             boolean firstFinish = !tutorialComplete(player);
             if (tutorial != null && firstFinish && !tutorial.hasStarterPet(player)) {
                 player.sendMessage("§e먼저 펫 안내소의 바라를 우클릭해 첫 펫으로 데려가세요.");
@@ -3769,7 +3823,7 @@ public final class PipiLife extends JavaPlugin implements Listener {
                 this.town.giveDeed(player); giveStarterKit(player); giveWarpBlueprint(player, false);
                 if (tutorial != null && firstFinish) tutorial.startGuide(player);
             }
-        } else player.sendMessage("/pipilife finish");
+        }
         return true;
     }
 
@@ -3918,7 +3972,7 @@ public final class PipiLife extends JavaPlugin implements Listener {
         receiver.getInventory().setItem(slot, deepDarkFinder.create());
         if (receiver == player) player.sendMessage("§3심층 나침반을 받았습니다.");
         else {
-            player.sendMessage("§3심층 나침반을 " + receiver.getName() + "님에게 지급했습니다.");
+            player.sendMessage("§3심층 나침반을 " + receiver.getDisplayName() + "님에게 지급했습니다.");
             receiver.sendMessage("§3심층 나침반을 받았습니다.");
         }
         return true;
@@ -4326,6 +4380,9 @@ public final class PipiLife extends JavaPlugin implements Listener {
     boolean hasFacilityIn(String plot, Facility facility) { return plot != null && hasFacility(plot, facility); }
     boolean hasCraftWorker(Player player) { return ownedPlot(player) != null && !craftWorkers(player).isEmpty(); }
     LivingEntity spawnDisplayPet(Location at, String skin) { return customPets == null ? null : customPets.spawnDisplay(at, skin); }
+    /** A capturable wild pet (별빛 섬 바라 들판). */
+    LivingEntity spawnWildPet(Location at, String skin) { return customPets == null ? null : customPets.spawnWild(at, skin); }
+    TutorialIsle isle() { return isle; }
     void tutorialCrafted(Player player, String recipe) { if (tutorial != null) tutorial.crafted(player, recipe); }
     /** 퀘스트 패널용 튜토리얼 목록 (첫 줄은 제목). 튜토리얼 중이 아니면 null. */
     List<String> tutorialQuest(Player player) { return tutorial == null ? null : tutorial.questLines(player); }

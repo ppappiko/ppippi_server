@@ -85,11 +85,11 @@ final class TradeWindow implements Listener {
         recover(from);
         recover(to);
         if (sessions.containsKey(from.getUniqueId())) { from.sendMessage("§c이미 거래 중입니다."); return; }
-        if (sessions.containsKey(to.getUniqueId())) { from.sendMessage("§c" + to.getName() + "님은 다른 거래 중입니다."); return; }
+        if (sessions.containsKey(to.getUniqueId())) { from.sendMessage("§c" + to.getDisplayName() + "님은 다른 거래 중입니다."); return; }
         if (!near(from, to)) { from.sendMessage("§c거래 상대와 10블록 안에 있어야 합니다."); return; }
         requests.put(to.getUniqueId(), new Request(from.getUniqueId(), System.currentTimeMillis() + REQUEST_MS));
-        from.sendMessage("§e" + to.getName() + "님에게 거래를 요청했습니다. (30초 안에 수락해야 합니다)");
-        TextComponent line = new TextComponent(from.getName() + "님이 거래를 요청했습니다. ");
+        from.sendMessage("§e" + to.getDisplayName() + "님에게 거래를 요청했습니다. (30초 안에 수락해야 합니다)");
+        TextComponent line = new TextComponent(from.getDisplayName() + "님이 거래를 요청했습니다. ");
         line.setColor(ChatColor.YELLOW);
         TextComponent yes = new TextComponent("[수락]");
         yes.setColor(ChatColor.GREEN);
@@ -130,7 +130,7 @@ final class TradeWindow implements Listener {
         if (req == null || from == null || !from.getName().equalsIgnoreCase(fromName)) return;
         requests.remove(to.getUniqueId());
         to.sendMessage("§7거래 요청을 거절했습니다.");
-        from.sendMessage("§c" + to.getName() + "님이 거래를 거절했습니다.");
+        from.sendMessage("§c" + to.getDisplayName() + "님이 거래를 거절했습니다.");
     }
 
     // ---- command entry (returns false when not a trade-window subcommand, so the old handler can run) ----
@@ -156,7 +156,7 @@ final class TradeWindow implements Listener {
                     case "gold" -> setGold(s, me, p, args);
                     case "lock" -> toggleLock(s, me);
                     case "confirm" -> confirm(s, me, p);
-                    case "cancel" -> cancel(s, p.getName() + "님이 거래를 취소했습니다.", Set.of());
+                    case "cancel" -> cancel(s, p.getDisplayName() + "님이 거래를 취소했습니다.", Set.of());
                     case "chat" -> chat(s, me, args);
                     default -> broadcast(s, false);
                 }
@@ -438,14 +438,14 @@ final class TradeWindow implements Listener {
         requests.remove(id);
         requests.values().removeIf(r -> r.from().equals(id));
         Session s = sessions.get(id);
-        if (s != null) cancel(s, p.getName() + "님이 접속을 종료해 거래가 취소되었습니다.", Set.of(id));
+        if (s != null) cancel(s, p.getDisplayName() + "님이 접속을 종료해 거래가 취소되었습니다.", Set.of(id));
     }
 
     @EventHandler public void join(PlayerJoinEvent event) { recover(event.getPlayer()); }
 
     @EventHandler public void death(PlayerDeathEvent event) {
         Session s = sessions.get(event.getEntity().getUniqueId());
-        if (s != null) cancel(s, event.getEntity().getName() + "님이 사망해 거래가 취소되었습니다.", new LinkedHashSet<>(List.of(event.getEntity().getUniqueId())));
+        if (s != null) cancel(s, event.getEntity().getDisplayName() + "님이 사망해 거래가 취소되었습니다.", new LinkedHashSet<>(List.of(event.getEntity().getUniqueId())));
     }
 
     @EventHandler public void respawn(PlayerRespawnEvent event) {

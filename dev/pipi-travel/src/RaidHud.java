@@ -314,7 +314,7 @@ final class RaidHud {
         g.pose().scale(s, s, 1f);
         int x = panel(g, 0, 0, w, h);
         g.drawCenteredString(font, "파티 초대", 0, 4, 0xffe6eef6);
-        g.drawCenteredString(font, font.plainSubstrByWidth(inviter + "님의 파티 초대", w - 10), 0, 24, 0xffe8c579);
+        g.drawCenteredString(font, font.plainSubstrByWidth(Nicks.of(inviter) + "님의 파티 초대", w - 10), 0, 24, 0xffe8c579);
         g.drawCenteredString(font, "파티에 참가하시겠습니까?", 0, 36, 0xff9fb4ca);
         float frac = 1f - (System.currentTimeMillis() - inviteAt) / (float) inviteMs;
         timer(g, x + 8, 49, w - 16, frac);
@@ -377,7 +377,7 @@ final class RaidHud {
             g.fill(left, top, left + W, top + 14, 0x50000000);
             g.fill(left, top + 14, left + W, top + 15, 0x40ffffff);
             if (inviteMode) {
-                g.drawCenteredString(font, font.plainSubstrByWidth(inviter + "님의 파티 초대", W - 10), cx, top + 3, 0xffe6eef6);
+                g.drawCenteredString(font, font.plainSubstrByWidth(Nicks.of(inviter) + "님의 파티 초대", W - 10), cx, top + 3, 0xffe6eef6);
                 g.drawCenteredString(font, "파티에 참가하시겠습니까?", cx, top + 26, 0xff9fb4ca);
                 timer(g, left + 8, top + 52, W - 16, 1f - (System.currentTimeMillis() - inviteAt) / (float) inviteMs);
             } else {

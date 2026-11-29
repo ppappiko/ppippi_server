@@ -79,6 +79,7 @@ final class CustomPets implements Listener {
  /** Rideable pet for Mounts: not a worker, not saved with the chunk, invulnerable. Null when the entity cannot be created. */
  LivingEntity spawnMount(Location at,String skin){if(!ready(skin))return null;LivingEntity e=spawn(at,skin,false);if(e==null)return null;e.addScoreboardTag(Mounts.TAG);e.setPersistent(false);e.setInvulnerable(true);e.setRotation(at.getYaw(),0);return e;}
  /** Static, invulnerable, non-persistent display pet (tutorial guide). Null when the model or entity cannot be created. */
+ LivingEntity spawnWild(Location at,String skin){if(!ready(skin))return null;return spawn(at,skin,false);}
  LivingEntity spawnDisplay(Location at,String skin){if(!ready(skin))return null;LivingEntity e=spawn(at,skin,true);if(e!=null)e.setRotation(at.getYaw(),0);return e;}
  private LivingEntity createEntity(Location at,String skin){try{Object world=at.getWorld().getClass().getMethod("getHandle").invoke(at.getWorld());Class<?> bridge=Class.forName("dev.pipi.facilities.PipiPets");Object nms=bridge.getMethod("spawn",Object.class,String.class,double.class,double.class,double.class).invoke(null,world,skin,at.getX(),at.getY(),at.getZ());return (LivingEntity)nms.getClass().getMethod("getBukkitEntity").invoke(nms);}catch(ReflectiveOperationException ex){plugin.getLogger().severe("전용 펫 엔티티 생성 실패: PipiFacilities 서버/클라이언트 버전 일치 확인: "+ex);return null;}}
  private boolean dedicated(LivingEntity e){try{return e.getClass().getMethod("getHandle").invoke(e).getClass().getName().equals("dev.pipi.facilities.PipiPets$Pet");}catch(ReflectiveOperationException ex){return false;}}
@@ -102,7 +103,7 @@ final class CustomPets implements Listener {
    for(Player player:world.getPlayers()){cull(player,cap);for(int attempt=0;attempt<3;attempt++)trySpawn(world,player,nether,cap,transportUnlocked,transportChance,rnd);}
   }
   World deep=Bukkit.getWorld(DeepDarkMap.WORLD);   // 딥 다크 시티: only 두류 (채광 2레벨)
-  if(deep!=null)for(Player player:deep.getPlayers()){if(player.getGameMode()!=org.bukkit.GameMode.SURVIVAL)continue;cull(player,cap);trySpawnDeep(deep,player,cap,rnd);}
+  if(deep!=null)for(Player player:deep.getPlayers()){if(player.getGameMode()!=org.bukkit.GameMode.SURVIVAL)continue;RaidDeepDark dd=plugin.deepDarkRaid();if(dd!=null&&dd.raidArea(player))continue;cull(player,cap);trySpawnDeep(deep,player,cap,rnd);}   // 레이드 준비방·보스방에서는 두류가 안 나옴
  }
  private void trySpawnDeep(World world,Player player,int cap,ThreadLocalRandom rnd){
   if(wildPetsNear(player).size()>=cap)return;

@@ -37,7 +37,7 @@ final class BragChat {
         String rest = text.substring(BRAG.length());
         int sep = rest.indexOf(':');
         if (sep < 0) return;
-        String name = rest.substring(0, sep);
+        String name = Nicks.of(rest.substring(0, sep));   // 닉네임
         ItemStack stack = ItemStack.EMPTY;
         stack = ItemWire.decode(rest.substring(sep + 1));
         Component line;

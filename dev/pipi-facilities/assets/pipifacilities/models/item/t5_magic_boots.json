@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "pipifacilities:item/armor_mage_t5_boots"
+  }
+}

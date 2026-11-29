@@ -70,6 +70,9 @@ final class PartySystem implements Listener {
         return out;
     }
 
+    /** Name shown in messages: nickname (별빛 섬) or the Minecraft id. */
+    private static String shown(UUID id) { return TutorialIsle.display(id, name(id)); }
+
     private static String name(UUID id) {
         Player p = Bukkit.getPlayer(id);
         if (p != null) return p.getName();
@@ -87,6 +90,10 @@ final class PartySystem implements Listener {
         switch (action) {
             case "invite" -> {
                 Player target = args.length > 2 ? Bukkit.getPlayerExact(args[2]) : null;
+                if (target == null && args.length > 2) {   // 닉네임으로도 초대
+                    String id = plugin.data().getString("nick-index." + args[2].toLowerCase(Locale.ROOT));
+                    if (id != null) try { target = Bukkit.getPlayer(UUID.fromString(id)); } catch (IllegalArgumentException ignored) { }
+                }
                 if (target == null) player.sendMessage("§c접속 중인 플레이어 이름을 입력하세요. /pipilife party invite <이름>");
                 else invite(player, target);
             }
@@ -128,13 +135,13 @@ final class PartySystem implements Listener {
         Party party = of(from);
         if (party != null && !party.leader.equals(from.getUniqueId())) { from.sendMessage("§c파티장만 초대할 수 있습니다."); return; }
         if (party != null && party.members.size() >= MAX) { from.sendMessage("§c파티는 최대 " + MAX + "명입니다."); return; }
-        if (of(target) != null) { from.sendMessage("§c" + target.getName() + "님은 이미 파티에 속해 있습니다."); return; }
+        if (of(target) != null) { from.sendMessage("§c" + target.getDisplayName() + "님은 이미 파티에 속해 있습니다."); return; }
         Invite old = invites.get(target.getUniqueId());
         if (old != null && old.expires > System.currentTimeMillis() && old.inviter.equals(from.getUniqueId())) { from.sendMessage("§7이미 초대를 보냈습니다."); return; }
         invites.put(target.getUniqueId(), new Invite(from.getUniqueId(), System.currentTimeMillis() + INVITE_MS));
         target.sendMessage("PIPI_PINVITE:" + from.getName() + ":" + INVITE_MS / 1000);
-        target.sendMessage("§d" + from.getName() + "님이 파티에 초대했습니다. §7(Y 수락 · N 거절 · /pipilife party accept|decline)");
-        from.sendMessage("§d" + target.getName() + "님에게 파티 초대를 보냈습니다.");
+        target.sendMessage("§d" + from.getDisplayName() + "님이 파티에 초대했습니다. §7(Y 수락 · N 거절 · /pipilife party accept|decline)");
+        from.sendMessage("§d" + target.getDisplayName() + "님에게 파티 초대를 보냈습니다.");
     }
 
     private void accept(Player player) {
@@ -150,7 +157,7 @@ final class PartySystem implements Listener {
         if (party.members.size() >= MAX) { player.sendMessage("§c파티 인원이 가득 찼습니다."); return; }
         party.members.add(player.getUniqueId());
         byMember.put(player.getUniqueId(), party);
-        tellParty(party, "§d" + player.getName() + "님이 파티에 참가했습니다. §7(" + party.members.size() + "/" + MAX + ")");
+        tellParty(party, "§d" + player.getDisplayName() + "님이 파티에 참가했습니다. §7(" + party.members.size() + "/" + MAX + ")");
         push(party);
     }
 
@@ -160,7 +167,7 @@ final class PartySystem implements Listener {
         if (inv == null) { player.sendMessage("§7받은 파티 초대가 없습니다."); return; }
         player.sendMessage("§7파티 초대를 거절했습니다.");
         Player inviter = Bukkit.getPlayer(inv.inviter);
-        if (inviter != null) inviter.sendMessage("§7" + player.getName() + "님이 파티 초대를 거절했습니다.");
+        if (inviter != null) inviter.sendMessage("§7" + player.getDisplayName() + "님이 파티 초대를 거절했습니다.");
     }
 
     private void kick(Player player, String targetName) {
@@ -170,7 +177,7 @@ final class PartySystem implements Listener {
         for (UUID id : party.members) if (name(id).equalsIgnoreCase(String.valueOf(targetName))) target = id;
         if (target == null || target.equals(player.getUniqueId())) { player.sendMessage("§c파티원 이름을 입력하세요. /pipilife party kick <이름>"); return; }
         Player t = Bukkit.getPlayer(target);
-        tellParty(party, "§7" + name(target) + "님이 파티에서 추방되었습니다.");
+        tellParty(party, "§7" + shown(target) + "님이 파티에서 추방되었습니다.");
         leave(target);
         if (t != null) t.sendMessage("§c파티에서 추방되었습니다.");
     }
@@ -184,7 +191,7 @@ final class PartySystem implements Listener {
         if (Bukkit.getPlayer(target) == null) { player.sendMessage("§c접속 중인 파티원에게만 위임할 수 있습니다."); return; }
         party.leader = target;
         invites.values().removeIf(inv -> inv.inviter.equals(player.getUniqueId()));
-        tellParty(party, "§d" + name(target) + "님이 새 파티장이 되었습니다.");
+        tellParty(party, "§d" + shown(target) + "님이 새 파티장이 되었습니다.");
         push(party);
     }
 
@@ -205,7 +212,7 @@ final class PartySystem implements Listener {
         Party party = of(player);
         if (party == null) { player.sendMessage("파티에 속해 있지 않습니다. 플레이어 우클릭 → 파티 초대"); return; }
         List<String> names = new ArrayList<>();
-        for (UUID id : party.members) names.add((id.equals(party.leader) ? "★" : "") + name(id) + (Bukkit.getPlayer(id) == null ? "(오프라인)" : ""));
+        for (UUID id : party.members) names.add((id.equals(party.leader) ? "★" : "") + shown(id) + (Bukkit.getPlayer(id) == null ? "(오프라인)" : ""));
         player.sendMessage("§d파티 §f(" + party.members.size() + "/" + MAX + ") · " + String.join(", ", names));
     }
 
@@ -230,10 +237,10 @@ final class PartySystem implements Listener {
         }
         if (id.equals(party.leader)) {
             party.leader = party.members.iterator().next();
-            tellParty(party, "§d" + name(party.leader) + "님이 새 파티장이 되었습니다.");
+            tellParty(party, "§d" + shown(party.leader) + "님이 새 파티장이 되었습니다.");
             invites.values().removeIf(inv -> inv.inviter.equals(id));
         }
-        tellParty(party, "§7" + name(id) + "님이 파티를 떠났습니다.");
+        tellParty(party, "§7" + shown(id) + "님이 파티를 떠났습니다.");
         push(party);
     }
 
@@ -302,7 +309,7 @@ final class PartySystem implements Listener {
     }
 
     private void sendParty(Player from, Party party, String message) {
-        tellParty(party, "§d[파티] §f" + from.getName() + "§7: §f" + message);
+        tellParty(party, "§d[파티] §f" + from.getDisplayName() + "§7: §f" + message);
         plugin.getLogger().info("[파티] " + from.getName() + ": " + message);
     }
 
@@ -371,7 +378,7 @@ final class PartySystem implements Listener {
             case "world" -> "야생";
             case "world_nether" -> "네더";
             case "world_the_end" -> "엔드";
-            default -> n.startsWith("pipi_sorrow") ? "통곡의 왕좌" : n.contains("deep") ? "깊은 어둠" : n.startsWith("pipi_tutorial") ? "튜토리얼" : n.startsWith("pipi_wild") || n.startsWith("wild") ? "야생" : n.replace(",", "").replace(";", "");
+            default -> n.startsWith("pipi_sorrow") ? "통곡의 왕좌" : n.contains("deep") ? "깊은 어둠" : n.startsWith("pipi_tutorial") || n.startsWith("pipi_isle") ? "튜토리얼" : n.startsWith("pipi_wild") || n.startsWith("wild") ? "야생" : n.replace(",", "").replace(";", "");
         };
     }
 
@@ -380,7 +387,7 @@ final class PartySystem implements Listener {
         ItemStack it = Armory.weaponFor(p);
         if (it == null || it.getType().isAir()) it = p.getInventory().getItemInMainHand();
         if (it == null) return "-";
-        Material m = it.getType();
+        Material m = ModGear.base(it.getType());
         if (m.name().endsWith("_SWORD")) return "w";
         if (m == Material.BOW || m == Material.CROSSBOW) return "a";
         if (m == Material.BLAZE_ROD && it.hasItemMeta()

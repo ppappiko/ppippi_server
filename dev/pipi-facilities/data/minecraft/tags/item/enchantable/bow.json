@@ -1,0 +1,11 @@
+{
+  "replace": false,
+  "values": [
+    "pipifacilities:t0_bow",
+    "pipifacilities:t1_bow",
+    "pipifacilities:t2_bow",
+    "pipifacilities:t3_bow",
+    "pipifacilities:t4_bow",
+    "pipifacilities:t5_bow"
+  ]
+}

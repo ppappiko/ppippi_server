@@ -24,7 +24,8 @@ public final class PetRenderers {
   pose.pushPose();pose.mulPose(Axis.YP.rotationDegrees(180-yaw));{float hv=net.minecraft.util.Mth.lerp(partial,pet.hoverO,pet.hover);if(hv>0)pose.translate(0,hv+(float)Math.sin(time*.12f)*.08f*hv,0);}float big=PipiPets.size(skin);float s=big*pet.getScale()*(pet.isShiny()?PipiPets.SHINY_SCALE:1f)*1.014f/16;pose.scale(s,s,s);
   PetModels.Model bbModel=PetModels.get(skin);
   if(bbModel!=null){
-   bbModel.draw(pet,time/20f*(skin.equals("imugi")&&action==1?1.6f:1f),action,pet.hurtTime>0,pose,buffers.getBuffer(RenderType.entityCutoutNoCull(bbModel.texture)),OverlayTexture.pack(0,pet.hurtTime>0),light);
+   int drawAction=pet.isVehicle()?(action==1?5:4):action;   // 탑승 중: ride / ride_idle
+   bbModel.draw(pet,time/20f*(skin.equals("imugi")&&action==1?1.6f:1f),drawAction,pet.hurtTime>0,pose,buffers.getBuffer(RenderType.entityCutoutNoCull(bbModel.texture)),OverlayTexture.pack(0,pet.hurtTime>0),light);
    pose.popPose();super.render(pet,yaw,partial,pose,buffers,light);return;
   }
   if(skin.equals("sparrow")&&action==2)pose.translate(0,3+Math.sin(time*.35)*.45,0);

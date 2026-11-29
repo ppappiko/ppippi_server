@@ -74,7 +74,7 @@ final class PartyHud {
             ClassIcons.diamond(g, cx, cy, 10.5f, 0x00000000, 0xff1e2636);
             if (m.cls >= 0) ClassIcons.draw(g, m.cls, cx - 8f, cy - 8f, 16f, m.online ? 1f : .45f);
             int nx = x + 30;
-            String name = (m.leader ? "★ " : "") + m.name;
+            String name = (m.leader ? "★ " : "") + Nicks.of(m.name);
             g.fill(nx - 2, y + 3, nx + 96, y + 23, 0x60000000);
             boolean talking = m.online && VoiceFx.speaking(m.name);
             g.drawString(font, font.plainSubstrByWidth(name, talking ? 82 : 94), nx, y + 5, m.online ? 0xfff1f3ff : 0xff7d8597);

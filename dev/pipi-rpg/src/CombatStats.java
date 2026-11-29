@@ -156,7 +156,7 @@ final class CombatStats implements Listener {
         return item==null || !item.hasItemMeta()?"":item.getItemMeta().getPersistentDataContainer().getOrDefault(key("catalog"),PersistentDataType.STRING,"");
     }
     static boolean armor(ItemStack item) { return item!=null && item.getType().name().matches(".*_(HELMET|CHESTPLATE|LEGGINGS|BOOTS)"); }
-    static boolean weapon(ItemStack item) { return item!=null && (item.getType().name().endsWith("_SWORD") || item.getType()==Material.BOW || item.getType()==Material.BLAZE_ROD); }
+    static boolean weapon(ItemStack item) { return item!=null && (item.getType().name().endsWith("_SWORD") || ModGear.base(item.getType())==Material.BOW || ModGear.base(item.getType())==Material.BLAZE_ROD); }
     static boolean eligible(ItemStack item) {
         return item!=null && item.getAmount()==1 && value(item,"lines",0)>=3 && (armor(item)||weapon(item));
     }
@@ -169,8 +169,8 @@ final class CombatStats implements Listener {
     /** 0 검사(전사), 1 궁수, 2 마법사. */
     /** 0 전사(검), 1 궁수(활), 2 마법사(지팡이). Weapons go by item type; armor by its catalog family (근거리/원거리/마법). */
     static int family(ItemStack item) {
-        if(item!=null&&item.getType()==Material.BOW)return 1;
-        if(item!=null&&item.getType()==Material.BLAZE_ROD)return 2;
+        if(item!=null&&ModGear.base(item.getType())==Material.BOW)return 1;
+        if(item!=null&&ModGear.base(item.getType())==Material.BLAZE_ROD)return 2;
         if(item!=null&&item.getType().name().endsWith("_SWORD"))return 0;
         String name=catalog(item);return name.contains("원거리")||name.contains("활")?1:name.contains("마법")||name.contains("지팡이")?2:0;
     }

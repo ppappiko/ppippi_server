@@ -61,7 +61,23 @@ final class Tutorial implements Listener {
 
     // ------------------------------------------------------------------ 1) 튜토리얼 맵
 
-    private boolean inTutorialWorld(Player player) { return player.getWorld().getName().equals(VillageMaps.TUTORIAL); }
+    private boolean inTutorialWorld(Player player) { return player.getWorld().getName().equals(VillageMaps.TUTORIAL) || TutorialIsle.isIsle(player.getWorld()); }
+    private TutorialIsle isle;
+    void isle(TutorialIsle isle) { this.isle = isle; }
+    private boolean onIsle(Player player) { return isle != null && TutorialIsle.isIsle(player.getWorld()); }
+    void refreshFor(Player player) { refresh(player); }
+
+    /** 별빛 섬: the first 바라 was caught with the 별빛 포획틀 (it is already in the storage) -> starter flag + 첫 제작용 원목. */
+    void markStarter(Player player) {
+        if (hasStarterPet(player) || !setFlag(player, "starter-pet")) return;
+        int logs = Math.max(0, plugin.getConfig().getInt("tutorial.starter-logs", 9));
+        if (logs > 0) for (ItemStack left : player.getInventory().addItem(new ItemStack(Material.OAK_LOG, logs)).values())
+            player.getWorld().dropItemNaturally(player.getLocation(), left).setOwner(player.getUniqueId());
+        player.sendTitle("§a바라가 친구가 됐어요!", "§f펫 창고에 들어갔어요 · 이제 Z를 눌러 타 보세요", 10, 60, 15);
+        player.sendMessage("§d[바라 들판] §a바라§f를 잡았어요! 바라는 §e가공 적성§f과 §e탑승 적성§f이 있어요." + (logs > 0 ? " 첫 제작에 쓸 §e참나무 원목 " + logs + "개§f도 챙겨 드렸어요." : ""));
+        player.sendMessage("§d[바라 들판] §f이제 §eZ§f를 눌러 §e탈것 고르기§f 창에서 바라를 골라 타 보세요. 다시 §eZ§f를 누르면 내려요.");
+        refresh(player);
+    }
 
     private final Set<UUID> welcomed = new HashSet<>();
 
@@ -69,6 +85,7 @@ final class Tutorial implements Listener {
     private void welcome(Player player) {
         if (plugin.tutorialComplete(player) || !inTutorialWorld(player) || hasStarterPet(player)) return;
         if (!welcomed.add(player.getUniqueId())) return;
+        if (onIsle(player)) { if (isle.next(player) == 0) isle.welcome(player); return; }
         player.sendTitle("§e삐삐서버에 오신 걸 환영해요", "§f첫 펫 친구를 만나러 가볼까요?", 10, 60, 20);
         player.sendMessage("§6[튜토리얼] §f삐삐서버에서는 §e펫§f이 함께 일하고, 재료를 모으고, 물건을 만들어요.");
         player.sendMessage("§6[튜토리얼] §f앞쪽 §e펫 안내소§f에 있는 §e바라§f를 우클릭해 첫 펫으로 데려가세요.");
@@ -106,7 +123,7 @@ final class Tutorial implements Listener {
         player.sendMessage("§6[튜토리얼] §a바라§f를 데려왔어요. 바라는 §e가공 적성§f이 있어서 기본 작업대에서 물건을 만들 수 있어요.");
         player.sendMessage("§6[튜토리얼] §f펫은 일할 때 §e포만감§f을 써요. 바라는 포만감 " + food + "로 시작해요.");
         if (logs > 0) player.sendMessage("§6[튜토리얼] §f첫 제작에 쓸 §e참나무 원목 " + logs + "개§f도 챙겨 드렸어요.");
-        player.sendMessage("§6[튜토리얼] §f이제 앞쪽 문 옆 표지판에서 §e/pipilife finish§f 로 공동 마을에 들어가세요.");
+        if (!onIsle(player)) player.sendMessage("§6[튜토리얼] §f이제 앞쪽 문 옆 표지판에서 §e/pipilife finish§f 로 공동 마을에 들어가세요.");
         refresh(player);
         return true;
     }
@@ -121,7 +138,10 @@ final class Tutorial implements Listener {
 
     /** 튜토리얼 맵에 바라 안내 엔티티를 유지한다 (워커 태그라 저장되지 않으므로 주기적으로 다시 세운다). */
     private void keepGuidePet() {
-        World world = Bukkit.getWorld(VillageMaps.TUTORIAL);
+        if (!VillageMaps.TUTORIAL.equals(TutorialIsle.WORLD)) keepGuidePet(Bukkit.getWorld(VillageMaps.TUTORIAL));   // 별빛 섬은 바라 들판의 야생 바라를 직접 잡는다
+    }
+
+    private void keepGuidePet(World world) {
         if (world == null || world.getPlayers().isEmpty()) return;
         Location at = VillageMaps.tutorialPetSpot(world);
         if (!world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) return;
@@ -175,6 +195,7 @@ final class Tutorial implements Listener {
     List<String> questLines(Player player) {
         if (!plugin.tutorialComplete(player)) {
             if (!inTutorialWorld(player)) return null;
+            if (onIsle(player)) return isle.questLines(player);
             boolean pet = hasStarterPet(player);
             return List.of("튜토리얼", (pet ? "✔ " : "▶ ") + "펫 안내소에서 바라 데려가기",
                 (pet ? "▶ " : "· ") + "/pipilife finish 로 공동 마을 입장");
@@ -208,15 +229,15 @@ final class Tutorial implements Listener {
     private void refresh(Player player) {
         if (!player.isOnline()) return;
         String title;
-        double progress;
-        String key;
+        double progress = 0;
+        String key = "";
         if (!plugin.tutorialComplete(player)) {
             if (!inTutorialWorld(player)) { hide(player); return; }
             boolean pet = hasStarterPet(player);
-            title = pet ? "§e튜토리얼 §f· 문 옆 표지판에서 /pipilife finish 로 공동 마을에 입장하세요"
+            if (onIsle(player)) { title = isle.barTitle(player); progress = isle.barProgress(player); key = "isle-" + isle.next(player); }
+            else title = pet ? "§e튜토리얼 §f· 문 옆 표지판에서 /pipilife finish 로 공동 마을에 입장하세요"
                         : "§e튜토리얼 §f· 펫 안내소의 바라를 우클릭해 첫 펫으로 데려가세요";
-            progress = pet ? 0.5 : 0.0;
-            key = pet ? "map-finish" : "map-pet";
+            if (!onIsle(player)) { progress = pet ? 0.5 : 0.0; key = pet ? "map-finish" : "map-pet"; }
         } else if (guideActive(player)) {
             Step step = current(player);
             if (step == null) { finishGuide(player); return; }
@@ -297,7 +318,7 @@ final class Tutorial implements Listener {
         welcomed.remove(target.getUniqueId());
         World world = plugin.openWorld(VillageMaps.TUTORIAL);
         boolean moved = world != null && target.teleport(world.getSpawnLocation());
-        admin.sendMessage("§a" + target.getName() + "의 튜토리얼 진행을 초기화했습니다." + (moved ? " 튜토리얼 맵으로 이동했습니다." : " (튜토리얼 맵 이동 실패)"));
+        admin.sendMessage("§a" + target.getDisplayName() + "의 튜토리얼 진행을 초기화했습니다." + (moved ? " 튜토리얼 맵으로 이동했습니다." : " (튜토리얼 맵 이동 실패)"));
         admin.sendMessage("§7부지·시설·펫은 그대로라 이미 끝낸 가이드 단계는 자동으로 넘어갑니다.");
         if (target != admin) target.sendMessage("§e관리자가 튜토리얼을 처음부터 다시 시작하도록 초기화했습니다.");
         welcome(target);

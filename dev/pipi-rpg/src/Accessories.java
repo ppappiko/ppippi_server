@@ -218,7 +218,8 @@ final class Accessories implements Listener {
     }
 
     private ItemStack create(Slot slot, String name, String model, String kind, List<Enchants.Line> lines, List<String> extra) {
-        ItemStack item = new ItemStack(slot.icon);
+        Material mod = ModItems.byIdOrNull(slot.id); // PipiFacilities necklace / earring / bracelet
+        ItemStack item = new ItemStack(mod != null ? mod : slot.icon);
         var meta = item.getItemMeta();
         meta.setDisplayName(name);
         Enchants.write(meta, lines, 0);

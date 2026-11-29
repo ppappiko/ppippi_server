@@ -109,8 +109,8 @@ final class SkillScreen extends Screen {
     }
 
     static int tabFor(ItemStack held) {
-        if (held.is(Items.BOW)) return 1;
-        if (held.is(Items.BLAZE_ROD)) return 2;
+        if (ClassIcons.isBow(held)) return 1;
+        if (ClassIcons.isStaff(held)) return 2;
         if (held.getItem() instanceof SwordItem) return 0;
         return 0;
     }

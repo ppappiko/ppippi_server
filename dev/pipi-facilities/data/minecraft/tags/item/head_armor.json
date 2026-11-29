@@ -1,0 +1,23 @@
+{
+  "replace": false,
+  "values": [
+    "pipifacilities:t0_melee_helmet",
+    "pipifacilities:t0_ranged_helmet",
+    "pipifacilities:t0_magic_helmet",
+    "pipifacilities:t1_melee_helmet",
+    "pipifacilities:t1_ranged_helmet",
+    "pipifacilities:t1_magic_helmet",
+    "pipifacilities:t2_melee_helmet",
+    "pipifacilities:t2_ranged_helmet",
+    "pipifacilities:t2_magic_helmet",
+    "pipifacilities:t3_melee_helmet",
+    "pipifacilities:t3_ranged_helmet",
+    "pipifacilities:t3_magic_helmet",
+    "pipifacilities:t4_melee_helmet",
+    "pipifacilities:t4_ranged_helmet",
+    "pipifacilities:t4_magic_helmet",
+    "pipifacilities:t5_melee_helmet",
+    "pipifacilities:t5_ranged_helmet",
+    "pipifacilities:t5_magic_helmet"
+  ]
+}

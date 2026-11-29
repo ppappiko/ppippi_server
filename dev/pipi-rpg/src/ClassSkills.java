@@ -92,6 +92,26 @@ final class ClassSkills implements Listener {
         for (String id : RESERVED) LOCKED.put(id, "추후 레이드");
     }
     static final NamespacedKey BOOK_KEY = NamespacedKey.fromString("pipilife:raid_skillbook");
+    static final NamespacedKey BOOK_SKILL = NamespacedKey.fromString("pipilife:skillbook_skill");
+
+    /** One of the raid's three book skills at random (the auction lot). */
+    static String randomSkill(String raid) {
+        List<String> pool = RAID_BOOKS.getOrDefault(raid, RAID_BOOKS.get("deepdark"));
+        return pool.get(ThreadLocalRandom.current().nextInt(pool.size()));
+    }
+
+    /** A book of one skill (icon = the skill icon, PipiFacilities skillbook_&lt;id&gt;): right-click teaches exactly that skill. */
+    static ItemStack skillBook(PipiLife plugin, String raid, String skill) {
+        Material mod = ModItems.byIdOrNull("skillbook_" + skill);
+        String cls = switch (skill.charAt(0)) { case 'w' -> "전사"; case 'a' -> "궁수"; default -> "마법사"; };
+        ItemStack it = plugin.statusIcon(mod != null ? mod : Material.ENCHANTED_BOOK, "§b스킬북 · " + NAMES.getOrDefault(skill, skill),
+            "§7" + cls + " 스킬", "§7손에 들고 우클릭하면 이 스킬을 배웁니다", "§8" + RAID_LABEL.getOrDefault(raid, raid) + " 전리품 경매");
+        var m = it.getItemMeta();
+        m.getPersistentDataContainer().set(BOOK_KEY, org.bukkit.persistence.PersistentDataType.STRING, raid);
+        m.getPersistentDataContainer().set(BOOK_SKILL, org.bukkit.persistence.PersistentDataType.STRING, skill);
+        it.setItemMeta(m);
+        return it;
+    }
     private static final int[][] GEN_KEYS = {{8, 9, 10, 11, 12, 13, 41}, {14, 15, 16, 17, 18, 19}, {20, 21, 22, 23, 24, 25, 42, 43}};
     private static final int[][] BUFF_KEYS = {{26, 27, 28}, {29, 30, 31, 44, 45}, {32, 33, 34}};
     private static final int[][] ULT_KEYS = {{35, 36, 46}, {37, 38, 47}, {39, 40}};
@@ -164,7 +184,8 @@ final class ClassSkills implements Listener {
         List<String> lore = new ArrayList<>(List.of("§7손에 들고 우클릭하면 아래 3개 중", "§7하나를 랜덤으로 배웁니다 (이미 배운 스킬 제외)"));
         for (int i = 0; i < pool.size(); i++) lore.add("§f· " + NAMES.get(pool.get(i)) + " §8(" + cls[i] + ")");
         lore.add("§8" + RAID_LABEL.getOrDefault(raid, raid) + " 전리품 경매");
-        ItemStack it = plugin.statusIcon(Material.ENCHANTED_BOOK, "§b스킬북 · " + RAID_LABEL.getOrDefault(raid, raid), lore.toArray(String[]::new));
+        Material mod = ModItems.byIdOrNull("skillbook_random");
+        ItemStack it = plugin.statusIcon(mod != null ? mod : Material.ENCHANTED_BOOK, "§b스킬북 · " + RAID_LABEL.getOrDefault(raid, raid), lore.toArray(String[]::new));
         var m = it.getItemMeta();
         m.getPersistentDataContainer().set(BOOK_KEY, org.bukkit.persistence.PersistentDataType.STRING, raid);
         it.setItemMeta(m);
@@ -184,6 +205,19 @@ final class ClassSkills implements Listener {
         e.setCancelled(true);
         if (!RAID_BOOKS.containsKey(raid)) raid = "deepdark"; // old [임시] 스킬북 from the warden auction
         Set<String> known = learned(p);
+        String fixed = hand.getItemMeta().getPersistentDataContainer().get(BOOK_SKILL, org.bukkit.persistence.PersistentDataType.STRING);
+        if (fixed != null && LOCKED.containsKey(fixed)) {   // 스킬 지정 스킬북
+            if (known.contains(fixed)) { p.sendMessage("§7이미 배운 스킬이에요: " + NAMES.get(fixed) + " §8(다른 사람에게 건네줄 수 있어요)"); return; }
+            hand.setAmount(hand.getAmount() - 1);
+            known.add(fixed);
+            setLearned(p, known);
+            String c2 = switch (fixed.charAt(0)) { case 'w' -> "전사"; case 'a' -> "궁수"; default -> "마법사"; };
+            p.sendMessage("§b[스킬북] §f" + c2 + " 스킬 §e" + NAMES.get(fixed) + "§f을(를) 배웠어요! §7스킬 창(K)에서 장착하세요.");
+            p.playSound(p.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 1f, 1.2f);
+            p.getWorld().spawnParticle(Particle.ENCHANT, p.getLocation().add(0, 1.2, 0), 60, .5, .7, .5, .8);
+            syncLoadouts(p);
+            return;
+        }
         List<String> left = RAID_BOOKS.get(raid).stream().filter(id -> !known.contains(id)).toList();
         if (left.isEmpty()) { p.sendMessage("§7이 스킬북의 스킬 3개를 이미 모두 배웠어요. 다른 사람에게 건네줄 수 있어요."); return; }
         String id = left.get(ThreadLocalRandom.current().nextInt(left.size()));
@@ -201,7 +235,8 @@ final class ClassSkills implements Listener {
     boolean adminCommand(Player p, String[] args) {
         if (args[1].equals("book")) {
             if (!RAID_BOOKS.containsKey(args[2])) { p.sendMessage("레이드: " + String.join(", ", RAID_BOOKS.keySet())); return true; }
-            for (ItemStack extra : p.getInventory().addItem(skillBook(plugin, args[2])).values()) p.getWorld().dropItemNaturally(p.getLocation(), extra);
+            ItemStack book = args.length > 3 && LOCKED.containsKey(args[3]) ? skillBook(plugin, args[2], args[3]) : skillBook(plugin, args[2]);
+            for (ItemStack extra : p.getInventory().addItem(book).values()) p.getWorld().dropItemNaturally(p.getLocation(), extra);
             return true;
         }
         Player t = args.length > 3 ? Bukkit.getPlayerExact(args[3]) : p;
@@ -214,7 +249,7 @@ final class ClassSkills implements Listener {
         }
         setLearned(t, known);
         syncLoadouts(t);
-        p.sendMessage(t.getName() + " 배운 스킬: " + (known.isEmpty() ? "없음" : String.join(", ", known.stream().map(NAMES::get).toList())));
+        p.sendMessage(t.getDisplayName() + " 배운 스킬: " + (known.isEmpty() ? "없음" : String.join(", ", known.stream().map(NAMES::get).toList())));
         return true;
     }
 
@@ -421,8 +456,8 @@ final class ClassSkills implements Listener {
 
     private Job weaponType(ItemStack item) {
         if (item.getType().name().endsWith("_SWORD")) return Job.WARRIOR;
-        if (item.getType() == Material.BOW) return Job.ARCHER;
-        if (item.getType() == Material.BLAZE_ROD && item.hasItemMeta()
+        if (ModGear.base(item.getType()) == Material.BOW) return Job.ARCHER;
+        if (ModGear.base(item.getType()) == Material.BLAZE_ROD && item.hasItemMeta()
             && item.getItemMeta().getPersistentDataContainer().has(new NamespacedKey(plugin, "smith_catalog"),
                 org.bukkit.persistence.PersistentDataType.STRING)) return Job.MAGE;
         return null;
@@ -945,7 +980,7 @@ final class ClassSkills implements Listener {
         Vector side = new Vector(-dir.getZ(), 0, dir.getX());
         if (side.lengthSquared() > 0) side.normalize();
         // 분신 무기: a glowing red copy of the sword appears in front of the warrior and does the swing
-        Location far = eye.clone().add(dir.clone().multiply(5.4)).add(0, -.25, 0); // at the edge of the 6-block reach, out of the way
+        Location far = eye.clone().add(dir.clone().multiply(8.1)).add(0, -.25, 0); // at the edge of the 9-block reach, out of the way
         final boolean first = flip;
         phantomAct(p, Job.WARRIOR, first);
         lineSlash(far, dir, side, first);
@@ -958,7 +993,7 @@ final class ClassSkills implements Listener {
         flip = !flip;
         snd(w, eye, Sound.ENTITY_PLAYER_ATTACK_SWEEP, .7f, flip ? 1.1f : 1f);
         double dmg = power(p, Job.WARRIOR) * BASIC_WARRIOR;
-        for (LivingEntity target : near(p, eye, 6)) { // reach 6 blocks
+        for (LivingEntity target : near(p, eye, 9)) { // reach 9 blocks (x1.5)
             Vector rel = target.getBoundingBox().getCenter().subtract(eye.toVector());
             if (rel.lengthSquared() > 0 && dir.dot(rel.clone().normalize()) >= .35) burst(p, target, dmg, 2); // 55% x 2
         }
@@ -2089,8 +2124,8 @@ final class ClassSkills implements Listener {
     private void fireArrow(Player p) {
         World w = p.getWorld();
         Location eye = p.getEyeLocation();
-        Vector adir = aimDir(p, eye, 25);
-        List<LivingEntity> hits = beam(p, eye, adir, 25, .5, 1, Particle.FLAME, Color.fromRGB(255, 140, 40));
+        Vector adir = aimDir(p, eye, 50);
+        List<LivingEntity> hits = beam(p, eye, adir, 50, .5, 1, Particle.FLAME, Color.fromRGB(255, 140, 40));
         bowArrow(p, eye, adir, beamLen, .3f, 4);
         snd(w, eye, Sound.ITEM_FIRECHARGE_USE, .5f, 1.6f);
         double dmg = power(p, Job.ARCHER) * BASIC_ARCHER * 1.6;
@@ -2764,9 +2799,9 @@ final class ClassSkills implements Listener {
             if (!ready(p, w)) return;
             Location eye = p.getEyeLocation();
             Vector d = eye.getDirection().normalize(); // part of the basic attack: straight, no homing
-            List<LivingEntity> hits = beam(p, eye, d, 25, .5, 1, Particle.END_ROD, Color.fromRGB(235, 245, 255));
+            List<LivingEntity> hits = beam(p, eye, d, 50, .5, 1, Particle.END_ROD, Color.fromRGB(235, 245, 255));
             Location from = muzzle(p, Job.ARCHER);
-            for (double s = 0; s <= Math.min(beamLen, 25); s += .5)
+            for (double s = 0; s <= Math.min(beamLen, 50); s += .5)
                 w.spawnParticle(Particle.DUST, from.clone().add(toward(from, eye, d, beamLen).multiply(s)), 1, .04, .04, .04, 0, new Particle.DustOptions(Color.fromRGB(255, 255, 255), .9f));
             w.spawnParticle(Particle.END_ROD, from, 6, .15, .15, .15, .05);
             snd(w, eye, Sound.ENTITY_POLAR_BEAR_WARNING, .45f, .85f); // 어흥 (growl)
@@ -2980,12 +3015,12 @@ final class ClassSkills implements Listener {
         Location eye = p.getEyeLocation();
         Vector look = eye.getDirection().normalize();
         Location from = muzzle(p, Job.ARCHER);
-        var hitPos = w.rayTraceBlocks(eye, look, 25, FluidCollisionMode.NEVER, true);
-        Location goal = hitPos == null ? eye.clone().add(look.clone().multiply(25)) : hitPos.getHitPosition().toLocation(w); // basic: straight, no homing
+        var hitPos = w.rayTraceBlocks(eye, look, 50, FluidCollisionMode.NEVER, true);
+        Location goal = hitPos == null ? eye.clone().add(look.clone().multiply(50)) : hitPos.getHitPosition().toLocation(w); // basic: straight, no homing (50 blocks)
         Vector d = goal.toVector().subtract(from.toVector());
         if (d.lengthSquared() < 1e-6) d = look.clone(); else d.normalize();
         phantomAct(p, Job.ARCHER, false);
-        List<LivingEntity> hits = beam(p, from, d, 26, .5, 1, Particle.HAPPY_VILLAGER, Color.fromRGB(90, 230, 110));
+        List<LivingEntity> hits = beam(p, from, d, 51, .5, 1, Particle.HAPPY_VILLAGER, Color.fromRGB(90, 230, 110));
         bigArrow(from.clone().add(d.clone().multiply(.5)), d, .3f, beamLen, 4);
         snd(w, from, Sound.ENTITY_ARROW_SHOOT, .7f, 1.3f);
         double dmg = power(p, Job.ARCHER) * BASIC_ARCHER;
@@ -2998,15 +3033,15 @@ final class ClassSkills implements Listener {
         Location eye = p.getEyeLocation();
         Vector look = eye.getDirection().normalize();
         Location from = muzzle(p, Job.MAGE);
-        var hitPos = w.rayTraceBlocks(eye, look, 20, FluidCollisionMode.NEVER, true);
-        Location goal = hitPos == null ? eye.clone().add(look.clone().multiply(20)) : hitPos.getHitPosition().toLocation(w); // basic: straight, no homing
+        var hitPos = w.rayTraceBlocks(eye, look, 40, FluidCollisionMode.NEVER, true);
+        Location goal = hitPos == null ? eye.clone().add(look.clone().multiply(40)) : hitPos.getHitPosition().toLocation(w); // basic: straight, no homing (40 blocks)
         Vector d = goal.toVector().subtract(from.toVector());
         if (d.lengthSquared() < 1e-6) d = look.clone(); else d.normalize();
         phantomAct(p, Job.MAGE);
         w.spawnParticle(Particle.WITCH, from, 5, .1, .1, .1, 0);
         snd(w, from, Sound.BLOCK_AMETHYST_BLOCK_CHIME, .6f, 1.6f);
         snd(w, from, Sound.ENTITY_EVOKER_CAST_SPELL, .3f, 1.7f);
-        orb(p, from.clone().add(d.clone().multiply(.5)), d, 1.5, 14, power(p, Job.MAGE) * BASIC_MAGE, null, null, .7f);
+        orb(p, from.clone().add(d.clone().multiply(.5)), d, 1.5, 28, power(p, Job.MAGE) * BASIC_MAGE, null, null, .7f);   // 42 blocks (x2)
     }
 
     /**

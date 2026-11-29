@@ -63,7 +63,7 @@ final class HitEffects implements Listener {
     private static int kindOf(Player p, boolean projectile) {
         ItemStack w = Armory.weaponFor(p);
         if (!Armory.inCombatMode(p) || w == null) return -1; // combat effects only via the Armory combat weapon
-        Material m = w.getType();
+        Material m = ModGear.base(w.getType());
         if (m.name().endsWith("_SWORD")) return 0;
         if (m == Material.BOW) return 1;
         if (m == Material.BLAZE_ROD) return 2;
