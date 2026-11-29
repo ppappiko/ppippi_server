@@ -1194,7 +1194,10 @@ final class RaidDeepDark implements Listener {
             if (it == null) return;
             give(p, it);
             List<String> lore = it.getItemMeta().getLore();
-            got.add(it.getItemMeta().getDisplayName() + " §7(" + (lore != null && lore.size() > 1 ? lore.get(1).replaceAll("§.", "").replaceFirst("^\\[[^]]+] ", "") : "") + ")");
+            StringBuilder opts = new StringBuilder();
+            if (lore != null) for (int j = 1; j < lore.size() && j <= 2; j++)
+                opts.append(j > 1 ? ", " : "").append(lore.get(j).replaceAll("§.", "").replaceFirst("^\\[[^]]+] ", ""));
+            got.add(it.getItemMeta().getDisplayName() + " §7(" + opts + ")");
         }
         say(p, "§6[클리어 보상] §f1단계 장신구 " + n + "개");
         for (String g : got) p.sendMessage("  §8- " + g);

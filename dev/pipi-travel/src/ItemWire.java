@@ -22,7 +22,7 @@ import net.minecraft.world.item.component.CustomModelData;
 import net.minecraft.world.item.component.ItemLore;
 import net.minecraft.world.item.component.Unbreakable;
 
-/** Server item transport: "B"+base64(item NBT bytes) or "T"+base64(UTF-8 JSON {id,count,name,lore,owner,cmd,glint,unbreakable}). */
+/** Server item transport: "B"+base64(item NBT bytes) or "T"+base64(UTF-8 JSON {id,count,name,lore,owner,cmd,glint,unbreakable,pdc}). */
 final class ItemWire {
     private ItemWire() {}
 
@@ -65,9 +65,12 @@ final class ItemWire {
         if (obj.has("glint") && obj.get("glint").getAsBoolean()) stack.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, Boolean.TRUE);
         if (obj.has("unbreakable") && obj.get("unbreakable").getAsBoolean()) stack.set(DataComponents.UNBREAKABLE, new Unbreakable(false));
         String owner = obj.has("owner") ? obj.get("owner").getAsString() : "";
-        if (!owner.isEmpty()) {
-            CompoundTag values = new CompoundTag();
-            values.putString("pipilife:owner", owner);
+        CompoundTag values = new CompoundTag();
+        if (obj.has("pdc") && obj.get("pdc").isJsonObject())   // pipilife: 태그 (악세서리 부위·모델 등)
+            for (var e : obj.getAsJsonObject("pdc").entrySet())
+                if (e.getKey().startsWith("pipilife:") && e.getValue().isJsonPrimitive()) values.putString(e.getKey(), e.getValue().getAsString());
+        if (!owner.isEmpty()) values.putString("pipilife:owner", owner);
+        if (!values.isEmpty()) {
             CompoundTag custom = new CompoundTag();
             custom.put("PublicBukkitValues", values);
             stack.set(DataComponents.CUSTOM_DATA, CustomData.of(custom));

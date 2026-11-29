@@ -54,9 +54,22 @@ final class ItemWire {
             String dn = meta != null && meta.hasDisplayName() ? meta.getDisplayName() : "";
             boolean glint = meta != null && meta.hasEnchants();
             boolean unb = meta != null && meta.isUnbreakable();
+            // pipilife: 문자열 태그 (악세서리 부위·모델 등): 클라이언트가 아이콘·등급을 고를 수 있게 같이 보낸다
+            StringBuilder pdc = new StringBuilder();
+            if (meta != null) {
+                var c = meta.getPersistentDataContainer();
+                for (org.bukkit.NamespacedKey k : c.getKeys()) {
+                    if (!k.getNamespace().equals("pipilife") || k.getKey().equals("owner")) continue; // 소유자는 owner 인자로만
+                    String v;
+                    try { v = c.get(k, org.bukkit.persistence.PersistentDataType.STRING); } catch (RuntimeException ex) { v = null; }
+                    if (v == null || v.length() > 512) continue;
+                    if (pdc.length() > 0) pdc.append(',');
+                    pdc.append(json(k.toString())).append(':').append(json(v));
+                }
+            }
             String js = "{\"id\":" + json(item.getType().getKey().toString()) + ",\"count\":" + item.getAmount()
                 + ",\"name\":" + json(dn) + ",\"lore\":[" + lore + "],\"owner\":" + json(owner == null ? "" : owner.getName())
-                + ",\"cmd\":" + cmd + ",\"glint\":" + glint + ",\"unbreakable\":" + unb + "}";
+                + ",\"cmd\":" + cmd + ",\"glint\":" + glint + ",\"unbreakable\":" + unb + ",\"pdc\":{" + pdc + "}}";
             return "T" + Base64.getEncoder().encodeToString(js.getBytes(StandardCharsets.UTF_8));
         } catch (RuntimeException | LinkageError ex) {
             if (!warned) { warned = true; org.bukkit.Bukkit.getLogger().warning("[ItemWire] 아이템 인코딩 실패: " + ex); }
