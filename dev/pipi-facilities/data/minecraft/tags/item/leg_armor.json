@@ -1,0 +1,23 @@
+{
+  "replace": false,
+  "values": [
+    "pipifacilities:t0_melee_leggings",
+    "pipifacilities:t0_ranged_leggings",
+    "pipifacilities:t0_magic_leggings",
+    "pipifacilities:t1_melee_leggings",
+    "pipifacilities:t1_ranged_leggings",
+    "pipifacilities:t1_magic_leggings",
+    "pipifacilities:t2_melee_leggings",
+    "pipifacilities:t2_ranged_leggings",
+    "pipifacilities:t2_magic_leggings",
+    "pipifacilities:t3_melee_leggings",
+    "pipifacilities:t3_ranged_leggings",
+    "pipifacilities:t3_magic_leggings",
+    "pipifacilities:t4_melee_leggings",
+    "pipifacilities:t4_ranged_leggings",
+    "pipifacilities:t4_magic_leggings",
+    "pipifacilities:t5_melee_leggings",
+    "pipifacilities:t5_ranged_leggings",
+    "pipifacilities:t5_magic_leggings"
+  ]
+}

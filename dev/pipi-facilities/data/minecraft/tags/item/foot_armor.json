@@ -1,0 +1,23 @@
+{
+  "replace": false,
+  "values": [
+    "pipifacilities:t0_melee_boots",
+    "pipifacilities:t0_ranged_boots",
+    "pipifacilities:t0_magic_boots",
+    "pipifacilities:t1_melee_boots",
+    "pipifacilities:t1_ranged_boots",
+    "pipifacilities:t1_magic_boots",
+    "pipifacilities:t2_melee_boots",
+    "pipifacilities:t2_ranged_boots",
+    "pipifacilities:t2_magic_boots",
+    "pipifacilities:t3_melee_boots",
+    "pipifacilities:t3_ranged_boots",
+    "pipifacilities:t3_magic_boots",
+    "pipifacilities:t4_melee_boots",
+    "pipifacilities:t4_ranged_boots",
+    "pipifacilities:t4_magic_boots",
+    "pipifacilities:t5_melee_boots",
+    "pipifacilities:t5_ranged_boots",
+    "pipifacilities:t5_magic_boots"
+  ]
+}

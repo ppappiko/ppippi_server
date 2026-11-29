@@ -1,0 +1,23 @@
+{
+  "replace": false,
+  "values": [
+    "pipifacilities:t0_melee_chestplate",
+    "pipifacilities:t0_ranged_chestplate",
+    "pipifacilities:t0_magic_chestplate",
+    "pipifacilities:t1_melee_chestplate",
+    "pipifacilities:t1_ranged_chestplate",
+    "pipifacilities:t1_magic_chestplate",
+    "pipifacilities:t2_melee_chestplate",
+    "pipifacilities:t2_ranged_chestplate",
+    "pipifacilities:t2_magic_chestplate",
+    "pipifacilities:t3_melee_chestplate",
+    "pipifacilities:t3_ranged_chestplate",
+    "pipifacilities:t3_magic_chestplate",
+    "pipifacilities:t4_melee_chestplate",
+    "pipifacilities:t4_ranged_chestplate",
+    "pipifacilities:t4_magic_chestplate",
+    "pipifacilities:t5_melee_chestplate",
+    "pipifacilities:t5_ranged_chestplate",
+    "pipifacilities:t5_magic_chestplate"
+  ]
+}

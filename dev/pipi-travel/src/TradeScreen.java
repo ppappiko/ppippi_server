@@ -48,7 +48,7 @@ final class TradeScreen extends Screen {
     private float scale, left, top;
     private boolean goldFocus, chatFocus;
     private String goldText = "0", chatText = "";
-    private int dragSlot = -1, dragButton;
+    private int dragSlot = -1, dragButton, tradeDrag = -1;   // dragSlot: bag slot being dragged in · tradeDrag: my trade slot being dragged out
     private long lastSend;
 
     TradeScreen() {
@@ -99,7 +99,7 @@ final class TradeScreen extends Screen {
             } else if (text.startsWith(P + "CHAT:")) {
                 String[] p = text.split(":", 3);
                 if (p.length < 3) return;
-                addLine(p[1] + ": " + p[2], p[1].equals(cur.me) ? GOLD : TEXT);
+                addLine(Nicks.of(p[1]) + ": " + p[2], p[1].equals(cur.me) ? GOLD : TEXT);
             } else if (text.startsWith(P + "MSG:")) {
                 addLine("[안내] " + text.substring(P.length() + 4), RED);
             } else if (text.startsWith(P + "CLOSE:")) {
@@ -212,8 +212,8 @@ final class TradeScreen extends Screen {
         try {
             g.pose().translate(left, top, 0);
             g.pose().scale(scale, scale, 1);
-            half(g, 0, s.me, s.mine, x, y, true, hover);
-            half(g, PX, s.partner, s.theirs, x, y, false, hover);
+            half(g, 0, Nicks.of(s.me), s.mine, x, y, true, hover);
+            half(g, PX, Nicks.of(s.partner), s.theirs, x, y, false, hover);
 
             // gold rows
             panel(g, 8, 160, 160, 22, goldFocus);
@@ -269,10 +269,10 @@ final class TradeScreen extends Screen {
                 if (over) hover[0] = st;
             }
             panel(g, IX + 8, 164, 236, 176, false);
-            g.drawString(font, "가방에서 아이템을 클릭하거나", IX + 16, 174, MUTED, false);
-            g.drawString(font, "거래창으로 끌어다 놓으세요.", IX + 16, 186, MUTED, false);
-            g.drawString(font, "우클릭: 1개만 올리기", IX + 16, 202, MUTED, false);
-            g.drawString(font, "올린 아이템은 클릭하면 돌려받습니다.", IX + 16, 218, MUTED, false);
+            g.drawString(font, "가방의 아이템을 끌어서", IX + 16, 174, MUTED, false);
+            g.drawString(font, "내 거래칸에 놓으면 올라갑니다.", IX + 16, 186, MUTED, false);
+            g.drawString(font, "오른쪽 버튼으로 끌면 1개만", IX + 16, 202, MUTED, false);
+            g.drawString(font, "거래칸 밖으로 끌어내면 돌려받습니다.", IX + 16, 218, MUTED, false);
             g.drawString(font, "등록하면 수정할 수 없고,", IX + 16, 240, MUTED, false);
             g.drawString(font, "양쪽이 등록 후 교환하기를 눌러야", IX + 16, 252, MUTED, false);
             g.drawString(font, "아이템이 이동합니다.", IX + 16, 264, MUTED, false);
@@ -291,7 +291,9 @@ final class TradeScreen extends Screen {
 
         if (dragSlot >= 0 && mc.player != null) {
             ItemStack d = mc.player.getInventory().getItem(dragSlot);
-            if (!d.isEmpty()) g.renderItem(d, mx - 8, my - 8);
+            if (!d.isEmpty()) { g.pose().pushPose(); g.pose().translate(0, 0, 400); g.renderItem(d, mx - 8, my - 8); g.pose().popPose(); }
+        } else if (tradeDrag >= 0 && tradeDrag < cur.mine.length && !cur.mine[tradeDrag].isEmpty()) {
+            g.pose().pushPose(); g.pose().translate(0, 0, 400); g.renderItem(cur.mine[tradeDrag], mx - 8, my - 8); g.pose().popPose();
         } else if (hover[0] != null) {
             if (GearCard.isCard(hover[0])) GearCard.draw(g, font, hover[0], mx, my, width, height);
             else g.renderTooltip(font, hover[0], mx, my);
@@ -330,7 +332,7 @@ final class TradeScreen extends Screen {
             if (hit(x, y, 0, 350, 110, 26)) { send("lock"); return true; }
             if (hit(x, y, 116, 350, 110, 26)) { if (s.myLock && s.pLock && !s.myConf) send("confirm"); return true; }
             for (int i = 0; i < SLOTS; i++)
-                if (hit(x, y, GX + (i % 3) * PITCH, GY + (i / 3) * PITCH, CELL, CELL) && !s.mine[i].isEmpty()) { sendThrottled("remove " + i); return true; }
+                if (hit(x, y, GX + (i % 3) * PITCH, GY + (i / 3) * PITCH, CELL, CELL) && !s.mine[i].isEmpty() && !s.myLock) { tradeDrag = i; return true; }   // drag it out to take back
         }
         int slot = invHit(x, y);
         if (slot >= 0 && minecraft != null && minecraft.player != null && !minecraft.player.getInventory().getItem(slot).isEmpty()) {
@@ -342,11 +344,18 @@ final class TradeScreen extends Screen {
 
     @Override
     public boolean mouseReleased(double mx, double my, int button) {
+        if (tradeDrag >= 0 && button == 0) {   // my trade slot dropped outside my trade area: take it back
+            double x = (mx - left) / scale, y = (my - top) / scale;
+            int i = tradeDrag;
+            tradeDrag = -1;
+            if (!hit(x, y, 0, 30, HW, 180) && !cur.myLock) sendThrottled("remove " + i);
+            return true;
+        }
         if (dragSlot >= 0 && button == dragButton) {
             double x = (mx - left) / scale, y = (my - top) / scale;
             int slot = dragSlot;
             dragSlot = -1;
-            boolean dropped = hit(x, y, 0, 30, HW, 180) || invHit(x, y) == slot;
+            boolean dropped = hit(x, y, 0, 30, HW, 180);   // only a real drag onto my trade area adds (a plain click does nothing)
             if (dropped && !cur.myLock && minecraft != null && minecraft.player != null) {
                 ItemStack st = minecraft.player.getInventory().getItem(slot);
                 if (!st.isEmpty()) {

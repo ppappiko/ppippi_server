@@ -353,6 +353,7 @@ final class SorrowCrown implements RaidSorrow.GateFight {
         if (wallsUp || wallsOpened) return;
         wallsUp = true;
         wallPlaced.clear();
+        if (!raid.cb("barriers")) return;   // 통곡의 장막 꺼짐 (기본)
         var glass = Material.BARRIER.createBlockData();
         for (int[] c : SorrowMap.veilColumns(4, true, 7)) for (int y = SorrowMap.FLOOR + 1; y <= SorrowMap.FLOOR + SorrowMap.VEIL_H; y++) {
             Block bl = w.getBlockAt(c[0], y, c[1]);
@@ -1227,7 +1228,7 @@ final class SorrowCrown implements RaidSorrow.GateFight {
         w.spawnParticle(Particle.BLOCK, z.keeper.getLocation().add(0, 1.2, 0), 60, .6, .8, .6, 0, Material.LIME_STAINED_GLASS.createBlockData(), true);
         shieldKeeper(z, false);
         z.keeperStunEnd = ft + secs("g3.gate.stun-seconds", 3);
-        b.drop(pr[0], "§a문지기 보호막 파괴! §7보호막을 깬 §f" + pr[0].getName() + "§7님의 가호가 사라졌습니다.");
+        b.drop(pr[0], "§a문지기 보호막 파괴! §7보호막을 깬 §f" + pr[0].getDisplayName() + "§7님의 가호가 사라졌습니다.");
         startThrow(z);
     }
 

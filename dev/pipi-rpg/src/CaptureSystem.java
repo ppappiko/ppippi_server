@@ -53,6 +53,7 @@ final class CaptureSystem implements Listener {
         String action=args[1]; UUID id=player.getUniqueId();
         if(action.equals("cancel")){charges.remove(id);return true;}
         Integer tier=plugin.trapTier(player.getInventory().getItemInMainHand());
+        if(PipiLife.isTutorialTrap(player.getInventory().getItemInMainHand())&&!TutorialIsle.isIsle(player.getWorld())){charges.remove(id);if(action.equals("start"))bar(player,"§d별빛 포획틀§7은 별빛 섬에서만 쓸 수 있어요.");return true;}
         if(tier==null||!captureWorld(player)||player.isDead()){charges.remove(id);if(action.equals("start"))bar(player,"§e야생 월드의 생존·크리에이티브 모드에서 포획틀을 사용하세요.");return true;}
         Charge c=charges.get(id);
         if(action.equals("start")){
@@ -69,7 +70,8 @@ final class CaptureSystem implements Listener {
     private boolean hasRoom(Player p){return plugin.captureFreeSlots(p)-pending(p)>0;}
     static boolean allowedMode(GameMode mode){return mode==GameMode.SURVIVAL || mode==GameMode.CREATIVE;}
     private boolean captureWorld(Player player){return wild(player)&&allowedMode(player.getGameMode());}
-    private boolean wild(LivingEntity entity){return plugin.isWildWorld(entity.getWorld().getName());}
+    /** Wild world, or the 별빛 섬 (바라 들판 포획 튜토리얼). */
+    private boolean wild(LivingEntity entity){return plugin.isWildWorld(entity.getWorld().getName())||TutorialIsle.isIsle(entity.getWorld());}
     private boolean protectedPet(LivingEntity e){return wild(e)&&(attempts.containsKey(e.getUniqueId())||plugin.captureEligible(e));}
     static int clubTier(ItemStack item){
         if(item==null||!item.hasItemMeta())return -1;
@@ -138,6 +140,7 @@ final class CaptureSystem implements Listener {
         if(!shot.isValid())return;
         ItemStack visual=plugin.trapItem(c.tier);shot.setItem(visual);
         shot.getPersistentDataContainer().set(shotKey,PersistentDataType.INTEGER,c.tier);
+        if(PipiLife.isTutorialTrap(held))shot.getPersistentDataContainer().set(PipiLife.TUTORIAL_TRAP,PersistentDataType.BYTE,(byte)1);   // 별빛 포획틀: 100%
         shot.setPersistent(false);
         shot.setVelocity(player.getEyeLocation().getDirection().multiply(CaptureMath.throwSpeed(tick-c.start)));
         ItemStack left=held.clone();left.setAmount(held.getAmount()-1);player.getInventory().setItemInMainHand(left);
@@ -156,7 +159,8 @@ final class CaptureSystem implements Listener {
         if(!hasRoom(player)){bar(player,"§c펫 창고가 가득 찼습니다.");return;}
         double probability=probability(target,tier);
         ThreadLocalRandom random=ThreadLocalRandom.current();
-        int passes=CaptureMath.outcome(target.getHealth(),target.getMaxHealth(),plugin.captureRate(target),tier,
+        boolean sure=shot.getPersistentDataContainer().has(PipiLife.TUTORIAL_TRAP,PersistentDataType.BYTE);
+        int passes=sure?3:CaptureMath.outcome(target.getHealth(),target.getMaxHealth(),plugin.captureRate(target),tier,
             random.nextInt(65536),random.nextInt(65536),random.nextInt(65536));
         Location origin=target.getLocation().clone();
         ItemDisplay cage=null;TextDisplay ui=null;
@@ -166,7 +170,7 @@ final class CaptureSystem implements Listener {
                 d.setPersistent(false);d.addScoreboardTag("pipi_capture_cage");d.setDisplayWidth(2);d.setDisplayHeight(2);
                 var t=d.getTransformation();t.getScale().set(.85f);d.setTransformation(t);d.setInterpolationDuration(4);
             });
-            String pname=player.getName();
+            String pname=player.getDisplayName();
             ui=target.getWorld().spawn(origin.clone().add(0,1.4,0),TextDisplay.class,d->{
                 d.setPersistent(false);d.addScoreboardTag("pipi_capture_cage");d.addScoreboardTag("pipi_capture_ui");
                 d.setBillboard(Display.Billboard.CENTER);d.setSeeThrough(false);d.setShadowed(false);
@@ -207,7 +211,7 @@ final class CaptureSystem implements Listener {
             Player p=Bukkit.getPlayer(entry.getKey());Charge c=entry.getValue();
             Integer tier=p==null?null:plugin.trapTier(p.getInventory().getItemInMainHand());
             if(p==null||!p.isOnline()||p.isDead()||tier==null||!captureWorld(p)||!valid(p,c,tier)){charges.remove(entry.getKey());continue;}
-            if(tick%4==0){LivingEntity target=aimed(p);p.sendMessage("PIPI_CAPTURE_AIM:"+(target==null?-1:target.getEntityId())+":"+(target==null?0:String.format(Locale.ROOT,"%.1f",probability(target,tier)*100)));}
+            if(tick%4==0){LivingEntity target=aimed(p);p.sendMessage("PIPI_CAPTURE_AIM:"+(target==null?-1:target.getEntityId())+":"+(target==null?0:String.format(Locale.ROOT,"%.1f",PipiLife.isTutorialTrap(p.getInventory().getItemInMainHand())?100.0:probability(target,tier)*100)));}
         }
         for(Attempt a:new ArrayList<>(attempts.values())){
             Player p=Bukkit.getPlayer(a.owner);long elapsed=tick-a.start;
@@ -262,6 +266,7 @@ final class CaptureSystem implements Listener {
         restore(a.target);
         Player p=Bukkit.getPlayer(a.owner);
         boolean stored=success&&p!=null&&p.isOnline()&&a.target.isValid()&&plugin.completeCapture(p,a.target);
+        if(stored&&TutorialIsle.isIsle(p.getWorld())&&plugin.isle()!=null)plugin.isle().captured(p);   // 바라 들판: 첫 펫
         var w=a.origin.getWorld();Location c=a.origin.clone().add(0,.5,0);
         ItemDisplay cage=a.cage;TextDisplay ui=a.ui;
         if(stored){

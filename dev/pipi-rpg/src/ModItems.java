@@ -69,6 +69,8 @@ final class ModItems {
     static ItemStack convert(ItemStack old, NamespacedKey processed, NamespacedKey repairKey, NamespacedKey trapKey) {
         if (old == null || old.getType().isAir() || !old.hasItemMeta()) return null;
         ItemMeta meta = old.getItemMeta();
+        ItemStack gear = convertGear(old, meta);
+        if (gear != null) return gear;
         var tags = meta.getPersistentDataContainer();
         String tag = tags.get(processed, PersistentDataType.STRING);
         Material target = null;
@@ -98,6 +100,39 @@ final class ModItems {
             return null;
         }
         return replacement;
+    }
+
+    private static final NamespacedKey GEAR_CATALOG = NamespacedKey.fromString("pipilife:smith_catalog");
+    private static final NamespacedKey GEAR_LINES = NamespacedKey.fromString("pipilife:smith_lines");
+
+    /** Old vanilla-based gear (forged gear / 낚시대) -> its PipiGear mod item with the whole meta; null when not old gear. */
+    private static ItemStack convertGear(ItemStack old, ItemMeta meta) {
+        Material type = old.getType();
+        if (ModGear.isMod(type)) return null;
+        var tags = meta.getPersistentDataContainer();
+        String catalog = tags.get(GEAR_CATALOG, PersistentDataType.STRING);
+        String name = meta.hasDisplayName() ? org.bukkit.ChatColor.stripColor(meta.getDisplayName()).trim() : "";
+        boolean rod = type == Material.FISHING_ROD && name.equals("낚시대");
+        if (catalog == null && !tags.has(GEAR_LINES, PersistentDataType.INTEGER) && !rod) return null;
+        Material target = ModGear.mod(type, catalog != null ? catalog : name);
+        if (target == type) return null;
+        return withMeta(old, meta, target);
+    }
+
+    /** A stack of the target type carrying the old stack's meta (converted to the target's meta type), or null on failure. */
+    static ItemStack withMeta(ItemStack old, ItemMeta meta, Material target) {
+        ItemStack replacement = new ItemStack(target, old.getAmount());
+        try {
+            ItemMeta copy = Bukkit.getItemFactory().asMetaFor(meta.clone(), target);
+            if (copy == null) copy = meta.clone();
+            if (copy.hasCustomModelData()) copy.setCustomModelData(null);
+            if (replacement.setItemMeta(copy)) return replacement;
+        } catch (RuntimeException error) {
+            Bukkit.getLogger().warning("아이템 변환 실패: " + old.getType() + " -> " + target + " (" + error.getMessage() + ")");
+            return null;
+        }
+        Bukkit.getLogger().warning("아이템 변환 실패: " + old.getType() + " -> " + target);
+        return null;
     }
 
     /** Renames the stored 도면 name/lore to 하급 도면; true when the meta changed. */

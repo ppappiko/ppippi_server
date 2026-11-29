@@ -13,5 +13,6 @@ abstract class CastAnimMixin {
     @Inject(method = "setupAnim(Lnet/minecraft/world/entity/LivingEntity;FFFFF)V", at = @At("TAIL"))
     private void pipiCastAnim(LivingEntity entity, float limbSwing, float limbSwingAmount, float ageInTicks, float netHeadYaw, float headPitch, CallbackInfo callback) {
         CastAnim.apply(entity, (HumanoidModel<?>) (Object) this);
+        dev.pipi.travel.RidePose.apply(entity, (HumanoidModel<?>) (Object) this, ageInTicks);
     }
 }

@@ -44,6 +44,10 @@ public final class PipiTravel {
         NeoForge.EVENT_BUS.addListener(PartyHud::key);
         NeoForge.EVENT_BUS.addListener(QuestScreen::key);
         NeoForge.EVENT_BUS.addListener(QuestScreen::receive);
+        NeoForge.EVENT_BUS.addListener(NickScreen::receive);   // 별빛 섬 닉네임 창
+        NeoForge.EVENT_BUS.addListener(Nicks::receive);        // 닉네임 목록
+        NeoForge.EVENT_BUS.addListener(BlessHud::receive);     // 통곡의 왕좌 가호 패널
+        NeoForge.EVENT_BUS.addListener(Nicks::nameTag);        // 머리 위 이름표 = 닉네임
         NeoForge.EVENT_BUS.addListener(MountKey::key);
         NeoForge.EVENT_BUS.addListener(EscapeKey::key);
         NeoForge.EVENT_BUS.addListener(AccessoryLayer::receive);
@@ -120,6 +124,7 @@ public final class PipiTravel {
         event.registerAboveAll(ResourceLocation.fromNamespaceAndPath("pipitravel", "combat_bar"), (graphics, delta) -> HudBar.draw(graphics));
         event.registerAboveAll(ResourceLocation.fromNamespaceAndPath("pipitravel", "hud_info"), (graphics, delta) -> HudInfo.draw(graphics));
         event.registerAboveAll(ResourceLocation.fromNamespaceAndPath("pipitravel", "party_list"), (graphics, delta) -> PartyHud.draw(graphics));
+        event.registerAboveAll(ResourceLocation.fromNamespaceAndPath("pipitravel", "bless_hud"), (graphics, delta) -> BlessHud.draw(graphics));
         event.registerAboveAll(ResourceLocation.fromNamespaceAndPath("pipitravel", "raid_hud"), (graphics, delta) -> RaidHud.draw(graphics));
         event.registerAboveAll(ResourceLocation.fromNamespaceAndPath("pipitravel", "ult_banner"), (graphics, delta) -> UltBanner.draw(graphics));
         event.registerAboveAll(ResourceLocation.fromNamespaceAndPath("pipitravel", "menu_bar"), (graphics, delta) -> {

@@ -82,7 +82,19 @@ tex("ws_water", (x, y) => (x * 2 + y * 3) % 9 === 0 ? "#d8fdff" : ((x + y * 2) %
 const T = { cry: "#cry", dark: "#dark", light: "#light", rune: "#rune", rtop: "#rtop", plat: "#plat", ptop: "#ptop", water: "#water" };
 const els = [];
 /** cube with per-face textures: faces = { all, top, bottom, side } (texture keys) */
-const cube = (from, to, f, rot) => {
+// 2 x 2 footprint (2026-11-28): x / z spread 4/3 around the block centre (platform -4..20 -> -8..24); the crystal keeps its
+// thickness (only its position spreads) so it stays slender
+const K2 = 32 / 24, sx = v => 8 + (v - 8) * K2;
+const CRYSTAL = new Set([T.cry, T.dark, T.light]);
+const cube = (from0, to0, f, rot0) => {
+  const crystal = [f.side, f.top, f.bottom, f.all].filter(Boolean).every(t => CRYSTAL.has(t));
+  const from = [...from0], to = [...to0];
+  for (const i of [0, 2]) {
+    if (crystal) { const c = (from0[i] + to0[i]) / 2, h = (to0[i] - from0[i]) / 2; from[i] = sx(c) - h; to[i] = sx(c) + h; }
+    else { from[i] = sx(from0[i]); to[i] = sx(to0[i]); }
+    from[i] = Math.round(from[i] * 100) / 100; to[i] = Math.round(to[i] * 100) / 100;
+  }
+  const rot = rot0 && { ...rot0, origin: [Math.round(sx(rot0.origin[0]) * 100) / 100, rot0.origin[1], Math.round(sx(rot0.origin[2]) * 100) / 100] };
   const side = f.side ?? f.all, top = f.top ?? f.all ?? side, bottom = f.bottom ?? f.all ?? side;   // every face needs a texture or the client drops the whole model
   const uv = (a, b) => [0, 0, Math.min(16, Math.max(1, Math.abs(b[0] - a[0]))), Math.min(16, Math.max(1, Math.abs(b[1] - a[1])))];
   const dx = to[0] - from[0], dy = to[1] - from[1], dz = to[2] - from[2];

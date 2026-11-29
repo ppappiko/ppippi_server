@@ -489,7 +489,7 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
             e.setCustomName("§b" + name);
             e.setCustomNameVisible(false);
             var sc = e.getAttribute(Attribute.GENERIC_SCALE);
-            if (sc != null) sc.setBaseValue(orb ? 2.2 : 1.6);
+            if (sc != null) sc.setBaseValue(orb ? 2.2 : 3.0);   // 눈물 성배: 3 x 3
         });
         if (orb) {
             Material m = RaidSorrow.fxMaterial("orb");
@@ -505,11 +505,12 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
             });
         } else if (RaidSorrow.fxMaterial("tear_vessel") instanceof Material vm) {
             // 군체 솥 + 빛나는 구체 모델 (PipiFacilities fx_tear_vessel): feet at model y 0, model centre = entity + 0.5 up
-            o.fx = w.spawn(at.clone().add(0, .5, 0), ItemDisplay.class, d -> {
+            o.fx = w.spawn(at.clone().add(0, 1.5, 0), ItemDisplay.class, d -> {   // scale 3: model centre 1.5 up
                 d.setItemStack(new ItemStack(vm));
                 d.setPersistent(false);
                 d.addScoreboardTag(RaidSorrow.FX);
                 d.setBrightness(new Display.Brightness(13, 13));
+                d.setTransformation(new Transformation(new Vector3f(), new Quaternionf(), new Vector3f(3f, 3f, 3f), new Quaternionf()));
             });
         } else {
             BlockData cup = Material.WATER_CAULDRON.createBlockData();
@@ -523,7 +524,7 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
             });
         }
         if (!orb) o.ring = floorRing(w, at, (float) range);
-        o.label = w.spawn(at.clone().add(0, orb ? 3.4 : 2.5, 0), TextDisplay.class, d -> {
+        o.label = w.spawn(at.clone().add(0, orb ? 3.4 : 3.7, 0), TextDisplay.class, d -> {
             d.setPersistent(false);
             d.addScoreboardTag(RaidSorrow.FX);
             d.setBillboard(Display.Billboard.CENTER);
@@ -537,7 +538,7 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
 
     void hitBowl(Bowl o, Player p) {
         w.playSound(o.at, Sound.BLOCK_AMETHYST_BLOCK_HIT, SoundCategory.HOSTILE, 1f, 1.5f);
-        if (ft < o.readyAt) { hint(p, "§7" + o.name + "이(가) 다시 차오르는 중입니다"); return; }
+        if (ft < o.readyAt) { hint(p, "§7" + o.name + "이(가) 다시 차오르는 중입니다 §f" + (o.readyAt - ft + 19) / 20 + "초"); return; }
         if (b.pair(o.hb) == null) { hint(p, b.holder(p) ? "§7" + o.name + "은(는) §f일반 인원§7과 함께 때려야 합니다" : "§7" + o.name + "은(는) §a가호자§7와 함께 때려야 합니다"); return; }
         b.hits.remove(o.hb.getUniqueId());
         Location c = o.centre();
@@ -547,7 +548,7 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
         w.playSound(c, Sound.BLOCK_BEACON_POWER_SELECT, SoundCategory.HOSTILE, 2f, 1.6f);
         w.spawnParticle(Particle.END_ROD, c, 50, o.range * .4, o.range * .4, o.range * .4, .05, null, true);
         w.spawnParticle(Particle.SOUL_FIRE_FLAME, c, 30, .4, .6, .4, .04, null, true);
-        o.readyAt = ft + 40;
+        o.readyAt = ft + (o.orb ? 40 : Math.max(2, ri("vessel-cooldown-seconds")) * 20L);   // 눈물 성배: 50초 쿨타임
         if (o.once) removeBowl(o);
         if (o.after != null) o.after.accept(near);
     }
@@ -563,6 +564,11 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
     private void bowlTick() {
         if (ft % 5 != 0) return;
         for (Bowl o : bowls) {
+            if (!o.orb && o.label != null && o.label.isValid() && ft % 10 == 0) {   // 쿨타임 표시
+                long left = o.readyAt - ft;
+                o.label.setText(left > 0 ? "§7" + o.name + "\n§c다시 차오르는 중 §f" + (left + 19) / 20 + "초"
+                    : "§b" + o.name + " §a사용 가능\n§7가호자 + 일반 인원이 함께 때리면\n§7바닥 고리 안 모두의 가호가 뒤바뀝니다");
+            }
             Location c = o.centre();
             Particle.DustOptions d = new Particle.DustOptions(CYAN, .9f);
             if (!o.orb) { // shimmer rising from the floor ring
@@ -587,6 +593,7 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
     // ------------------------------------------------------------------ 통곡의 장막
     /** Raises invisible barrier columns (only where there is air) and moves anyone caught inside into their zone. */
     void raiseVeil(List<int[]> cols) {
+        if (gate != 2 && !raid.cb("barriers")) return;   // 통곡의 장막: 2관문만 (패턴 동안 방을 나누고, 허상 딜 단계에서 걷힘)
         BlockData barrier = Material.BARRIER.createBlockData();
         for (int[] c : cols) for (int y = SorrowMap.FLOOR + 1; y <= SorrowMap.FLOOR + SorrowMap.VEIL_H; y++) {
             Block bl = w.getBlockAt(c[0], y, c[1]);
@@ -692,19 +699,16 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
 
     void hud(List<Player> alive) {
         for (Player p : alive) {
-            if (b.onPad(p)) continue;
-            Long hinted = hintAt.get(p.getUniqueId());
-            if (hinted != null && ft - hinted < 30) continue;
-            String extra = status(p);
-            String tail = extra.isEmpty() ? "" : " §8· " + extra;
+            // 가호 상태는 화면 왼쪽 패널 (PipiTravel BlessHud): PIPI_BLESS:<B|C|N>|<초>|<안내>; the action bar stays free for hints
+            String extra = org.bukkit.ChatColor.stripColor(status(p)).replace("|", " ");
             Long end = b.bless.get(p.getUniqueId());
             long padIn = b.padIn();
-            if (end == null) RaidSorrow.bar(p, "§7가호 없음 §8· §7가호자 §a" + b.holders()
-                + (b.padUp() ? " §8· §a가호 장판에 올라가세요" : padIn >= 0 ? " §8· §e가호 장판 " + (padIn + 19) / 20 + "초 뒤" : "") + tail);
+            if (end == null) p.sendMessage("PIPI_BLESS:N|0|가호자 " + org.bukkit.ChatColor.stripColor(b.holders())
+                + (b.padUp() ? " · 장판에 올라가세요" : padIn >= 0 ? " · 장판 " + (padIn + 19) / 20 + "초 뒤" : "") + (extra.isEmpty() ? "" : " · " + extra));
             else {
                 long left = end - ft;
-                if (left > 0) RaidSorrow.bar(p, "§a✦ 비탄의 가호 §f" + (left + 19) / 20 + "초" + tail);
-                else RaidSorrow.bar(p, "§5☠ 저주 §f" + (curseTicks() + left + 19) / 20 + "초 §8· §d성배·구체에서 가호를 바꾸세요!");
+                if (left > 0) p.sendMessage("PIPI_BLESS:B|" + (left + 19) / 20 + "|" + extra);
+                else p.sendMessage("PIPI_BLESS:C|" + (curseTicks() + left + 19) / 20 + "|");
             }
         }
         bar.setTitle("§d" + gate + "관문 §8· §f" + barText());

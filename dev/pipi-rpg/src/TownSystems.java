@@ -20,6 +20,7 @@ import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.scoreboard.Score;
 
 final class TownSystems implements Listener {
+    final UpgradeLog upgradeLog;   // 강화 기록
     private final PipiLife plugin;
     private final TownNpcRegistry npcs;
     private final NamespacedKey deed;
@@ -42,6 +43,7 @@ final class TownSystems implements Listener {
         Bukkit.getPluginManager().registerEvents(npcs, plugin);
         deed = new NamespacedKey(plugin, "plot_deed");
         processed = new NamespacedKey(plugin, "processed_product");
+        upgradeLog = new UpgradeLog(plugin);
         glow = new OreGlow(plugin);
         Bukkit.getPluginManager().registerEvents(glow, plugin);
     }
@@ -122,16 +124,23 @@ final class TownSystems implements Listener {
         for (var item : player.getInventory().getContents()) if (isDeed(item)) return;
         int slot = player.getInventory().firstEmpty();
         if (slot < 0) { tell(player, "빈 칸을 만든 뒤 /pipilife deed를 사용하세요."); return; }
-        ItemStack item = plugin.statusIcon(Material.PAPER, "거주지 땅 문서", "빈 부지 안에서 우클릭하여 선점");
+        player.getInventory().setItem(slot, deedItem());
+    }
+
+    /** 거주지 땅 문서 (PipiFacilities land_deed; old stacks were PAPER) with the plot_deed tag. */
+    private ItemStack deedItem() {
+        Material mod = ModItems.byIdOrNull("land_deed");
+        ItemStack item = plugin.statusIcon(mod != null ? mod : Material.PAPER, "거주지 땅 문서", "빈 부지 안에서 우클릭하여 선점");
         var meta = item.getItemMeta();
         meta.getPersistentDataContainer().set(deed, PersistentDataType.BYTE, (byte) 1);
         item.setItemMeta(meta);
-        player.getInventory().setItem(slot, item);
+        return item;
     }
 
     private boolean isDeed(ItemStack item) {
-        return item != null && item.hasItemMeta() &&
-            item.getItemMeta().getPersistentDataContainer().has(deed, PersistentDataType.BYTE);
+        if (item == null || item.getType().isAir()) return false;
+        if (item.getType() == ModItems.byIdOrNull("land_deed")) return true;
+        return item.hasItemMeta() && item.getItemMeta().getPersistentDataContainer().has(deed, PersistentDataType.BYTE);
     }
 
     @EventHandler public void useDeed(PlayerInteractEvent event) {
@@ -287,7 +296,7 @@ final class TownSystems implements Listener {
                 default -> null;
             };
             if (material == null) return tell(player, "장비 ID: sword, bow, staff, iron_pickaxe, diamond_pickaxe, fishing_rod");
-            ItemStack item = new ItemStack(material);
+            ItemStack item = new ItemStack(ModGear.mod(material, ""));
             var meta = item.getItemMeta();
             if (material == Material.BLAZE_ROD) meta.setDisplayName("연습용 지팡이");
             meta.getPersistentDataContainer().set(gearKey("catalog"), PersistentDataType.STRING,
@@ -450,6 +459,8 @@ final class TownSystems implements Listener {
         NamespacedKey identity=NamespacedKey.fromString("pipilife:processed_product");
         String wanted=expected.hasItemMeta()?expected.getItemMeta().getPersistentDataContainer().getOrDefault(identity,PersistentDataType.STRING,""):"";
         String found=actual.hasItemMeta()?actual.getItemMeta().getPersistentDataContainer().getOrDefault(identity,PersistentDataType.STRING,""):"";
+        // a PipiFacilities mod item is unique to its material: accept it without the processed tag too (크리에이티브 탭 · /give), like Ingredient.matches
+        if(found.isEmpty()&&!wanted.isEmpty()&&actual.getType().name().startsWith("PIPIFACILITIES_"))return true;
         return wanted.equals(found) || wanted.isEmpty() && actual.getType()==Material.IRON_INGOT && found.equals("ingot");
     }
     static int saleMaximum(int owned,int remaining) {return Math.max(0,Math.min(owned,remaining));}
@@ -539,6 +550,18 @@ final class TownSystems implements Listener {
     static String fmt(long n) { return String.format(Locale.ROOT, "%,d", n); }
 
     /** True (and shows a 재료 부족 title listing everything missing) when gold or any ingredient is short. */
+    /** What is missing for an attempt ("강철 3개 · 골드 1,000"), or null when everything is there (bag only). */
+    private String missingText(Player player, long goldNeed, Collection<Ingredient> items) {
+        List<String> parts = new ArrayList<>();
+        for (Ingredient ingredient : items) {
+            int missing = ingredient.count() - ingredientCount(player, ingredient, false);
+            if (ingredient.count() > 0 && missing > 0) parts.add(ingredient.label() + " " + fmt(missing) + "개");
+        }
+        long missingGold = goldNeed - gold(player).getScore();
+        if (goldNeed > 0 && missingGold > 0) parts.add("골드 " + fmt(missingGold));
+        return parts.isEmpty() ? null : String.join(" · ", parts);
+    }
+
     private boolean lacks(Player player, long goldNeed, Collection<Ingredient> items, boolean chests) {
         List<String> parts = new ArrayList<>();
         boolean anyItem = false;
@@ -926,15 +949,75 @@ final class TownSystems implements Listener {
 
     /** Converts old vanilla-based custom items (and CustomModelData leftovers) in the stack to mod items; null when unchanged. */
     ItemStack convertOld(ItemStack old) {
+        ItemStack special = convertSpecial(old);
+        if (special != null) return special;
         return ModItems.convert(old, processed, gearKey("repair_kit"), new NamespacedKey(plugin, "capture_trap"));
     }
 
     void convertOld(Inventory inventory) {
+        if (inventory == null) return;
+        for (int slot = 0; slot < inventory.getSize(); slot++) {
+            ItemStack special = convertSpecial(inventory.getItem(slot));
+            if (special != null) inventory.setItem(slot, special);
+        }
         ModItems.convertInventory(inventory, processed, gearKey("repair_kit"), new NamespacedKey(plugin, "capture_trap"));
     }
 
     void convertOld(Player player) {
+        convertOld(player.getInventory());
+        ItemStack cursor = convertSpecial(player.getItemOnCursor());
+        if (cursor != null) player.setItemOnCursor(cursor);
         ModItems.convertPlayer(player, processed, gearKey("repair_kit"), new NamespacedKey(plugin, "capture_trap"));
+    }
+
+    private static final NamespacedKey RETURN_STONE_KEY = NamespacedKey.fromString("pipilife:return_stone");
+    private static final NamespacedKey ACCESSORY_KEY = NamespacedKey.fromString("pipilife:accessory");
+
+    /**
+     * 귀환석 / 땅 문서 / 레벨 교환권 / 랜덤 스킬북 / 악세서리: old vanilla stacks -> the PipiFacilities mod item, and tagless mod stacks
+     * (creative tab) -> the canonical tagged item. Null when the stack needs nothing.
+     */
+    private ItemStack convertSpecial(ItemStack it) {
+        if (it == null || it.getType().isAir()) return null;
+        Material type = it.getType();
+        boolean mod = ModGear.isMod(type);
+        var pdc = it.hasItemMeta() ? it.getItemMeta().getPersistentDataContainer() : null;
+        int amount = it.getAmount();
+        if (type == ModItems.byIdOrNull("return_stone") ? pdc == null || !pdc.has(RETURN_STONE_KEY, PersistentDataType.BYTE)
+                : !mod && pdc != null && pdc.has(RETURN_STONE_KEY, PersistentDataType.BYTE))
+            return sameIfMissing(ReturnStone.item(amount), type);
+        if (type == ModItems.byIdOrNull("land_deed") ? pdc == null || !pdc.has(deed, PersistentDataType.BYTE)
+                : !mod && pdc != null && pdc.has(deed, PersistentDataType.BYTE))
+            return sameIfMissing(deedItem(), type);
+        if (type == ModItems.byIdOrNull("level_voucher") ? pdc == null || !pdc.has(LEVEL_VOUCHER, PersistentDataType.BYTE)
+                : !mod && pdc != null && pdc.has(LEVEL_VOUCHER, PersistentDataType.BYTE))
+            return sameIfMissing(levelVoucher(amount), type);
+        if (type == ModItems.byIdOrNull("skillbook_random") ? pdc == null || !pdc.has(ClassSkills.BOOK_KEY, PersistentDataType.STRING)
+                : type == Material.ENCHANTED_BOOK && pdc != null && pdc.has(ClassSkills.BOOK_KEY, PersistentDataType.STRING)
+                    && !pdc.has(ClassSkills.BOOK_SKILL, PersistentDataType.STRING)) {
+            String raid = pdc == null ? null : pdc.get(ClassSkills.BOOK_KEY, PersistentDataType.STRING);
+            ItemStack book = ClassSkills.skillBook(plugin, raid == null ? "deepdark" : raid);
+            book.setAmount(amount);
+            return sameIfMissing(book, type);
+        }
+        if (!mod && pdc != null && pdc.has(ACCESSORY_KEY, PersistentDataType.STRING)) {
+            Material target = ModItems.byIdOrNull(pdc.get(ACCESSORY_KEY, PersistentDataType.STRING));
+            return target == null ? null : ModItems.withMeta(it, it.getItemMeta(), target);
+        }
+        for (String slot : new String[]{"necklace", "earring", "bracelet"})
+            if (type == ModItems.byIdOrNull(slot) && (pdc == null || !pdc.has(ACCESSORY_KEY, PersistentDataType.STRING))) {
+                var meta = it.getItemMeta();
+                meta.getPersistentDataContainer().set(ACCESSORY_KEY, PersistentDataType.STRING, slot);
+                ItemStack stamped = it.clone();
+                stamped.setItemMeta(meta);
+                return stamped;
+            }
+        return null;
+    }
+
+    /** Null when the rebuilt item kept the old type (mod item missing): nothing to convert then. */
+    private static ItemStack sameIfMissing(ItemStack rebuilt, Material oldType) {
+        return rebuilt.getType() == oldType && !ModGear.isMod(oldType) ? null : rebuilt;
     }
     boolean isProcessed(ItemStack item, String key) {
         return item.hasItemMeta() && key.equals(item.getItemMeta().getPersistentDataContainer()
@@ -1346,14 +1429,8 @@ final class TownSystems implements Listener {
         RECIPES.keySet().stream().filter(k->!java.util.Set.of("ingot","diamond").contains(k)).sorted().forEach(keys::add);
         return List.copyOf(keys);
     }
+    /** Forged gear (catalog label + type) as seen by upgrade / enchant / 계승. */
     private record Gear(Material material, String name, int plates, boolean armor) {}
-    private static final List<Gear> GEAR = List.of(
-        new Gear(Material.DIAMOND_SWORD, "제련 다이아 검", 3, false),
-        new Gear(Material.DIAMOND_AXE, "제련 다이아 도끼", 4, false),
-        new Gear(Material.DIAMOND_HELMET, "제련 다이아 투구", 3, true),
-        new Gear(Material.DIAMOND_CHESTPLATE, "제련 다이아 갑옷", 5, true),
-        new Gear(Material.DIAMOND_LEGGINGS, "제련 다이아 각반", 4, true),
-        new Gear(Material.DIAMOND_BOOTS, "제련 다이아 장화", 2, true));
 
     /** Success chance in tenths of a percent (step n = level+1, linear inside each range of 5 steps). */
     static int successChance(boolean armor, int level, int gauge) {
@@ -1380,7 +1457,7 @@ final class TownSystems implements Listener {
         int fails = n <= 5 ? 3 : n <= 10 ? 7 : 20;
         return (100 + fails - 1) / fails;
     }
-    static int failedLevel(int level) { return level >= 10 ? level - 1 : level; }
+    static int failedLevel(int level) { return level; }   // 실패해도 강화 단계 유지 (10강 이상 하락 없음, 2026-11-28)
 
     private boolean learned(Player player, String key) {
         if (key.equals("smith_tier_0")) return true;
@@ -1452,8 +1529,6 @@ final class TownSystems implements Listener {
             int tier = Integer.parseInt(key.substring(11));
             return modeledIcon(weaponMaterial(1, tier), tier + "티어 장비 제작법");
         }
-        for (Gear gear : GEAR)
-            if (gearResearchKey(gear).equals(key)) return plugin.statusIcon(gear.material(), gear.name());
         if (key.equals("cooking_table")) return plugin.stationItem(Facility.CRAFT);
         String modId = TIER4_MOD.get(key);
         if (modId != null) {
@@ -1493,13 +1568,10 @@ final class TownSystems implements Listener {
             .getOrDefault(gearKey(key), PersistentDataType.INTEGER, fallback);
     }
 
-    private String gearResearchKey(Gear gear) { return "gear_" + gear.material().name().toLowerCase(Locale.ROOT); }
-
     private Gear gearFor(ItemStack item) {
         if (item == null || item.getAmount() != 1 || gearValue(item, "lines", 0) < 3) return null;
         String label = item.getItemMeta().getPersistentDataContainer().get(gearKey("catalog"), PersistentDataType.STRING);
-        if (label != null) return new Gear(item.getType(), label, 0, item.getType().name().matches(".*_(HELMET|CHESTPLATE|LEGGINGS|BOOTS)"));
-        return GEAR.stream().filter(gear -> gear.material() == item.getType()).findFirst().orElse(null);
+        return label == null ? null : new Gear(item.getType(), label, 0, item.getType().name().matches(".*_(HELMET|CHESTPLATE|LEGGINGS|BOOTS)"));
     }
 
     boolean openSmith(Player player, boolean research) {
@@ -1519,12 +1591,6 @@ final class TownSystems implements Listener {
         if (research) {
             drawResearch(player, menu);
         } else {
-            for (int i = 0; i < GEAR.size(); i++) {
-                Gear gear = GEAR.get(i);
-                inventory.setItem(i, plugin.statusIcon(gear.material(), gear.name(),
-                    "철판 " + gear.plates() + "개 + 다이아몬드 1개",
-                    learned(player, gearResearchKey(gear)) ? "제작 시 잠재 칸 3~6개" : "§c연구소에서 해금 필요"));
-            }
             ItemStack hand = player.getInventory().getItemInMainHand();
             if (gearFor(hand) != null) {
                 int level = gearValue(hand, "level", 0);
@@ -1533,7 +1599,7 @@ final class TownSystems implements Listener {
                 inventory.setItem(20, plugin.statusIcon(Material.ANVIL, level == MAX_UPGRADE ? "최대 강화" : "+" + level + " → +" + (level + 1),
                     "성공률 " + percentText(successChance(CombatStats.armor(hand), level, gauge)) + " · " + fmt(upgradeCost(hand, level)) + "골드 · " + upgradeMatsText(level),
                     "§e" + "■".repeat(gauge / 10) + "§7" + "□".repeat(10 - gauge / 10) + " " + gauge + "%",
-                    "실패 시 게이지 +" + gaugeGain(level) + "%p" + (level >= 10 ? " · 1단계 하락" : "")));
+                    "실패 시 게이지 +" + gaugeGain(level) + "%p"));
             } else inventory.setItem(13, plugin.statusIcon(Material.BARRIER, "제작한 장비를 주 손에 드세요."));
         }
         if (!research) inventory.setItem(26, plugin.statusIcon(Material.BOOK, "연구소 열기"));
@@ -1569,7 +1635,7 @@ final class TownSystems implements Listener {
     }
 
     private ItemStack modeledIcon(Material material, String name, String... lore) {
-        ItemStack icon = plugin.statusIcon(material, name, lore);
+        ItemStack icon = plugin.statusIcon(ModGear.mod(material, name), name, lore);
         GearModels.apply(icon);
         return icon;
     }
@@ -1915,7 +1981,7 @@ final class TownSystems implements Listener {
         Ingredient metal = forgeMetal(recipe), diamond = forgeDiamond(recipe);
         if (lacks(player, recipe.gold(), List.of(metal, diamond), false)) return null;
         if (!hasIngredients(player, metal, diamond)) return null;
-        ItemStack item = new ItemStack(recipe.material());
+        ItemStack item = new ItemStack(ModGear.mod(recipe.material(), recipe.label()));
         var meta = item.getItemMeta();
         if (recipe.material() == Material.FISHING_ROD) { // plain working rod: no gear tags, no custom model
             meta.setDisplayName("§f낚시대");
@@ -1998,8 +2064,7 @@ final class TownSystems implements Listener {
                 return;
             }
             if (slot == 26) { openSmith(player, true); return; }
-            if (slot < GEAR.size()) craftGear(player, GEAR.get(slot));
-            else if (!menu.research && slot == 20
+            if (!menu.research && slot == 20
                 && player.getInventory().getItemInMainHand().equals(shown)) {
                 modifyGear(player);
             }
@@ -2067,12 +2132,6 @@ final class TownSystems implements Listener {
         if (recipe != null) {
             lore.add("§b제작 재료");
             for (Ingredient ingredient : recipe.inputs()) lore.add(ingredient.label() + " ×" + ingredient.count());
-        } else for (Gear gear : GEAR) {
-            if (gearResearchKey(gear).equals(key)) {
-                lore.add("철판 ×" + gear.plates() + " · 다이아몬드 ×1");
-                lore.add("잠재 슬롯 3~6개");
-                break;
-            }
         }
         meta.setLore(lore);
         detail.setItemMeta(meta);
@@ -2133,28 +2192,11 @@ final class TownSystems implements Listener {
     }
 
     private Ingredient plates(int count) { return tagged(Material.IRON_NUGGET, "plate", "강철", count); }
-    private Ingredient refinedDiamond() { return raw(Material.DIAMOND, "다이아몬드", 1); }
 
     private boolean hasIngredients(Player player, Ingredient... inputs) {
         return !lacks(player, 0, Arrays.asList(inputs), false);
     }
 
-    private void craftGear(Player player, Gear gear) {
-        if (!learned(player, gearResearchKey(gear))) { tell(player, "연구소에서 먼저 레시피를 해금하세요."); return; }
-        int slot = player.getInventory().firstEmpty();
-        if (slot < 0) { tell(player, "가방에 빈 칸이 필요합니다."); return; }
-        if (!hasIngredients(player, plates(gear.plates()), refinedDiamond())) return;
-        ItemStack item = new ItemStack(gear.material());
-        var meta = item.getItemMeta();
-        var tags = meta.getPersistentDataContainer();
-        tags.set(gearKey("lines"), PersistentDataType.INTEGER, java.util.concurrent.ThreadLocalRandom.current().nextInt(3, 7));
-        item.setItemMeta(meta);
-        updateGear(item, gear);
-        consume(player, plates(gear.plates()));
-        consume(player, refinedDiamond());
-        player.getInventory().setItem(slot, item);
-        tell(player, gear.name() + " 제작 완료");
-    }
 
     /** 강화 골드 for step n = level + 1. 무기: 2000 시작, +5까지 +1000, +10까지 +1400, +15까지(이후도) +2300 / 방어구: 1000 시작, +1000, +1200, +2000. */
     private int upgradeCost(ItemStack item, int level) {
@@ -2212,10 +2254,18 @@ final class TownSystems implements Listener {
         if (mats.steel() > 0) inputs.add(plates(mats.steel()));
         if (mats.blue() > 0) inputs.add(blueDiamond(mats.blue()));
         if (mats.vitality() > 0) inputs.add(vitalityCrystal(mats.vitality()));
-        if (lacks(player, cost, inputs, false)) return null;
-        boolean success = java.util.concurrent.ThreadLocalRandom.current().nextInt(1000) < successChance(CombatStats.armor(item), level, gauge);
+        String missing = missingText(player, cost, inputs);
+        if (missing != null) {   // keep the 강화 window open: the client stops its animation and shows why (the title shows once it is closed)
+            player.sendMessage("PIPI_UPGRADE_DENY:" + missing);
+            player.sendTitle(missing.startsWith("골드") && !missing.contains("개") ? "§c골드 부족" : "§c재료 부족", missing + " 부족", 5, 40, 10);
+            return null;
+        }
+        int chance = successChance(CombatStats.armor(item), level, gauge), roll = java.util.concurrent.ThreadLocalRandom.current().nextInt(1000);
+        boolean success = roll < chance;
         int next = success ? level + 1 : failedLevel(level);
         int nextGauge = success ? 0 : Math.min(100, gauge + gaugeGain(level));
+        String itemName = item.hasItemMeta() && item.getItemMeta().hasDisplayName() ? item.getItemMeta().getDisplayName() : item.getType().name();
+        upgradeLog.record(player, itemName, CombatStats.armor(item), level, next, chance, roll, success, gauge, nextGauge);   // 강화 기록 (upgrade-log.csv)
         ItemStack updated = upgradePreview(item, next);
         var meta = updated.getItemMeta();
         meta.getPersistentDataContainer().set(gearKey("gauge"), PersistentDataType.INTEGER, nextGauge);
@@ -2296,7 +2346,7 @@ final class TownSystems implements Listener {
                 "보유 " + fmt(gold(player).getScore()) + " 골드"));
             view.setItem(44, plugin.statusIcon(Material.BOOK, "강화 안내",
                 "성공하면 대장장이의 축복이 초기화됩니다.",
-                level >= 10 ? "실패하면 강화가 1단계 하락합니다." : "실패해도 강화 단계가 유지됩니다.",
+                "실패해도 강화 단계가 유지됩니다.",
                 "실패 시 대장장이의 축복 +" + gaugeGain(level) + "%p",
                 "축복 100%이면 다음 시도는 반드시 성공합니다."));
             if (level < MAX_UPGRADE) view.setItem(45, plugin.statusIcon(Material.ANVIL, "강화하기"));
@@ -2312,7 +2362,7 @@ final class TownSystems implements Listener {
 
     private List<String> gearStats(ItemStack item) {
         Gear gear = gearFor(item);
-        var slot = gear.armor() ? item.getType().getEquipmentSlot() : EquipmentSlot.HAND;
+        var slot = gear.armor() ? ModGear.base(item.getType()).getEquipmentSlot() : EquipmentSlot.HAND;
         var meta = item.getItemMeta();
         List<String> stats = new ArrayList<>();
         stats.add("아이템레벨 " + CombatStats.itemLevel(item));
@@ -2324,7 +2374,7 @@ final class TownSystems implements Listener {
         String[] labels = {"공격력", "방어력", "방어 강도", "최대 체력", "공격 속도", "이동 속도", "채굴 거리", "채굴 속도"};
         for (int i = 4; i < attributes.length; i++) { // 0-3 (공격력/방어력/방어 강도/체력) now come from CombatStats.baseLines
             var modifiers = meta.hasAttributeModifiers() ? meta.getAttributeModifiers(attributes[i])
-                : item.getType().getDefaultAttributeModifiers(slot).get(attributes[i]);
+                : ModGear.base(item.getType()).getDefaultAttributeModifiers(slot).get(attributes[i]);
             if (modifiers == null) modifiers = List.of();
             if (modifiers.isEmpty() && !(i == 0 && !gear.armor() || i == 1 && gear.armor() || i == 4 && !gear.armor())) continue;
             double base = switch (i) { case 0 -> 1; case 3 -> 20; case 4 -> 4; case 5 -> .1; case 6 -> 4.5; case 7 -> 1; default -> 0; };
@@ -2388,10 +2438,10 @@ final class TownSystems implements Listener {
         var meta = item.getItemMeta();
         int level = gearValue(item, "level", 0);
         int lines = gearValue(item, "lines", 3);
-        var slot = gear.armor() ? item.getType().getEquipmentSlot() : EquipmentSlot.HAND;
+        var slot = gear.armor() ? ModGear.base(item.getType()).getEquipmentSlot() : EquipmentSlot.HAND;
         var group = slot.getGroup();
         if (!meta.hasAttributeModifiers()) {
-            item.getType().getDefaultAttributeModifiers(slot).entries()
+            ModGear.base(item.getType()).getDefaultAttributeModifiers(slot).entries()
                 .forEach(entry -> {
                     var original = entry.getValue();
                     if (gear.armor() && (entry.getKey() == Attribute.GENERIC_ARMOR || entry.getKey() == Attribute.GENERIC_ARMOR_TOUGHNESS)) return; // defense comes from CombatStats
@@ -2466,6 +2516,20 @@ final class TownSystems implements Listener {
         if (meta instanceof org.bukkit.inventory.meta.Damageable d && d.hasDamage()) d.setDamage(0);
     }
 
+    /** Creative-tab weapon / armour (mod item without smith tags) becomes forged gear: catalog label, 3~6 enchant slots and the gear lore. Tools stay plain. */
+    private void stampTaglessGear(ItemStack item) {
+        if (item == null || item.getAmount() != 1 || !ModGear.isMod(item.getType())) return;
+        String label = ModGear.labelFor(item.getType());
+        if (label == null) return;
+        var meta = item.getItemMeta();
+        if (meta == null || meta.getPersistentDataContainer().has(gearKey("lines"), PersistentDataType.INTEGER)) return;
+        meta.getPersistentDataContainer().set(gearKey("lines"), PersistentDataType.INTEGER, java.util.concurrent.ThreadLocalRandom.current().nextInt(3, 7));
+        meta.getPersistentDataContainer().set(gearKey("catalog"), PersistentDataType.STRING, label);
+        item.setItemMeta(meta);
+        Gear gear = gearFor(item);
+        if (gear != null) updateGear(item, gear);
+    }
+
     /** Runs every 5 ticks per player: only writes a slot back when something actually changed (re-setting items every pass resent inventory + attribute packets and stuttered the client). */
     void refreshCombatGear(Player player) {
         for (int i=0;i<player.getInventory().getSize();i++) {
@@ -2481,6 +2545,7 @@ final class TownSystems implements Listener {
                 ItemStack converted=convertOld(item);
                 if(converted!=null)item=converted;
             }
+            stampTaglessGear(item);
             if(gearFor(item)!=null)GearModels.apply(item); // also swaps old looks for the tier model (no-op when already right)
             if (gearFor(item)!=null && (item.getItemMeta().getPersistentDataContainer().has(gearKey("rolls"), PersistentDataType.STRING)
                 || hasVanillaEnchants(item) || CombatStats.needsMigration(item))) updateGear(item,gearFor(item));
@@ -2488,9 +2553,9 @@ final class TownSystems implements Listener {
         }
     }
     private Enchantment enhancement(ItemStack hand) {
-        String type = hand.getType().name();
+        String type = ModGear.base(hand.getType()).name();
         return type.endsWith("_SWORD") ? Enchantment.SHARPNESS
-            : hand.getType() == Material.BOW ? Enchantment.POWER
+            : ModGear.base(hand.getType()) == Material.BOW ? Enchantment.POWER
             : type.endsWith("_PICKAXE") || type.endsWith("_AXE") || type.endsWith("_SHOVEL") ? Enchantment.EFFICIENCY
             : type.matches(".*_(HELMET|CHESTPLATE|LEGGINGS|BOOTS)") ? Enchantment.PROTECTION : null;
     }
@@ -2865,11 +2930,12 @@ final class TownSystems implements Listener {
 
     /** Kind key for 계승 (same kind required), or null if not inheritable. */
     private String inheritKind(ItemStack item) {
-        String type = item.getType().name();
-        if (item.getType() == Material.FISHING_ROD) return null;
+        Material base = ModGear.base(item.getType());
+        String type = base.name();
+        if (base == Material.FISHING_ROD) return null;
         if (type.endsWith("_SWORD")) return "sword";
-        if (item.getType() == Material.BOW) return "bow";
-        if (item.getType() == Material.BLAZE_ROD) return "staff";
+        if (base == Material.BOW) return "bow";
+        if (base == Material.BLAZE_ROD) return "staff";
         if (type.endsWith("_PICKAXE")) return "pickaxe";
         if (type.endsWith("_AXE")) return "axe";
         for (String slot : new String[]{"HELMET", "CHESTPLATE", "LEGGINGS", "BOOTS"})
@@ -2884,7 +2950,7 @@ final class TownSystems implements Listener {
             var m = java.util.regex.Pattern.compile("^(\\d+)티어").matcher(label);
             if (m.find()) return Integer.parseInt(m.group(1)) * 10;
         }
-        String type = item.getType().name();
+        String type = ModGear.base(item.getType()).name();
         int rank = type.startsWith("NETHERITE_") ? 4 : type.startsWith("DIAMOND_") ? 3 : type.startsWith("IRON_") ? 2
             : type.startsWith("GOLDEN_") || type.startsWith("CHAINMAIL_") || type.startsWith("STONE_") ? 1 : 0;
         return rank * 10;
@@ -2906,7 +2972,7 @@ final class TownSystems implements Listener {
             if (target == null || target.equals(player) || !nearby(player, target) || price < 1 || item.getType().isAir())
                 return tell(player, "거래 상대와 6블록 안에서 양수 가격을 입력하고 팔 물품을 손에 드세요.");
             trades.put(target.getUniqueId(), new Trade(buyer, inv.getHeldItemSlot(), item.clone(), price, System.currentTimeMillis() + 60_000));
-            target.sendMessage(player.getName() + "님의 거래 제안 · " + item.getType() + " ×" + item.getAmount()
+            target.sendMessage(player.getDisplayName() + "님의 거래 제안 · " + item.getType() + " ×" + item.getAmount()
                 + " / " + fmt(price) + "골드 · /pipilife trade accept 또는 decline");
             return tell(player, "거래를 제안했습니다. 60초 안에 수락할 수 있습니다.");
         }
@@ -2978,7 +3044,7 @@ final class TownSystems implements Listener {
             }
             return out;
         }
-        if (item.getType() == Material.FISHING_ROD && "§f낚시대".equals(item.getItemMeta().getDisplayName())) {
+        if (ModGear.base(item.getType()) == Material.FISHING_ROD && "§f낚시대".equals(item.getItemMeta().getDisplayName())) {
             out.add(new ItemStack(Material.OAK_LOG, half(5)));
             return out;
         }
@@ -3183,7 +3249,8 @@ final class TownSystems implements Listener {
 
     /** 레벨 +1 교환권: hold it and right-click to raise the player's level (vanilla XP level shown on the HUD) by 1. */
     ItemStack levelVoucher(int amount) {
-        ItemStack item = plugin.statusIcon(Material.PAPER, "§e레벨 +1 교환권", "§7손에 들고 우클릭하면", "§7플레이어 레벨 +1 (1장 소모)", "§8딥 다크 시티 보상");
+        Material mod = ModItems.byIdOrNull("level_voucher");
+        ItemStack item = plugin.statusIcon(mod != null ? mod : Material.PAPER, "§e레벨 +1 교환권", "§7손에 들고 우클릭하면", "§7플레이어 레벨 +1 (1장 소모)", "§8딥 다크 시티 보상");
         var meta = item.getItemMeta();
         meta.getPersistentDataContainer().set(LEVEL_VOUCHER, PersistentDataType.BYTE, (byte) 1);
         item.setItemMeta(meta);
@@ -3192,7 +3259,9 @@ final class TownSystems implements Listener {
     }
 
     private static boolean isLevelVoucher(ItemStack item) {
-        return item != null && item.hasItemMeta() && item.getItemMeta().getPersistentDataContainer().has(LEVEL_VOUCHER, PersistentDataType.BYTE);
+        if (item == null || item.getType().isAir()) return false;
+        if (item.getType() == ModItems.byIdOrNull("level_voucher")) return true;
+        return item.hasItemMeta() && item.getItemMeta().getPersistentDataContainer().has(LEVEL_VOUCHER, PersistentDataType.BYTE);
     }
 
     /** No player-level cap exists in this project; this only guards against int overflow. */

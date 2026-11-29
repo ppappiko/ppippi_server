@@ -24,13 +24,26 @@ final class ClassIcons {
         return switch (code == null ? "" : code.trim()) { case "w" -> WARRIOR; case "a" -> ARCHER; case "m" -> MAGE; default -> NONE; };
     }
 
+    /** Vanilla bow or a PipiFacilities bow (t&lt;n&gt;_bow extends BowItem). */
+    static boolean isBow(ItemStack stack) {
+        return stack != null && (stack.is(Items.BOW) || stack.getItem() instanceof net.minecraft.world.item.BowItem);
+    }
+
+    /** Old staff (blaze rod) or a PipiFacilities staff (pipifacilities:t&lt;n&gt;_staff). */
+    static boolean isStaff(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+        if (stack.is(Items.BLAZE_ROD)) return true;
+        var key = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem());
+        return key.getNamespace().equals("pipifacilities") && key.getPath().endsWith("_staff");
+    }
+
     /** Class of a PipiLife weapon / armour piece: sword = warrior, bow = archer, blaze rod (staff) = mage, armour by its catalog family. */
     static int of(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return NONE;
         String id = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath();
         if (id.endsWith("_sword")) return WARRIOR;
-        if (stack.is(Items.BOW) || stack.is(Items.CROSSBOW)) return ARCHER;
-        if (stack.is(Items.BLAZE_ROD)) return MAGE;
+        if (isBow(stack) || stack.is(Items.CROSSBOW)) return ARCHER;
+        if (isStaff(stack)) return MAGE;
         if (stack.getItem() instanceof ArmorItem armor) {
             EquipmentSlot slot = armor.getEquipmentSlot();
             PipiArmor.Info info = PipiArmor.identify(stack, slot);

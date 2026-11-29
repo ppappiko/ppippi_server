@@ -111,6 +111,10 @@ public final class CombatBar {
             }
             lastJump = now;
         }
+        if (active && key == GLFW.GLFW_KEY_R) {   // R = 궁극기 (key 5 still works)
+            if (action == GLFW.GLFW_PRESS) { selectedSkill = 4; client.getConnection().sendCommand("pipilife skill ult"); }
+            return true;
+        }
         if (!active || key < GLFW.GLFW_KEY_1 || key > GLFW.GLFW_KEY_9) return false;
         if (action == GLFW.GLFW_PRESS) {
             selectedSkill = key - GLFW.GLFW_KEY_1;
@@ -134,6 +138,27 @@ public final class CombatBar {
         if (!down) { holdTicks = -1; return; }
         if (holdTicks < 0) { holdTicks = 0; return; } // the press itself already fired (CombatScrollMixin)
         if (++holdTicks % 3 == 0) mc.getConnection().sendCommand("pipilife skill basic");
+    }
+
+    /** The crosshair is on an entity (NPC, party member, vessel) or a usable raid block (bell, lectern, stele): right click keeps its normal use. */
+    public static boolean aimsAtUsable() {
+        var mc = client();
+        var hit = mc.hitResult;
+        if (hit == null || mc.level == null) return false;
+        if (hit.getType() == net.minecraft.world.phys.HitResult.Type.ENTITY) return true;
+        if (hit instanceof net.minecraft.world.phys.BlockHitResult bh && hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK) {
+            var state = mc.level.getBlockState(bh.getBlockPos());
+            String id = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
+            return state.is(net.minecraft.world.level.block.Blocks.BELL) || state.is(net.minecraft.world.level.block.Blocks.LECTERN)
+                || id.contains("stele") || id.contains("warp_stone") || state.getMenuProvider(mc.level, bh.getBlockPos()) != null;
+        }
+        return false;
+    }
+
+    /** Right click in combat mode = 회복 스킬 (6번 칸: 강철 의지 · 바람 장막 · 마력 방벽; key 6 still works). Key 4 stays the buff. */
+    public static void buffSkill() {
+        selectedSkill = 5;
+        client().getConnection().sendCommand("pipilife skill shield");
     }
 
     public static void basicAttack() {
@@ -323,7 +348,7 @@ public final class CombatBar {
     }
 
     static String skillLabel(int pos) {
-        return switch (pos) { case 0 -> "대시"; case 1, 2, 3, 4, 5, 6 -> Integer.toString(pos); case 7 -> "평타"; default -> ""; };
+        return switch (pos) { case 0 -> "대시"; case 1, 2, 3, 4 -> Integer.toString(pos); case 5 -> "R"; case 6 -> "우클릭"; case 7 -> "평타"; default -> ""; };   // 5 = 궁극기 (R), 6 = 회복 (우클릭)
     }
 
     static boolean skillSelected(int pos) {
@@ -336,7 +361,7 @@ public final class CombatBar {
 
     /** Draws the skill for the slot at logical position pos (0..9) with its 16x16 content at (x, y). */
     static void skillSlot(GuiGraphics graphics, int pos, int x, int y) {
-        String cls = weapon.is(Items.BOW) ? "a" : weapon.is(Items.BLAZE_ROD) ? "m" : "w";
+        String cls = ClassIcons.isBow(weapon) ? "a" : ClassIcons.isStaff(weapon) ? "m" : "w";
         if (pos == 7) {
             graphics.renderItem(weapon, x, y);
             gauge(graphics, 0, x, y, 16);

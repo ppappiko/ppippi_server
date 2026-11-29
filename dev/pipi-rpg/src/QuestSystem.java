@@ -432,7 +432,7 @@ final class QuestSystem implements Listener {
             case "reset" -> {
                 if (!p.isOp()) return true;
                 Player t = args.length > 2 ? Bukkit.getPlayerExact(args[2]) : p;
-                if (t != null) { plugin.data().set(base(t), null); plugin.saveData(); p.sendMessage("§a" + t.getName() + "의 퀘스트 진행을 초기화했습니다."); pushLog(t); }
+                if (t != null) { plugin.data().set(base(t), null); plugin.saveData(); p.sendMessage("§a" + t.getDisplayName() + "의 퀘스트 진행을 초기화했습니다."); pushLog(t); }
             }
             default -> p.sendMessage("/pipilife quest [log|track <id>|claim <id>]");
         }

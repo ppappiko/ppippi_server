@@ -35,7 +35,7 @@ final class Mounts implements Listener {
         this.plugin = plugin;
         this.pets = pets;
         var c = plugin.getConfig();
-        c.addDefault("mounts.allowed", List.of("moonbear", "tortoise", "thundersheep", "sunlizard", "cow"));
+        c.addDefault("mounts.allowed", List.of("imugi"));   // 탑승 적성(rideLevel) 펫은 따로 허용
         // Ridden pets are shown bigger than their walking size (render + hitbox, Attribute.GENERIC_SCALE). 1 = unchanged.
         c.addDefault("mounts.scale", Map.of("moonbear", 1.1, "tortoise", 1.2, "thundersheep", 1.2, "sunlizard", 1.3, "cow", 1.1));
         c.addDefault("mounts.default-speed", 0.3);
@@ -71,7 +71,8 @@ final class Mounts implements Listener {
     }
 
     private String blockedReason(Player player) {
-        if (SorrowMap.WORLD.equals(player.getWorld().getName()) || plugin.getConfig().getStringList("mounts.blocked-worlds").contains(player.getWorld().getName())) return "이 지역에서는 펫을 탈 수 없어요.";
+        if (!TutorialIsle.isIsle(player.getWorld())   // 별빛 섬: 탑승 튜토리얼이 있어서 탈 수 있다
+            && (SorrowMap.WORLD.equals(player.getWorld().getName()) || plugin.getConfig().getStringList("mounts.blocked-worlds").contains(player.getWorld().getName()))) return "이 지역에서는 펫을 탈 수 없어요.";
         if (Armory.inCombatMode(player)) return "전투 모드에서는 펫을 탈 수 없어요. (Alt로 전투 모드를 끄세요)";
         if (player.getVehicle() != null && !isMount(player.getVehicle())) return "다른 것을 타고 있을 때는 펫을 부를 수 없어요.";
         if (player.isFlying() || player.isGliding() || player.isSwimming()) return "땅 위에서만 펫을 탈 수 있어요.";
@@ -90,6 +91,16 @@ final class Mounts implements Listener {
         if (args.length == 1) return toggle(player, null);
         String sub = args[1].toLowerCase(Locale.ROOT);
         if (sub.equals("list")) return list(player);
+        if (sub.equals("menu")) return menu(player);
+        if (sub.equals("ride") && args.length == 3) {   // 탈것 고르기 창에서 고른 펫: 지정하고 바로 탄다
+            PipiLife.Pet pet = pet(args[2]);
+            if (pet == null || !owns(player, pet) || !allowed(pet)) { player.sendMessage("§c그 펫은 탈 수 없어요."); return true; }
+            plugin.store(key(player), skin(pet));
+            if (riding.containsKey(player.getUniqueId())) dismount(player, false);
+            toggle(player, null);
+            if (riding.containsKey(player.getUniqueId()) && TutorialIsle.isIsle(player.getWorld()) && plugin.isle() != null) plugin.isle().rode(player);   // 탑승 튜토리얼
+            return true;
+        }
         if (sub.equals("set") && args.length == 3) return set(player, args[2]);
         if (sub.equals("test") && args.length == 3) {
             if (!player.isOp()) { player.sendMessage("§c관리자 전용 명령어입니다."); return true; }
@@ -99,6 +110,20 @@ final class Mounts implements Listener {
         }
         if (sub.equals("off")) { dismount(player, true); return true; }
         player.sendMessage("/pipilife mount §7(타기/내리기, Z 키)§f · mount set <펫> · mount list" + (player.isOp() ? " · mount test <펫>" : ""));
+        return true;
+    }
+
+    /** Z 키: riding = get off; otherwise the client's radial picker of every owned rideable pet (PIPI_MOUNTMENU). */
+    private boolean menu(Player player) {
+        if (riding.containsKey(player.getUniqueId())) { dismount(player, true); return true; }
+        StringBuilder sb = new StringBuilder("PIPI_MOUNTMENU:");
+        int n = 0;
+        for (PipiLife.Pet pet : PipiLife.Pet.values())
+            if (owns(player, pet) && allowed(pet)) { sb.append(pet.cmd()).append('~').append(pet.label).append('~').append(Math.max(1, pet.rideLevel())).append(';'); n++; }
+        if (n == 0) { player.sendMessage("§7탈 수 있는 펫이 없어요. 탑승 적성이 있는 펫(바라 등)을 잡아 보세요."); return true; }
+        String blocked = blockedReason(player);
+        if (blocked != null) { player.sendMessage("§c" + blocked); return true; }
+        player.sendMessage(sb.toString());
         return true;
     }
 
@@ -157,7 +182,7 @@ final class Mounts implements Listener {
             player.sendMessage("탈것에 오르지 못했어요. (서버·클라이언트 PipiFacilities 버전을 확인하세요)");
             return true;
         }
-        mount.setCustomName("§e" + player.getName() + "§7의 " + pet.label);
+        mount.setCustomName("§e" + player.getDisplayName() + "§7의 " + pet.label);
         mount.setCustomNameVisible(false);
         riding.put(player.getUniqueId(), mount);
         player.playSound(at, Sound.ENTITY_HORSE_SADDLE, .6f, 1.4f);

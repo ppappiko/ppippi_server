@@ -21,7 +21,7 @@ import org.lwjgl.glfw.GLFW;
  * Hover a slice and click (or press its number). ESC / right-click / clicking the centre closes.
  */
 final class PlayerMenuScreen extends Screen {
-    private static final String PREFIX = "PIPI_PMENU:";
+    private static final String PREFIX = "PIPI_PMENU:", MOUNT = "PIPI_MOUNTMENU:";
     private static final float INNER = 34, OUTER = 86, GAP_DEG = 1.6f;
     private static final long OPEN_MS = 120;
 
@@ -35,6 +35,20 @@ final class PlayerMenuScreen extends Screen {
 
     static void receive(ClientChatReceivedEvent.System event) {
         String text = event.getMessage().getString();
+        if (text.startsWith(MOUNT)) {   // Z: 탈것 고르기 · PIPI_MOUNTMENU:<cmd>~<이름>~<탑승 Lv>;...
+            event.setCanceled(true);
+            List<Slice> pets = new ArrayList<>();
+            for (String part : text.substring(MOUNT.length()).split(";")) {
+                String[] f = part.split("~");
+                if (f.length < 3 || f[0].isBlank()) continue;
+                String cmd = f[0].trim(), label = f[1].trim(), lv = f[2].trim();
+                pets.add(new Slice(label, new ItemStack(Items.SADDLE), true, "탑승 적성 Lv." + lv + " · 클릭하면 불러서 탑니다", () -> send("pipilife mount ride " + cmd), false));
+            }
+            if (pets.isEmpty()) return;
+            Minecraft client = Minecraft.getInstance();
+            client.execute(() -> { if (client.player != null && client.screen == null) client.setScreen(new PlayerMenuScreen("탈것 고르기", pets)); });
+            return;
+        }
         if (!text.startsWith(PREFIX)) return;
         event.setCanceled(true);
         String[] p = text.substring(PREFIX.length()).split("\\|", 3);
@@ -66,6 +80,13 @@ final class PlayerMenuScreen extends Screen {
         slices.add(new Slice("귓속말", new ItemStack(Items.PAPER), true, "이 플레이어에게만 메시지를 보냅니다", () -> {
             Minecraft.getInstance().setScreen(new ChatScreen("/msg " + target + " "));
         }, false));
+    }
+
+    /** Generic ring (탈것 고르기): a title in the centre and the given slices. */
+    private PlayerMenuScreen(String title, List<Slice> list) {
+        super(Component.literal(title));
+        this.target = title;
+        slices.addAll(list);
     }
 
     private static void send(String cmd) {
@@ -123,7 +144,7 @@ final class PlayerMenuScreen extends Screen {
             g.drawCenteredString(font, label, ix, iy + 4, color);
             if (n > 1 && i < 9) g.drawString(font, String.valueOf(i + 1), ix + 9, iy - 16, 0xFF7D8597);
         }
-        g.drawCenteredString(font, font.plainSubstrByWidth(target, (int) (INNER * 2 - 8)), 0, -8, 0xFFF1F3FF);
+        g.drawCenteredString(font, font.plainSubstrByWidth(Nicks.of(target), (int) (INNER * 2 - 8)), 0, -8, 0xFFF1F3FF);
         g.drawCenteredString(font, "ESC 닫기", 0, 3, 0xFF7D8597);
         pose.popPose();
         if (hovered >= 0) {

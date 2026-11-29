@@ -71,12 +71,22 @@ final class PetStorageScreen extends ContainerScreen {
                     panel(g,437,91,62,62,0xff101a26,0xff486681);
                     icon(g,item,450,104,2.2f);
                     g.drawCenteredString(font,item.getHoverName(),468,167,TEXT);
-                    int iy=193;
-                    for(Component line:item.getOrDefault(DataComponents.LORE,ItemLore.EMPTY).lines()){
-                        if(line.getString().equals("탑승 적성")){g.blit(CraftScreen.SADDLE,392,iy-2,0,0,11,11,11,11);g.drawString(font,line.getString(),406,iy,0xffffd27a,false);iy+=15;continue;}
-                        g.drawString(font,font.plainSubstrByWidth(line.getString(),151),392,iy,MUTED,false);
-                        iy+=15;
+                    // aptitude icon row (APT: data line from PipiLife), then the other lines; aptitude text lines are replaced by the icons
+                    var lines=item.getOrDefault(DataComponents.LORE,ItemLore.EMPTY).lines();
+                    String apt=null;for(Component line:lines)if(line.getString().startsWith("APT:"))apt=line.getString().substring(4);
+                    int iy=183;
+                    String aptHover=null;
+                    if(apt!=null){aptHover=aptitudeRow(g,apt,392,iy,x,y);iy+=30;}
+                    for(Component line:lines){
+                        String t=line.getString();
+                        if(t.startsWith("APT:"))continue;
+                        if(apt!=null&&(t.endsWith(" 적성")||t.contains(" 적성 Lv.")))continue;
+                        if(iy>268)break;   // keep clear of the 방출 button
+                        if(apt==null&&t.equals("탑승 적성")){g.blit(CraftScreen.SADDLE,392,iy-2,0,0,11,11,11,11);g.drawString(font,t,406,iy,0xffffd27a,false);iy+=14;continue;}
+                        g.drawString(font,font.plainSubstrByWidth(t,151),392,iy,MUTED,false);
+                        iy+=14;
                     }
+                    if(aptHover!=null){g.pose().pushPose();g.pose().translate(0,0,300);int tw=font.width(aptHover)+8;panel(g,x+8,y-14,tw,14,0xf0101a26,0xff486681);g.drawString(font,aptHover,x+12,y-11,TEXT,false);g.pose().popPose();}
                     boolean rh=!confirming&&hit(x,y,392,284,157,22);
                     panel(g,392,284,157,22,rh?0xff7a2e2e:0xff4a2020,0xffd46a6a);
                     g.drawCenteredString(font,"방출",470,288,0xffffb0b0);
@@ -100,6 +110,24 @@ final class PetStorageScreen extends ContainerScreen {
                 icon(g,held,x-8,y-8,1);
             }
         }finally{g.pose().popPose();}
+    }
+    private static final String[][] APTS={{"farm","농사"},{"lumber","벌목"},{"mine","채광"},{"craft","제작"},{"transport","운반"},{"ranch","방목"},{"mount","탑승"}};
+    /** Every aptitude icon in a row: own ones lit (level under it), the rest dimmed. Returns the hover text or null. */
+    private String aptitudeRow(GuiGraphics g,String data,int x0,int y0,int mx,int my){
+        java.util.Map<String,Integer> lv=new java.util.HashMap<>();
+        for(String kv:data.split(",")){String[] p=kv.split("=");if(p.length==2)try{lv.put(p[0],Integer.parseInt(p[1].trim()));}catch(NumberFormatException ignored){}}
+        String hover=null;
+        for(int i=0;i<APTS.length;i++){
+            int ix=x0+i*22,iy=y0;int level=lv.getOrDefault(APTS[i][0],0);boolean own=level!=0;
+            var tex=APTS[i][0].equals("mount")?CraftScreen.SADDLE:net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("pipitravel","textures/gui/task_"+APTS[i][0]+".png");
+            if(own){g.fill(ix-2,iy-2,ix+16,iy+16,0xff486681);g.fill(ix-1,iy-1,ix+15,iy+15,0xff1f3a4c);}
+            if(!own)com.mojang.blaze3d.systems.RenderSystem.setShaderColor(.28f,.3f,.34f,1f);
+            g.blit(tex,ix,iy,0,0,14,14,14,14);
+            com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1f,1f,1f,1f);
+            if(level>0){g.pose().pushPose();g.pose().translate(ix+7,iy+18,0);g.pose().scale(.75f,.75f,1);g.drawCenteredString(font,"Lv"+level,0,0,0xffffd27a);g.pose().popPose();}
+            if(mx>=ix-2&&mx<ix+16&&my>=iy-2&&my<iy+16)hover=APTS[i][1]+" 적성"+(level>0?" Lv."+level:level<0?"":" 없음");
+        }
+        return hover;
     }
     private static void icon(GuiGraphics g,ItemStack item,int x,int y,float scale){
         g.pose().pushPose();

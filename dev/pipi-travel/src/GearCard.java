@@ -39,11 +39,57 @@ final class GearCard {
         return out;
     }
 
-    /** True for PipiLife gear (has the server-written 아이템레벨 / 잠재 슬롯 lore). */
+    /** True for every server item: PipiLife gear, any PipiFacilities item (not the fx_ effect models) and any stack carrying pipilife: tags. */
     static boolean isCard(ItemStack stack) {
+        return isGearCard(stack) || isServerItem(stack);
+    }
+
+    /** PipiLife gear (has the server-written 아이템레벨 / 잠재 슬롯 lore): the full spec card. */
+    static boolean isGearCard(ItemStack stack) {
         if (stack.isEmpty()) return false;
         for (String l : lore(stack)) if (ILVL.matcher(l).matches() || SLOTS.matcher(l).matches()) return true;
         return false;
+    }
+
+    static boolean isServerItem(ItemStack stack) {
+        if (stack.isEmpty()) return false;
+        var key = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem());
+        if (key.getNamespace().equals("pipifacilities")) return !key.getPath().startsWith("fx_");
+        CompoundTag pub = publicValues(stack);
+        if (pub == null) return false;
+        for (String k : pub.getAllKeys()) if (k.startsWith("pipilife:")) return true;
+        return false;
+    }
+
+    private static CompoundTag publicValues(ItemStack stack) {
+        CustomData cd = stack.get(DataComponents.CUSTOM_DATA);
+        if (cd == null) return null;
+        CompoundTag tag = cd.copyTag();
+        return tag.contains("PublicBukkitValues") ? tag.getCompound("PublicBukkitValues") : null;
+    }
+
+    private static final java.util.Set<String> PET_FOOD = java.util.Set.of("straw", "pet_carrot", "raw_salmon", "fish_feed", "river_fish");
+    private static final java.util.Set<String> TOOLS = java.util.Set.of("club", "iron_club", "diamond_club", "amber_club", "hammer");
+
+    /** Category line of a non-gear server item, from its PipiFacilities id. */
+    static String category(ItemStack stack) {
+        var key = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem());
+        String id = key.getPath();
+        CompoundTag pub = publicValues(stack);
+        if (pub != null && pub.contains("pipilife:accessory")) return "악세서리";
+        if (!key.getNamespace().equals("pipifacilities")) return "아이템";
+        if (id.endsWith("_blueprint") || id.startsWith("station_")) return "청사진";
+        if (id.endsWith("_trap")) return "포획틀";
+        if (id.startsWith("skillbook_")) return "스킬북";
+        if (PET_FOOD.contains(id)) return "펫 먹이";
+        if (id.startsWith("hearty_") || id.equals("failed_dish")) return "요리";
+        if (id.equals("return_stone") || id.equals("level_voucher")) return "소모품";
+        if (id.equals("land_deed")) return "문서";
+        if (TOOLS.contains(id)) return "도구";
+        if (id.equals("necklace") || id.equals("earring") || id.equals("bracelet")) return "악세서리";
+        if (stack.getItem() instanceof net.minecraft.world.item.BlockItem) return "블록";
+        String slot = slotLabel(stack);
+        return slot.equals("장비") ? "재료" : slot;
     }
 
     static String slotLabel(ItemStack stack) {
@@ -53,9 +99,11 @@ final class GearCard {
         if (id.endsWith("_leggings")) return "하의";
         if (id.endsWith("_boots")) return "신발";
         if (id.endsWith("_sword")) return "검";
-        if (id.equals("bow")) return "활";
-        if (id.equals("blaze_rod")) return "지팡이";
+        if (id.equals("bow") || id.endsWith("_bow")) return "활";
+        if (id.equals("blaze_rod") || id.endsWith("_staff")) return "지팡이";
         if (id.endsWith("_pickaxe")) return "곡괭이";
+        if (id.endsWith("_axe")) return "도끼";
+        if (id.endsWith("fishing_rod")) return "낚싯대";
         return "장비";
     }
 
@@ -113,7 +161,70 @@ final class GearCard {
         draw(event.getGraphics(), event.getFont(), stack, event.getX(), event.getY(), event.getScreenWidth(), event.getScreenHeight());
     }
 
+    private static final int COMMON = 0xff66bb53;
+
+    /** Card of a non-gear server item: same header (icon, name, rarity, category) + the lore as a description panel. 재료 = 레어 colour. */
+    static void drawItem(GuiGraphics g, Font font, ItemStack stack, int mx, int my, int sw, int sh) {
+        String category = category(stack);
+        boolean rare = category.equals("재료");
+        int accent = rare ? GRADE_COL[0] : COMMON;
+        String name = ChatFormatting.stripFormatting(stack.getHoverName().getString());
+        List<net.minecraft.util.FormattedCharSequence> desc = new ArrayList<>();
+        for (Component c : stack.getOrDefault(DataComponents.LORE, ItemLore.EMPTY).lines()) {
+            Component line = c.getStyle().getColor() == null ? c.copy().withStyle(s -> s.withColor(0xc8ccd4)) : c;
+            if (line.getString().isBlank()) continue;
+            desc.addAll(font.split(line, W - 26));
+        }
+        if (stack.isDamageableItem()) {
+            int max = stack.getMaxDamage();
+            desc.add(Component.literal("내구도  " + (max - stack.getDamageValue()) + " / " + max).withStyle(s -> s.withColor(0x9aa0aa)).getVisualOrderText());
+        }
+        if (stack.getCount() > 1) desc.add(Component.literal("수량  " + stack.getCount() + "개").withStyle(s -> s.withColor(0x9aa0aa)).getVisualOrderText());
+        String owner = owner(stack);
+        int y = 46, descTop = y, descH = 0;
+        if (!desc.isEmpty()) { descH = 8 + desc.size() * 11; y += descH + 8; }
+        int footerY = y + 4;
+        int H = owner.isEmpty() ? y + 2 : footerY + 18;
+        int w = Math.max(W, Math.min(260, 54 + Math.round(font.width(name) * 1.15f)));
+        float scale = Math.min(1f, Math.min((sw - 6f) / w, (sh - 6f) / H));
+        int pw = Math.round(w * scale), ph = Math.round(H * scale);
+        int px = mx + 12, py = my - 12;
+        if (px + pw > sw - 3) px = mx - 12 - pw;
+        if (px < 3) px = 3;
+        if (py + ph > sh - 3) py = sh - 3 - ph;
+        if (py < 3) py = 3;
+        g.pose().pushPose();
+        g.pose().translate(px, py, 400);
+        g.pose().scale(scale, scale, 1f);
+        g.fill(0, 0, w, H, 0xff2d3138);
+        g.fillGradient(1, 1, w - 1, H - 1, 0xf2151a1d, 0xf20b0d11);
+        g.fill(0, 0, w, 3, accent);
+        g.fillGradient(1, 3, w - 1, 46, (accent & 0x00ffffff) | 0x30000000, 0x00000000);
+        g.fill(8, 9, 36, 37, accent);
+        g.fill(9, 10, 35, 36, 0xff0a0c0f);
+        g.renderItem(stack, 14, 15);
+        g.pose().pushPose();
+        g.pose().translate(44, 10, 0);
+        g.pose().scale(1.15f, 1.15f, 1f);
+        g.drawString(font, name, 0, 0, accent, true);
+        g.pose().popPose();
+        g.drawString(font, rare ? GRADES[0] : "일반", 44, 24, accent, false);
+        g.drawString(font, category, 44, 35, TEXT, false);
+        if (descH > 0) {
+            g.fill(8, descTop, w - 8, descTop + descH, 0xff181b20);
+            g.fill(8, descTop, 10, descTop + descH, accent);
+            int ty = descTop + 5;
+            for (var line : desc) { g.drawString(font, line, 16, ty, 0xffc8ccd4, false); ty += 11; }
+        }
+        if (!owner.isEmpty()) {
+            g.fill(8, footerY - 6, w - 8, footerY - 5, 0xff343841);
+            g.drawString(font, "소유자: " + owner, 10, footerY + 2, GREY, false);
+        }
+        g.pose().popPose();
+    }
+
     static void draw(GuiGraphics g, Font font, ItemStack stack, int mx, int my, int sw, int sh) {
+        if (!isGearCard(stack)) { drawItem(g, font, stack, mx, my, sw, sh); return; }
         Data d = parse(stack);
         int accent = d.grade >= 0 ? GRADE_COL[d.grade] : 0xff66bb53;
         String gradeName = d.grade >= 0 ? GRADES[d.grade] : "일반";

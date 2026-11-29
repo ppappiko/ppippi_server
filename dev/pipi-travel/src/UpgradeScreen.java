@@ -175,7 +175,7 @@ final class UpgradeScreen extends ContainerScreen {
             g.drawString(font,cost,coinX - 4 - font.width(cost),273,owned >= 0 && costValue > owned ? RED : GOLD,false);
             if (!money.isEmpty()) g.drawString(font,money.getFirst(),232,287,MUTED,false);
             g.drawCenteredString(font,v[3]>=100 ? "축복 완성 · 다음 강화는 반드시 성공" :
-                (v[0]>=10 ? "실패 시 1단계 하락 · 축복 +"+v[4]+"%p" : "실패 시 단계 유지 · 축복 +"+v[4]+"%p"),368,310,MUTED);
+                "실패 시 단계 유지 · 축복 +"+v[4]+"%p",368,310,MUTED);
             if (!max) button(g,290,338,156,24,"강화 하기",x,y,!fx);
             drawStats(g,31,34,"강화 전 능력치",beforeScroll,null);
             // down arrow between the two boxes
@@ -206,6 +206,22 @@ final class UpgradeScreen extends ContainerScreen {
                 UpgradeFx.drawPopup(g, font, W / 2f, H / 2f, shown, name(22), itemColor);
             }
         } finally { g.pose().popPose(); }
+        long dn = System.currentTimeMillis() - UpgradeFx.denyAt;
+        if (dn < 2600 && !UpgradeFx.denyText.isEmpty()) {   // 재료 부족 banner over the window
+            g.pose().pushPose();
+            g.pose().translate(0, 0, 600);
+            String t1 = UpgradeFx.denyText.contains("개") ? "재료 부족" : "골드 부족", t2 = UpgradeFx.denyText + " 부족";
+            int bw = Math.max(font.width(t2), font.width(t1) * 2) + 40, bx = width / 2 - bw / 2, by = height / 2 - 26;
+            g.fill(bx - 1, by - 1, bx + bw + 1, by + 53, 0xffd46a6a);
+            g.fill(bx, by, bx + bw, by + 52, 0xf0180c0e);
+            g.pose().pushPose();
+            g.pose().translate(width / 2f, by + 8, 0);
+            g.pose().scale(2f, 2f, 1);
+            g.drawCenteredString(font, t1, 0, 0, 0xffff6a5a);
+            g.pose().popPose();
+            g.drawCenteredString(font, t2, width / 2, by + 34, 0xffe7eef6);
+            g.pose().popPose();
+        }
         if (!fx && !confirmOpen()) {
             for (int i=0;i<9;i++) if (!item(i).isEmpty() && hit(x,y,7,38+i*31,196,29))
                 g.renderTooltip(font,item(i),mx,my);

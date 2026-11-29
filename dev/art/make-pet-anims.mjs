@@ -413,33 +413,46 @@ const SPECS = {
     hurtSquash("body", "head", { hat: { pos: p => [0, 2 * (1 - p), 0] } }),
   ],
 
-  // 딱지 — heavy rock tortoise (rare): slow plodding, hides in its shell and peeks out, headbutts rock
-  tortoise: () => [
-    A("idle", 4, {
-      head: { pos: p => [0, -.5 * hold(p, .2, .55, .05), 3.5 * hold(p, .2, .55, .05) - 1.2 * bump(p, .55, .75)], rot: p => [0, 14 * hold(p, .7, .9) - 14 * bump(p, .55, .65), 0], n: 60 },
-      eyelid: { scl: p => [1, 1 - .9 * (bump(p, .1, .14) + bump(p, .8, .84)), 1], n: 100 },
-      leg_fl: { pos: p => [.8 * hold(p, .22, .52), 1 * hold(p, .22, .52), 0], n: 40 }, leg_fr: { pos: p => [-.8 * hold(p, .22, .52), 1 * hold(p, .22, .52), 0], n: 40 },
-      leg_bl: { pos: p => [.8 * hold(p, .22, .52), 1 * hold(p, .22, .52), 0], n: 40 }, leg_br: { pos: p => [-.8 * hold(p, .22, .52), 1 * hold(p, .22, .52), 0], n: 40 },
-      body: { pos: p => [0, -.6 * hold(p, .22, .52), 0], n: 40 },
-      tail: { rot: p => [0, 10 * sin(p, 1), 0], n: 16 },
-    }),
-    A("walk", 1.6, {
-      ...trotLegs(22, { lift: .6 }),
-      body: { rot: p => [0, 2 * sin(p, 1), 3 * sin(p, 1, .25)], pos: p => [0, .3 * Math.abs(sin(p, 1)), 0], n: 24 },
-      head: { pos: p => [0, 0, -.8 * Math.abs(sin(p, 1))], rot: p => [0, -3 * sin(p, 1), 0], n: 24 },
-      tail: { rot: p => [0, 8 * sin(p, 1, .3), 0], n: 16 },
-    }),
-    A("work", 2.4, {
-      body: { rot: p => [-6 * bump(p, 0, .35) + 8 * bump(p, .35, .5) - 6 * bump(p, .5, .85) + 8 * bump(p, .85, 1), 0, 0], n: 48 },
-      head: { pos: p => [0, 0, 2 * bump(p, 0, .35) - 2.5 * bump(p, .33, .5) + 2 * bump(p, .5, .85) - 2.5 * bump(p, .83, 1)], rot: p => [20 * (bump(p, .35, .5) + bump(p, .85, 1)), 0, 0], n: 48 },
-      root: { pos: p => [.4 * sin(p, 20) * (bump(p, .42, .55) + bump(p, .92, 1)), 0, 0], n: 96 },
-    }),
-    A("eat", 1.2, { head: { rot: p => [25 + 6 * Math.max(0, sin(p, 2)), 0, 0], pos: p => [0, 0, -.6], n: 16 } }),
-    A("hurt", .5, {
-      head: { pos: p => [0, 0, 3.5 * (1 - p * p)], n: 6 },
-      body: { scl: p => [1 + .06 * (1 - p), 1 - .08 * (1 - p), 1 + .06 * (1 - p)], n: 6 },
-    }, { loop: "once" }),
-  ],
+  // 딱지 — 아기 바위 용: on the ground it sits and looks around with folded wings; while it moves or works it flies low like the
+  // sparrow (PipiPets hover .3 block) beating its stubby stone wings; work = rears back and spits a rock chunk out of its mouth.
+  tortoise: () => {
+    const flap = (k, amp = 45, base = 6) => ({ wing_l: { rot: p => [0, 8 * sin(p, k, .25), -(base + amp * sin(p, k))], n: 32 }, wing_r: { rot: p => [0, -8 * sin(p, k, .25), base + amp * sin(p, k)], n: 32 } });
+    const tucked = a => ({ leg_fl: { rot: () => [a, 0, 0] }, leg_fr: { rot: () => [a, 0, 0] }, leg_bl: { rot: () => [a + 15, 0, 0] }, leg_br: { rot: () => [a + 15, 0, 0] } });
+    const spitT = .42;   // moment the rock leaves the mouth
+    return [
+      A("idle", 4, {
+        body: { ...breathe(.025, 2), n: 40 },
+        head: { rot: p => [-4 * bump(p, .6, .7), 30 * hold(p, .1, .35) - 25 * hold(p, .45, .6), 0], n: 60 },
+        jaw: { rot: p => [22 * bump(p, .78, .9), 0, 0], n: 60 },   // little yawn
+        wing_l: { rot: p => [0, 0, 18 - 40 * bump(p, .7, .9)], n: 60 }, wing_r: { rot: p => [0, 0, -18 + 40 * bump(p, .7, .9)], n: 60 },
+        tail: { rot: p => [0, 14 * sin(p, 1), 0], n: 40 }, tail_tip: { rot: p => [0, 18 * sin(p, 1, .15), 0], n: 40 },
+      }),
+      A("walk", .7, {
+        root: { pos: p => [0, 1.4 * sin(p, 2, .25), 0], rot: p => [10, 0, 4 * sin(p, 1)], n: 16 },
+        ...flap(2), ...tucked(55),
+        head: { rot: p => [-10 + 3 * sin(p, 2), 0, 0], n: 16 },
+        tail: { rot: p => [-8 + 6 * sin(p, 2, .3), 8 * sin(p, 1), 0], n: 16 }, tail_tip: { rot: p => [-6 + 8 * sin(p, 2, .45), 10 * sin(p, 1, .2), 0], n: 16 },
+      }),
+      A("work", 1.6, {
+        root: { pos: p => [0, 1.2 * sin(p, 4, .25), 0], rot: p => [6 - 10 * bump(p, .1, spitT) + 12 * bump(p, spitT - .04, .62), 0, 0], n: 48 },
+        ...flap(4, 40), ...tucked(50),
+        head: { rot: p => [-28 * bump(p, .05, spitT) + 22 * bump(p, spitT - .04, .62), 0, 0], pos: p => [0, 0, 1.8 * bump(p, .05, spitT) - 1.5 * bump(p, spitT - .04, .62)], n: 48 },
+        jaw: { rot: p => [8 * bump(p, .05, spitT - .05) + 24 * bump(p, spitT - .08, .66), 0, 0], n: 48 },
+        rock_work: {
+          pos: p => { const k = Math.max(0, Math.min(1, (p - spitT) / (.92 - spitT))); return [0, 4 * arc(k, 0, .7) - 36 * Math.max(0, k - .55) ** 2, -16 * k]; },
+          scl: p => { let v = p < .25 ? 0 : p < spitT ? (p - .25) / (spitT - .25) : p < .88 ? 1 : Math.max(0, 1 - (p - .88) / .06); v = Math.max(.001, v); return [v, v, v]; },
+          rot: p => [-540 * Math.max(0, p - spitT), 0, 0], n: 64,
+        },
+        tail: { rot: p => [10 * sin(p, 2), 10 * sin(p, 1), 0], n: 32 },
+      }),
+      A("eat", 1.2, {
+        head: { rot: p => [28 + 4 * Math.max(0, sin(p, 2)), 0, 0], n: 24 },
+        jaw: { rot: p => [25 * Math.max(0, sin(p, 2)), 0, 0], n: 24 },
+        wing_l: { rot: () => [0, 0, 18] }, wing_r: { rot: () => [0, 0, -18] },
+      }),
+      hurtSquash("body", "head", { wing_l: { rot: p => [0, 0, -50 * (1 - p)] }, wing_r: { rot: p => [0, 0, 50 * (1 - p)] } }),
+    ];
+  },
 
   // 피토 — mushroom-field raccoon (rare): hunched shuffle, washes its hands, rummages furiously
   raccoon: () => [
@@ -748,15 +761,191 @@ const SPECS = {
   },
 };
 
+// ---------------------------------------------------------------- 탑승 (ride = 타고 달릴 때, ride_idle = 타고 멈춰 있을 때)
+// PipiFacilities plays these while a player sits on the pet (PetRenderers: isVehicle). Each one leans on the pet's own character.
+const pulse = (k, amp, ph = 0) => p => { const v = 1 + amp * Math.max(0, sin(p, k, ph)); return [v, v, v]; };
+const RIDE = {
+  // 바라: 토끼처럼 천천히 깡충 — 뒷발로 차고 몸이 둥글게 떠올랐다가 앞발로 먼저 딛고 뒷발을 끌어온다 (멀미 안 나게 느리고 단순하게)
+  redpanda: () => [
+    A("ride", 1.1, {
+      body: { rot: p => [-9 * bump(p, 0, .38) + 7 * bump(p, .38, .72), 0, 0], pos: p => [0, 1.8 * bump(p, .06, .62), 0], n: 33 },
+      leg_bl: { rot: p => [38 * bump(p, 0, .32) - 28 * bump(p, .55, .95), 0, 0], n: 33 },
+      leg_br: { rot: p => [38 * bump(p, .02, .34) - 28 * bump(p, .57, .97), 0, 0], n: 33 },
+      leg_fl: { rot: p => [-34 * bump(p, .12, .46) + 18 * bump(p, .46, .8), 0, 0], n: 33 },
+      leg_fr: { rot: p => [-34 * bump(p, .14, .48) + 18 * bump(p, .48, .82), 0, 0], n: 33 },
+      head: { rot: p => [5 * bump(p, 0, .38) - 4 * bump(p, .38, .72), 0, 0], n: 33 },
+      tail: { rot: p => [-14 * bump(p, .08, .6), 0, 0], n: 33 },
+      leaf: { rot: p => [0, 0, 6 * bump(p, .3, .8)], n: 33 },
+    }),
+    A("ride_idle", 3, {
+      body: { ...breathe(.02, 1), rot: () => [-4, 0, 0], n: 45 },
+      head: { rot: p => [-6, 10 * sin(p, 1), 0], n: 45 },
+      tail: { rot: p => [-12, 10 * sin(p, 1), 0], n: 45 },
+      leaf: { rot: p => [0, 0, 4 * sin(p, 1)], n: 45 },
+    }),
+  ],
+  // 썬더쉽: 서커스 양털 공 — 양이 공처럼 몸을 말고 (ball_ride), 위에 선 플레이어가 두 발로 굴린다. Normal body / legs shrink away.
+  thundersheep: () => {
+    const gone = { body: { scl: () => [.001, .001, .001] }, leg_fl: { scl: () => [.001, .001, .001] }, leg_fr: { scl: () => [.001, .001, .001] }, leg_bl: { scl: () => [.001, .001, .001] }, leg_br: { scl: () => [.001, .001, .001] } };
+    return [
+      A("ride", .6, { ...gone, ball_ride: { rot: p => [360 * p, 0, 0], n: 24, lin: true } }),
+      A("ride_idle", 2, { ...gone, ball_ride: { rot: p => [5 * sin(p, 1), 0, 4 * sin(p, 1, .25)], n: 40 } }),   // 공 위에서 균형 잡기
+    ];
+  },
+  // 깃털이 (타조): 두 다리가 안 보일 만큼 빠르게 다다다 — 목을 앞으로 쭉 빼고 날개를 펼쳐 균형
+  ostrich: () => [
+    A("ride", .42, {
+      leg_l: { rot: p => [55 * sin(p, 1), 0, 0], n: 16 }, leg_r: { rot: p => [55 * sin(p, 1, .5), 0, 0], n: 16 },
+      body: { rot: p => [6 + 2 * sin(p, 2), 0, 3 * sin(p, 1)], pos: p => [0, .9 * Math.abs(sin(p, 1)), 0], n: 16 },
+      head: { rot: p => [22 + 5 * sin(p, 2, .2), 0, 0], n: 16 },
+      wing_l: { rot: p => [0, 0, -(28 + 14 * sin(p, 2))], n: 16 }, wing_r: { rot: p => [0, 0, 28 + 14 * sin(p, 2)], n: 16 },
+      tail: { rot: p => [18 * sin(p, 2), 0, 0], n: 16 },
+    }),
+    A("ride_idle", 2.4, {
+      body: { ...breathe(.02, 1), n: 48 },
+      head: { rot: p => [-4 + 10 * bump(p, .5, .6), 30 * hold(p, .1, .35) - 30 * hold(p, .6, .85), 0], n: 48 },
+      leg_r: { rot: p => [-25 * bump(p, .4, .48) - 25 * bump(p, .5, .58), 0, 0], n: 48 },
+      wing_l: { rot: p => [0, 0, -8 * bump(p, .7, .8)], n: 48 }, wing_r: { rot: p => [0, 0, 8 * bump(p, .7, .8)], n: 48 },
+    }),
+  ],
+  // 뿔소 (코뿔소): 묵직한 돌진 — 머리를 숙여 뿔을 앞으로, 발이 닿을 때마다 몸이 쿵 하고 가라앉는다
+  rhino: () => [
+    A("ride", .9, {
+      ...trotLegs(26),
+      body: { rot: p => [4 + 2 * sin(p, 2), 0, 2 * sin(p, 1)], pos: p => [0, -.9 * Math.abs(sin(p, 1)), 0], n: 27 },
+      head: { rot: p => [14 + 4 * sin(p, 2, .1), 0, 0], n: 27 },
+      tail: { rot: p => [20 + 12 * sin(p, 2), 0, 0], n: 27 },
+    }),
+    A("ride_idle", 3, {
+      body: { ...breathe(.035, 1), n: 60 },
+      head: { rot: p => [6 + 8 * bump(p, .3, .42) + 8 * bump(p, .44, .56), 14 * sin(p, 1), 0], n: 60 },   // 콧김 두 번
+      leg_fr: { rot: p => [-20 * bump(p, .7, .78) + 15 * bump(p, .78, .86), 0, 0], n: 60 },          // 앞발로 땅 긁기
+      tail: { rot: p => [0, 25 * sin(p, 2), 0], n: 60 },
+    }),
+  ],
+  // 펭이 (펭귄): 배를 깔고 엎드려 얼음 썰매처럼 미끄러진다, 플레이어는 그 등 위에 보드처럼 서서 탄다
+  penguin: () => {
+    const lie = (sway, bob) => ({
+      body: { rot: p => [85, 0, sway * sin(p, 1)], pos: p => [0, -1.5 + bob * Math.abs(sin(p, 1)), 0], n: 32 },
+      head: { rot: p => [-70, 0, 0], n: 2 },
+      leg_l: { rot: () => [80, 0, 0], pos: () => [0, 2.2, 5.5] }, leg_r: { rot: () => [80, 0, 0], pos: () => [0, 2.2, 5.5] },
+    });
+    return [
+      A("ride", .8, { ...lie(5, .2), wing_l: { rot: p => [0, 0, -(55 + 10 * sin(p, 2))], n: 32 }, wing_r: { rot: p => [0, 0, 55 + 10 * sin(p, 2)], n: 32 } }),
+      A("ride_idle", 2.4, { ...lie(1.5, 0), head: { rot: p => [-70, 20 * sin(p, 1), 0], n: 48 },
+        wing_l: { rot: p => [0, 0, -(20 + 25 * bump(p, .6, .75))], n: 48 }, wing_r: { rot: p => [0, 0, 20 + 25 * bump(p, .6, .75)], n: 48 } }),
+    ];
+  },
+  // 포포 (요정): 플레이어 위로 떠서 두 팔을 붙잡고 낑낑 — 날개를 미친 듯이 파닥이고 몸이 휘청이며 다리를 버둥댄다
+  fairy: () => {
+    const strain = (k, wob) => ({
+      body: { rot: p => [12, 0, wob * sin(p, 1)], pos: p => [wob * .12 * sin(p, 1), 1.2 * sin(p, 2), 0], n: 32 },
+      head: { rot: p => [-14 + 6 * sin(p, 2, .3), 0, 6 * sin(p, 1, .2)], n: 32 },
+      wing_l: { rot: p => [0, 35 + 35 * sin(p, k), 0], n: 48 }, wing_r: { rot: p => [0, -35 - 35 * sin(p, k), 0], n: 48 },
+      leg_l: { rot: p => [30 * sin(p, 2), 0, 0], n: 32 }, leg_r: { rot: p => [30 * sin(p, 2, .5), 0, 0], n: 32 },
+    });
+    return [A("ride", .5, strain(6, 10)), A("ride_idle", 1, strain(8, 6))];
+  },
+  // 하얀뿔 (사슴): 바라처럼 깡충이지만 훨씬 높고 멀리 — 뒷다리로 힘껏 차고 앞다리를 쭉 뻗어 날았다가 앞발로 착지
+  deer: () => [
+    A("ride", 1.3, {
+      body: { rot: p => [-12 * bump(p, 0, .36) + 10 * bump(p, .42, .8), 0, 0], pos: p => [0, 5 * arc(p, .1, .74), 0], n: 39 },
+      leg_bl: { rot: p => [55 * bump(p, 0, .36) - 14 * bump(p, .62, .98), 0, 0], n: 39 },
+      leg_br: { rot: p => [55 * bump(p, .02, .38) - 14 * bump(p, .64, 1), 0, 0], n: 39 },
+      leg_fl: { rot: p => [-60 * bump(p, .12, .6) + 8 * bump(p, .62, .9), 0, 0], n: 39 },
+      leg_fr: { rot: p => [-60 * bump(p, .14, .62) + 8 * bump(p, .64, .92), 0, 0], n: 39 },
+      head: { rot: p => [8 * bump(p, 0, .36) - 8 * bump(p, .42, .8), 0, 0], n: 39 },
+      tail: { rot: p => [-35 * bump(p, .05, .8), 0, 0], n: 39 },
+    }),
+    A("ride_idle", 3, {
+      body: { ...breathe(.02, 1), n: 45 },
+      head: { rot: p => [-4, 22 * hold(p, .15, .4) - 18 * hold(p, .55, .8), 0], n: 45 },
+      tail: { rot: p => [-20 * (bump(p, .3, .36) + bump(p, .38, .44)), 0, 0], n: 90 },
+    }),
+  ],
+  // 딱지 (아기 바위 용): 등에 태우고 땅에서 한 칸 위를 난다 (PipiPets hover 1 block while ridden). ride = 힘찬 날갯짓 + 꼬리 물결,
+  // ride_idle = 제자리 정지 비행 (느린 날갯짓). The body bob stays small so the first-person camera does not sway much.
+  tortoise: () => [
+    A("ride", .8, {
+      body: { rot: p => [6 + 2 * sin(p, 2), 0, 0], pos: p => [0, .7 * sin(p, 2, .25), 0], n: 24 },
+      wing_l: { rot: p => [0, 10 * sin(p, 2, .25), -(8 + 55 * sin(p, 2))], n: 24 }, wing_r: { rot: p => [0, -10 * sin(p, 2, .25), 8 + 55 * sin(p, 2)], n: 24 },
+      leg_fl: { rot: () => [60, 0, 0] }, leg_fr: { rot: () => [60, 0, 0] }, leg_bl: { rot: () => [75, 0, 0] }, leg_br: { rot: () => [75, 0, 0] },
+      head: { rot: p => [-12 + 3 * sin(p, 2), 0, 0], n: 24 },
+      tail: { rot: p => [-10 + 8 * sin(p, 2, .3), 0, 0], n: 24 }, tail_tip: { rot: p => [-6 + 12 * sin(p, 2, .45), 0, 0], n: 24 },
+    }),
+    A("ride_idle", 1.6, {
+      body: { rot: () => [2, 0, 0], pos: p => [0, .5 * sin(p, 2, .25), 0], n: 32 },
+      wing_l: { rot: p => [0, 6 * sin(p, 2, .25), -(10 + 38 * sin(p, 2))], n: 32 }, wing_r: { rot: p => [0, -6 * sin(p, 2, .25), 10 + 38 * sin(p, 2)], n: 32 },
+      leg_fl: { rot: () => [35, 0, 0] }, leg_fr: { rot: () => [35, 0, 0] }, leg_bl: { rot: () => [45, 0, 0] }, leg_br: { rot: () => [45, 0, 0] },
+      head: { rot: p => [-4, 22 * sin(p, .5), 0], n: 32 },
+      tail: { rot: p => [6 * sin(p, 2), 14 * sin(p, 1), 0], n: 32 },
+    }),
+  ],
+  // 젖소: 느긋하게 흔들흔들 걷는 걸음, 목의 방울이 크게 흔들리고 귀가 펄럭인다
+  cow: () => [
+    A("ride", .9, {
+      ...trotLegs(28),
+      body: { rot: p => [0, 0, 4 * sin(p, 1)], pos: p => [0, .6 * Math.abs(sin(p, 1)), 0], n: 24 },
+      head: { rot: p => [-8 * sin(p, 2), 0, 0], n: 24 },
+      bell: { rot: p => [25 * sin(p, 2, .2), 0, 10 * sin(p, 1)], n: 24 },
+      udder: { rot: p => [8 * sin(p, 2, .3), 0, 0], n: 24 },
+      tail: { rot: p => [15 * sin(p, 1), 0, 0], n: 24 },
+      ear_l: { rot: p => [0, 0, -8 * sin(p, 2)], n: 24 }, ear_r: { rot: p => [0, 0, 8 * sin(p, 2)], n: 24 },
+    }),
+    A("ride_idle", 3, {
+      body: { ...breathe(.02, 1.5), n: 60 },
+      head: { rot: p => [5 * sin(p, 6) * hold(p, .2, .6), 18 * sin(p, 1), 0], n: 60 },
+      ear_l: { rot: p => [0, 0, -18 * bump(p, .7, .75)], n: 90 }, ear_r: { rot: p => [0, 0, 18 * bump(p, .78, .83)], n: 90 },
+      bell: { rot: p => [8 * sin(p, 2), 0, 0], n: 60 },
+      tail: { rot: p => [0, 25 * sin(p, 1.5), 0], n: 60 },
+    }),
+  ],
+  // 달투: 힘 있는 곰의 로프 (앞다리 두 개 → 뒷다리 두 개), 몸이 크게 출렁이고 가슴의 달빛이 밝아진다
+  moonbear: () => [
+    A("ride", .7, {
+      leg_fl: { rot: p => [45 * sin(p, 1), 0, 0], n: 24 }, leg_fr: { rot: p => [45 * sin(p, 1, .08), 0, 0], n: 24 },
+      leg_bl: { rot: p => [45 * sin(p, 1, .45), 0, 0], n: 24 }, leg_br: { rot: p => [45 * sin(p, 1, .53), 0, 0], n: 24 },
+      body: { rot: p => [10 * sin(p, 1, .2), 0, 0], pos: p => [0, 1.2 * Math.max(0, sin(p, 1, .05)), 0], n: 24 },
+      head: { rot: p => [-8 * sin(p, 1, .2), 0, 0], n: 24 },
+      moon_glow: { scl: p => { const v = 1 + .14 * Math.abs(sin(p, 1)); return [v, v, v]; }, n: 24 },
+      ear_l: { rot: p => [0, 0, -6 * sin(p, 1)], n: 24 }, ear_r: { rot: p => [0, 0, 6 * sin(p, 1)], n: 24 },
+    }),
+    A("ride_idle", 3.2, {
+      body: { ...breathe(.03, 1.5), n: 64 },
+      head: { rot: p => [6 * sin(p, 1), 28 * hold(p, .2, .45) - 28 * hold(p, .6, .85), 0], n: 64 },
+      moon_glow: { scl: pulse(2, .1), n: 64 },
+      ear_l: { rot: p => [0, 0, -14 * bump(p, .5, .55)], n: 96 }, ear_r: { rot: p => [0, 0, 14 * bump(p, .56, .61)], n: 96 },
+    }),
+  ],
+  // 파로: 몸을 S자로 흔드는 도마뱀 전력질주, 꼬리가 채찍처럼 휘고 등 볏이 빛난다
+  sunlizard: () => [
+    A("ride", .55, {
+      ...trotLegs(50, { lift: .8 }),
+      body: { rot: p => [0, 12 * sin(p, 1), 0], n: 22 },
+      head: { rot: p => [0, -8 * sin(p, 1), 0], n: 22 },
+      tail: { rot: p => [0, -25 * sin(p, 1, .2), 0], n: 22 }, tail_tip: { rot: p => [0, -30 * sin(p, 1, .4), 0], n: 22 },
+      crest_glow: { scl: pulse(2, .2), n: 22 },
+    }),
+    A("ride_idle", 2.6, {
+      head: { rot: p => [-5, 18 * sin(p, 1), 0], n: 52 },
+      tongue: { scl: p => [1, 1, 1 + 1.5 * bump(p, .3, .38) + 1.5 * bump(p, .7, .78)], n: 104 },
+      tail: { rot: p => [0, 12 * sin(p, 1), 0], n: 52 }, tail_tip: { rot: p => [0, 18 * sin(p, 1, .2), 0], n: 52 },
+      crest_glow: { scl: pulse(2, .1), n: 52 },
+      body: { ...breathe(.02, 2), n: 52 },
+    }),
+  ],
+};
+
 // ---------------------------------------------------------------- glue
 // Pets whose legs are root-level bones: every animation that moves / tilts the body also moves those legs so their hips stay on
 // the body (renderer convention: body rotation = Rz(z) Ry(-y) Rx(-x), translation = (-px, py, pz)). A leg channel marked
 // glued: true already carries its own offset. Root-level legs keep their own rotation (they stay planted when the body rears up).
 const GLUE = {
   fox: ["leg_fl", "leg_fr", "leg_bl", "leg_br"], moonbear: ["leg_fl", "leg_fr", "leg_bl", "leg_br"], otter: ["leg_fl", "leg_fr", "leg_bl", "leg_br"],
-  raccoon: ["leg_l", "leg_r", "tail"], redpanda: ["leg_bl", "leg_br"], tortoise: ["leg_fl", "leg_fr", "leg_bl", "leg_br"],
+  raccoon: ["leg_l", "leg_r", "tail"], redpanda: ["leg_bl", "leg_br"],
   sunlizard: ["leg_fl", "leg_fr", "leg_bl", "leg_br"], thundersheep: ["leg_fl", "leg_fr", "leg_bl", "leg_br"],
 };
+const GLUE_RIDE = { deer: ["leg_fl", "leg_fr", "leg_bl", "leg_br"], ostrich: ["leg_l", "leg_r"], rhino: ["leg_fl", "leg_fr", "leg_bl", "leg_br"] };
 function boneOrigins(m) { const map = {}; const walk = o => { for (const c of o) if (typeof c !== "string") { map[c.name] = c.origin.map(Number); walk(c.children || []); } }; walk(m.outliner); return map; }
 function rotVec(v, [rx, ry, rz]) {
   const d = Math.PI / 180;
@@ -815,6 +1004,11 @@ for (const [skin, make] of Object.entries(SPECS)) {
   if (only.length && !only.includes(skin)) continue;
   const file = path.join(petDir, skin + ".bbmodel"), m = JSON.parse(fs.readFileSync(file, "utf8")), bones = boneIndex(m);
   const specs = make();
+  if (RIDE[skin]) {   // 탑승 애니메이션 (root-level legs of leaping / bobbing mounts follow the body only here)
+    const ride = RIDE[skin]();
+    if (GLUE_RIDE[skin]) glue(ride, boneOrigins(m), GLUE_RIDE[skin]);
+    specs.push(...ride);
+  }
   if (GLUE[skin]) glue(specs, boneOrigins(m), GLUE[skin]);
   m.animations = specs.map(s => build(s, bones, skin));
   fs.writeFileSync(file, JSON.stringify(m));

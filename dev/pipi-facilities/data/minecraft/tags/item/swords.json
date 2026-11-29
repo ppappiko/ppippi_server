@@ -1,0 +1,11 @@
+{
+  "replace": false,
+  "values": [
+    "pipifacilities:t0_sword",
+    "pipifacilities:t1_sword",
+    "pipifacilities:t2_sword",
+    "pipifacilities:t3_sword",
+    "pipifacilities:t4_sword",
+    "pipifacilities:t5_sword"
+  ]
+}

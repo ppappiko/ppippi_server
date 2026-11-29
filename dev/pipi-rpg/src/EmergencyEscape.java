@@ -62,7 +62,7 @@ final class EmergencyEscape implements Listener {
             Player target = args.length > 2 ? Bukkit.getPlayerExact(args[2]) : p;
             if (target == null) { p.sendMessage("§c접속 중인 플레이어가 아닙니다."); return true; }
             plugin.store(key(target), null);
-            p.sendMessage("§a" + target.getName() + "의 긴급 탈출 쿨타임을 초기화했습니다.");
+            p.sendMessage("§a" + target.getDisplayName() + "의 긴급 탈출 쿨타임을 초기화했습니다.");
             return true;
         }
         start(p);

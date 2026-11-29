@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/handheld",
+  "textures": {
+    "layer0": "pipifacilities:item/pipi_iron_pickaxe"
+  }
+}

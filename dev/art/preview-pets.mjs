@@ -110,6 +110,7 @@ function drawModel(cv, model, animName, t, view, action) {
     if (b.name.endsWith("_work") && action !== 2) return;
     if (b.name.endsWith("_eat") && action !== 3) return;
     if (b.name.endsWith("_rest") && action === 2) return;
+    if (b.name.endsWith("_ride") && !animName.startsWith("ride")) return;
     const a = pose.get(b);
     let bm = mul(m, T(b.origin[0] + a[3], b.origin[1] + a[4], b.origin[2] + a[5]));
     bm = rot(bm, b.rot[0] + a[0], b.rot[1] + a[1], b.rot[2] + a[2]);

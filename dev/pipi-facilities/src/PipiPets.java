@@ -97,7 +97,17 @@ public final class PipiPets {
   private void clientFx(){
    hoverO=hover;boolean moving=action()==1||walkAnimation.speed()>.015f;float target=0;
    if(getType()==SPARROW.get()&&(moving||action()==2))target=.3f;
+   if(getType()==FAIRY.get()&&isVehicle())target=2.4f;   // 포포: 플레이어 머리 위로 떠서 두 팔을 붙잡는다
+   if(getType()==TORTOISE.get())target=isVehicle()?1f:moving||action()==2?.3f:0;   // 아기 바위 용: 활동할 때 참새만큼, 태우면 한 칸 위를 난다
    hover+=(target-hover)*.12f;if(Math.abs(target-hover)<.002f)hover=target;
+   if(getType()==TORTOISE.get()&&action()==2&&!isVehicle()&&!isInvisible()){   // 바위 뱉기: work anim 1.6 s = 32 ticks, rock leaves the mouth at tick 13, lands at ~29
+    int ph=tickCount%32;double k=size("tortoise")*getScale()*(isShiny()?SHINY_SCALE:1f)*1.014/16,yaw=Math.toRadians(yBodyRot),fx=-Math.sin(yaw),fz=Math.cos(yaw);
+    var rock=new net.minecraft.core.particles.BlockParticleOption(net.minecraft.core.particles.ParticleTypes.BLOCK,net.minecraft.world.level.block.Blocks.COBBLESTONE.defaultBlockState());
+    if(ph==13){double x=getX()+fx*17*k,y=getY()+17*k+hover,z=getZ()+fz*17*k;for(int i=0;i<6;i++)level().addParticle(rock,x,y,z,fx*.15+(random.nextDouble()-.5)*.1,.08,fz*.15+(random.nextDouble()-.5)*.1);
+     level().playLocalSound(getX(),getY(),getZ(),net.minecraft.sounds.SoundEvents.STONE_BREAK,net.minecraft.sounds.SoundSource.NEUTRAL,.45f,1.5f,false);}
+    if(ph==29){double x=getX()+fx*33*k,y=getY()+.05,z=getZ()+fz*33*k;for(int i=0;i<10;i++)level().addParticle(rock,x,y,z,(random.nextDouble()-.5)*.2,.15,(random.nextDouble()-.5)*.2);
+     level().playLocalSound(x,y,z,net.minecraft.sounds.SoundEvents.STONE_PLACE,net.minecraft.sounds.SoundSource.NEUTRAL,.55f,.8f,false);}
+   }
    if(getType()==SUNLIZARD.get()&&!isInvisible()&&tickCount%2==0){ // fire on the tail tip (model 0,4,16 behind the body)
     double k=size("sunlizard")*getScale()*(isShiny()?SHINY_SCALE:1f)*1.014/16,yaw=Math.toRadians(yBodyRot),bx=Math.sin(yaw),bz=-Math.cos(yaw);
     double x=getX()+bx*16*k,y=getY()+4.4*k+hover,z=getZ()+bz*16*k;
@@ -149,7 +159,20 @@ public final class PipiPets {
   @Override protected net.minecraft.world.phys.Vec3 getRiddenInput(Player rider,net.minecraft.world.phys.Vec3 input){float strafe=rider.xxa*.5f,forward=rider.zza;if(forward<=0)forward*=.25f;return new net.minecraft.world.phys.Vec3(strafe,0,forward);}
   @Override protected float getRiddenSpeed(Player rider){return entityData.get(MOUNT_SPEED);}
   @Override public float maxUpStep(){return isMount()?1.05f:super.maxUpStep();}
-  @Override protected net.minecraft.world.phys.Vec3 getPassengerAttachmentPoint(Entity passenger,EntityDimensions dimensions,float scale){return super.getPassengerAttachmentPoint(passenger,dimensions,scale).add(0,entityData.get(MOUNT_SEAT),0);}
+  /** Top of the model body bone (pixels, 16 = 1 block at size 1) per skin, from the .bbmodel: the rider sits on the back, not on the hitbox top. */
+  static final java.util.Map<String,Float> BACK=java.util.Map.ofEntries(java.util.Map.entry("angelpig",7.5f),java.util.Map.entry("beaver",9f),java.util.Map.entry("bee",9.8f),java.util.Map.entry("beetle",9f),java.util.Map.entry("cat",9.6f),java.util.Map.entry("clockfox",9.5f),java.util.Map.entry("cloudsheep",17.8f),java.util.Map.entry("cow",13f),java.util.Map.entry("deer",14f),java.util.Map.entry("fairy",11.5f),java.util.Map.entry("fox",9f),java.util.Map.entry("frog",7f),java.util.Map.entry("hamster",10.2f),java.util.Map.entry("hedgehog",10.4f),java.util.Map.entry("hermitcrab",5f),java.util.Map.entry("mole",7f),java.util.Map.entry("monkey",11f),java.util.Map.entry("moonbear",12.5f),java.util.Map.entry("ostrich",18f),java.util.Map.entry("otter",8f),java.util.Map.entry("owl",9.5f),java.util.Map.entry("penguin",7.5f),java.util.Map.entry("rabbit",10.5f),java.util.Map.entry("raccoon",10f),java.util.Map.entry("redpanda",8.8f),java.util.Map.entry("rhino",17.5f),java.util.Map.entry("sparrow",8f),java.util.Map.entry("squirrel",7.5f),java.util.Map.entry("sunlizard",7.4f),java.util.Map.entry("thundersheep",12.5f),java.util.Map.entry("tortoise",11.5f),java.util.Map.entry("vampbat",12f),java.util.Map.entry("woodpecker",10.4f));
+  @Override protected net.minecraft.world.phys.Vec3 getPassengerAttachmentPoint(Entity passenger,EntityDimensions dimensions,float scale){
+   String id=net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(getType()).getPath(),skin=id.startsWith("pet_")?id.substring(4):id;
+   if(getType()==FAIRY.get())return new net.minecraft.world.phys.Vec3(0,.45f+.6f+entityData.get(MOUNT_SEAT),0);   // +.6 = 플레이어 앉은 자세 보정 (서 있는 탑승)   // 요정에게 매달려 발이 살짝 뜬다
+   Float back=BACK.get(skin);
+   if(back==null)return super.getPassengerAttachmentPoint(passenger,dimensions,scale).add(0,entityData.get(MOUNT_SEAT),0);
+   float px=size(skin)*getScale()*(isShiny()?SHINY_SCALE:1f)*1.014f/16f;   // same scale as PetRenderers
+   float lift=getType()==TORTOISE.get()?(level().isClientSide?hover:1f):0;
+   if(!shouldRiderSit())lift+=.6f;   // 서서 타면 발이 등에 닿게 (플레이어 탑승 기준점은 엉덩이 높이 .6)   // 바위 용은 날면서 태운다
+   return new net.minecraft.world.phys.Vec3(0,back*px-.04f+entityData.get(MOUNT_SEAT)+lift,0);   // 등 위 (살짝 파묻히게)
+  }
+  /** 썬더쉽 공 위 · 펭이 보드 위에서는 서서, 포포에게는 매달려서 탄다 (PipiTravel RidePose poses the arms / legs). */
+  @Override public boolean shouldRiderSit(){return getType()!=THUNDERSHEEP.get()&&getType()!=PENGUIN.get()&&getType()!=FAIRY.get();}
   @Override public boolean canJump(){return isMount()&&onGround();}
   @Override public void onPlayerJump(int power){if(!isMount())return;pendingJump=power>=90?1f:.4f+.6f*Math.max(0,power)/90f;}
   @Override public void handleStartJump(int power){}

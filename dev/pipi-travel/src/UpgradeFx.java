@@ -73,8 +73,21 @@ final class UpgradeFx {
 
     private static void cancel() { active = false; popup = false; revealed = false; snap = null; gaugeFrom = -1; }
 
+    /** Server refused the attempt (재료 / 골드 부족): stop the charge animation, show the reason in the window for a moment. */
+    static String denyText = "";
+    static long denyAt;
+    private static final String DENY = "PIPI_UPGRADE_DENY:";
+
     static void receive(ClientChatReceivedEvent.System event) {
         String text = event.getMessage().getString();
+        if (text.startsWith(DENY)) {
+            event.setCanceled(true);
+            cancel();
+            denyText = text.substring(DENY.length()).trim();
+            denyAt = System.currentTimeMillis();
+            ui(SoundEvents.VILLAGER_NO, 1f, .7f);
+            return;
+        }
         if (!text.startsWith(PREFIX)) return;
         event.setCanceled(true);
         String[] p = text.substring(PREFIX.length()).split(":", 3);
@@ -100,7 +113,7 @@ final class UpgradeFx {
         long now = System.currentTimeMillis();
         if (!active) return;
         long ms = now - start;
-        if (!known && ms > 3500) { cancel(); return; }
+        if (!known && ms > 2500) { cancel(); return; }   // no answer: never stay frozen
         while (step < CHARGE_AT.length && ms >= CHARGE_AT[step] && !revealed) {
             if (step == 0) ui(SoundEvents.BEACON_POWER_SELECT, 1.3f, .55f);
             else ui(SoundEvents.AMETHYST_BLOCK_CHIME, .6f + .3f * step, .7f);
