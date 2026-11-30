@@ -37,7 +37,7 @@ public final class PipiFacilities {
         "salt", "sugar", "pepper", "soy_sauce", "hearty_salmon_stew", "hearty_carrot_soup", "hearty_veggie_salad", "failed_dish",
         "station_farm", "station_carrot_farm", "station_potato_farm", "station_cabbage_farm", "station_mine", "station_diamond_mine",
         "station_amber_quarry", "station_gold_mine", "station_lumber", "station_redwood_lumber", "station_ranch",
-        "wool", "hide", "milk"
+        "wool", "hide", "milk", "red_jade", "chili"
     };
     public PipiFacilities(IEventBus bus) { PipiPets.init(bus);
         for (String id : new String[]{"craft","farm","carrot_farm","potato_farm","lumber","mine","gold_mine","diamond_mine","feeder","pet_storage","research","pet_market","amber_quarry","cabbage_farm","redwood_lumber","cooking_table","ranch"}) {
@@ -62,11 +62,15 @@ public final class PipiFacilities {
             ITEMS.registerSimpleItem("fx_" + fx, new Item.Properties().stacksTo(1));
         // Tier-4 region blocks: placeable by builders, no loot (the plugin handles drops/respawn).
         regionBlock("amber_rock", () -> new Block(BlockBehaviour.Properties.of().mapColor(MapColor.STONE).strength(3.0f).requiresCorrectToolForDrops().sound(SoundType.STONE).noLootTable()));
+        regionBlock("red_jade_ore", () -> new Block(BlockBehaviour.Properties.of().mapColor(MapColor.STONE).strength(3.0f).requiresCorrectToolForDrops().sound(SoundType.STONE).noLootTable()));   // 홍옥석 광석
         regionBlock("rock_pile", () -> new Block(BlockBehaviour.Properties.of().mapColor(MapColor.STONE).strength(3.0f).sound(SoundType.STONE).noLootTable()));
         regionBlock("redwood_tree_log", () -> new RotatedPillarBlock(BlockBehaviour.Properties.of().mapColor(MapColor.CRIMSON_STEM).strength(2.0f).sound(SoundType.WOOD).noLootTable()));
         regionBlock("redwood_tree_leaves", () -> new Block(BlockBehaviour.Properties.of().mapColor(MapColor.CRIMSON_HYPHAE).strength(0.2f).sound(SoundType.GRASS)
             .noOcclusion().isValidSpawn((s, l, p, e) -> false).isSuffocating((s, l, p) -> false).isViewBlocking((s, l, p) -> false).noLootTable()));
         regionBlock("cabbage_crop", () -> new Block(BlockBehaviour.Properties.of().mapColor(MapColor.PLANT).noCollission().instabreak().sound(SoundType.CROP)
+            .pushReaction(PushReaction.DESTROY).noOcclusion().noLootTable()));
+        // 고추 작물 (2.5D cross, like the cabbage crop): placeable by builders, no loot (the plugin handles harvest / regrow)
+        regionBlock("chili_crop", () -> new Block(BlockBehaviour.Properties.of().mapColor(MapColor.PLANT).noCollission().instabreak().sound(SoundType.CROP)
             .pushReaction(PushReaction.DESTROY).noOcclusion().noLootTable()));
         regionBlock("warp_stone", () -> new Block(BlockBehaviour.Properties.of().mapColor(MapColor.COLOR_CYAN).strength(35.0f, 1200.0f).sound(SoundType.AMETHYST)
             .lightLevel(s -> 7).noOcclusion().isViewBlocking((s, l, p) -> false).noLootTable()));

@@ -175,5 +175,9 @@
   "item.pipifacilities.skillbook_random": "Skill Book",
   "item.pipifacilities.necklace": "Necklace",
   "item.pipifacilities.earring": "Earring",
-  "item.pipifacilities.bracelet": "Bracelet"
+  "item.pipifacilities.bracelet": "Bracelet",
+  "item.pipifacilities.red_jade": "홍옥석",
+  "item.pipifacilities.chili": "고추",
+  "block.pipifacilities.chili_crop": "고추",
+  "block.pipifacilities.red_jade_ore": "홍옥석 광석"
 }

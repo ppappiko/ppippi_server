@@ -1,0 +1,6 @@
+{
+  "textures": {
+    "layer0": "pipifacilities:item/red_jade"
+  },
+  "parent": "minecraft:item/generated"
+}

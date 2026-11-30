@@ -15,7 +15,7 @@ final class GatherBlocks {
 
     /** PipiFacilities mod block ids (without the {@code PIPIFACILITIES_} prefix), upper case. */
     private static final Set<String> IDS = Set.of(
-        "AMBER_ROCK", "REDWOOD_TREE_LOG", "REDWOOD_TREE_LEAVES", "CABBAGE_CROP");
+        "AMBER_ROCK", "RED_JADE_ORE", "REDWOOD_TREE_LOG", "REDWOOD_TREE_LEAVES", "CABBAGE_CROP");
 
     private static final String PREFIX = "PIPIFACILITIES_";
 
