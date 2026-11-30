@@ -294,6 +294,40 @@ final class TutorialIsle implements Listener {
         if (any) { p.getInventory().setContents(c); p.sendMessage("§7별빛 포획틀은 별빛 섬에 두고 왔어요."); }
     }
 
+    // ================================================================== protection (별빛 섬은 블록을 부수거나 놓을 수 없다, 크리에이티브만 가능)
+
+    private static boolean onIsle(org.bukkit.block.Block b) { return b != null && isIsle(b.getWorld()); }
+    private static boolean builder(Player p) { return p.getGameMode() == GameMode.CREATIVE; }
+
+    @EventHandler(priority = EventPriority.HIGHEST) public void noBreak(org.bukkit.event.block.BlockBreakEvent e) { if (onIsle(e.getBlock()) && !builder(e.getPlayer())) e.setCancelled(true); }
+    @EventHandler(priority = EventPriority.HIGHEST) public void noPlace(org.bukkit.event.block.BlockPlaceEvent e) { if (onIsle(e.getBlock()) && !builder(e.getPlayer())) e.setCancelled(true); }
+    @EventHandler(priority = EventPriority.HIGHEST) public void noBucket(org.bukkit.event.player.PlayerBucketEmptyEvent e) { if (onIsle(e.getBlock()) && !builder(e.getPlayer())) e.setCancelled(true); }
+    @EventHandler(priority = EventPriority.HIGHEST) public void noFill(org.bukkit.event.player.PlayerBucketFillEvent e) { if (onIsle(e.getBlock()) && !builder(e.getPlayer())) e.setCancelled(true); }
+    @EventHandler(priority = EventPriority.HIGHEST) public void noExplode(org.bukkit.event.entity.EntityExplodeEvent e) { if (isIsle(e.getLocation().getWorld())) e.blockList().clear(); }
+    @EventHandler(priority = EventPriority.HIGHEST) public void noBlockExplode(org.bukkit.event.block.BlockExplodeEvent e) { if (onIsle(e.getBlock())) e.blockList().clear(); }
+    @EventHandler(priority = EventPriority.HIGHEST) public void noBurn(org.bukkit.event.block.BlockBurnEvent e) { if (onIsle(e.getBlock())) e.setCancelled(true); }
+    @EventHandler(priority = EventPriority.HIGHEST) public void noIgnite(org.bukkit.event.block.BlockIgniteEvent e) { if (onIsle(e.getBlock()) && (e.getPlayer() == null || !builder(e.getPlayer()))) e.setCancelled(true); }
+    @EventHandler(priority = EventPriority.HIGHEST) public void noMobGrief(org.bukkit.event.entity.EntityChangeBlockEvent e) { if (onIsle(e.getBlock()) && !(e.getEntity() instanceof Player pl && builder(pl)) && !(e.getEntity() instanceof FallingBlock)) e.setCancelled(true); }
+    /** 밭 밟기 · 안내판 액자 돌리기 / 빼기 · 갑옷 거치대 막기. */
+    @EventHandler(priority = EventPriority.HIGHEST) public void noTrample(org.bukkit.event.player.PlayerInteractEvent e) {
+        if (e.getAction() == org.bukkit.event.block.Action.PHYSICAL && e.getClickedBlock() != null && e.getClickedBlock().getType() == Material.FARMLAND
+            && onIsle(e.getClickedBlock()) && !builder(e.getPlayer())) e.setCancelled(true);
+    }
+    @EventHandler(priority = EventPriority.HIGHEST) public void noFrameUse(PlayerInteractEntityEvent e) {
+        if (isIsle(e.getRightClicked().getWorld()) && (e.getRightClicked() instanceof Hanging || e.getRightClicked() instanceof ArmorStand) && !builder(e.getPlayer())) e.setCancelled(true);
+    }
+    @EventHandler(priority = EventPriority.HIGHEST) public void noArmorStand(org.bukkit.event.player.PlayerArmorStandManipulateEvent e) { if (isIsle(e.getRightClicked().getWorld()) && !builder(e.getPlayer())) e.setCancelled(true); }
+    @EventHandler(priority = EventPriority.HIGHEST) public void noHangingBreak(org.bukkit.event.hanging.HangingBreakEvent e) {
+        if (!isIsle(e.getEntity().getWorld())) return;
+        if (e instanceof org.bukkit.event.hanging.HangingBreakByEntityEvent be && be.getRemover() instanceof Player pl && builder(pl)) return;
+        e.setCancelled(true);
+    }
+    @EventHandler(priority = EventPriority.HIGHEST) public void noDecorDamage(org.bukkit.event.entity.EntityDamageByEntityEvent e) {
+        if (!isIsle(e.getEntity().getWorld()) || !(e.getEntity() instanceof Hanging || e.getEntity() instanceof ArmorStand)) return;
+        if (e.getDamager() instanceof Player pl && builder(pl)) return;
+        e.setCancelled(true);
+    }
+
     // ================================================================== nickname
 
     private static final java.util.regex.Pattern NICK = java.util.regex.Pattern.compile("^[가-힣A-Za-z0-9_]{2,10}$");
@@ -303,6 +337,13 @@ final class TutorialIsle implements Listener {
         if (tutorialTraps(p) > 0) {
             p.sendMessage("§d[별의 안내자] §f가방에 §d별빛 포획틀§f이 있네요. 그건 이 섬에 두고 가야 해요. §7(가방에서 꺼내 버린 뒤 다시 말을 걸어 주세요)");
             p.playSound(p.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, .8f, .8f);
+            return;
+        }
+        String have = nick(plugin, p.getUniqueId());
+        if (have != null && !have.isBlank() && !plugin.tutorialComplete(p)) {   // 닉네임은 정했는데 출발이 안 된 경우: 다시 묻지 않고 바로 보낸다
+            naming.remove(p.getUniqueId());
+            p.sendMessage("§d[별의 안내자] §e" + have + "§f님, 공동 마을로 보내 드릴게요!");
+            depart(p);
             return;
         }
         naming.add(p.getUniqueId());
@@ -377,8 +418,23 @@ final class TutorialIsle implements Listener {
         p.sendTitle("§d" + name + "님", "§f좋은 여행 되세요!", 10, 50, 15);
         p.sendMessage("§d[별의 안내자] §e" + name + "§f님, 별빛이 함께하길. 공동 마을로 보내 드릴게요!");
         p.playSound(p.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 1f, 1.1f);
-        Bukkit.getScheduler().runTaskLater(plugin, () -> { if (p.isOnline()) plugin.finishTutorial(p); }, 40L);
+        depart(p);
         return true;
+    }
+
+    /** 닉네임을 정한 뒤 2초 뒤 공동 마을로. 탄 펫에서 먼저 내리고, 못 가면 이유를 알리고 다시 말을 걸면 바로 출발하게 한다. */
+    private void depart(Player p) {
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (!p.isOnline() || plugin.tutorialComplete(p) && !isIsle(p.getWorld())) return;
+            if (p.getVehicle() != null) p.leaveVehicle();
+            p.closeInventory();
+            plugin.finishTutorial(p);
+            if (isIsle(p.getWorld())) {
+                plugin.getLogger().warning("[튜토리얼] " + p.getName() + " 공동 마을 출발 실패 (pet=" + (tutorial != null && tutorial.hasStarterPet(p))
+                    + ", done=" + plugin.tutorialComplete(p) + ", vehicle=" + p.getVehicle() + ")");
+                p.sendMessage("§d[별의 안내자] §f출발하지 못했어요. §e다시 말을 걸면§f 바로 보내 드릴게요.");
+            }
+        }, 40L);
     }
 
     // ================================================================== runtime: markers, beacons, the 바라 herd, void rescue
