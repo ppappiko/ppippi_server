@@ -44,7 +44,7 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 /**
- * 두 번째 레이드: 통곡의 왕좌 (보스 비탄의 망령 군주). 인원 2~6명, 관문 4개 (오늘 파티 전원이 앞 관문을 깼으면 비석이 다음 관문으로 보낸다):
+ * 두 번째 레이드: 통곡의 왕좌 (보스 비탄의 망령 군주). 인원 2~6명, 관문 4개 (파티장이 이번 회차에 앞 관문을 깼으면 비석이 다음 관문으로 보낸다, 기록은 하루 2번 초기화):
  *   1관문 「군체 저지」 SorrowSwarm · 2관문 「비탄의 허상」 SorrowDecoy · 3관문 「비탄의 왕관」 SorrowCrown.
  * 공통 규칙 (SorrowKit / SorrowBlessing): 가호 장판에서 가호를 받는다 (가호 인원 = 생존 인원 / 2). 가호 60초 → 저주 5초 → 사망.
  * 가호자는 빛나는 적(✦)만, 나머지는 일반 적만 공격할 수 있다. 눈물 성배 · 가호 구체를 가호자 + 일반 인원이 함께 치면 범위 안 모두의 가호가 뒤바뀐다.
@@ -117,6 +117,7 @@ final class RaidSorrow implements Listener {
         var c = plugin.getConfig();
         c.addDefault(P + "enabled", true);
         c.addDefault(P + "min-players", 2);
+        c.addDefault(P + "reset-hours", List.of(6, 18));   // 클리어 기록 초기화 시각 (하루 2번, 서울 시간)
         c.addDefault(P + "max-players", 6);
         c.addDefault(P + "vote-seconds", 15);
         c.addDefault(P + "recommended-item-level", 170);    // 입장 창 표시용 (입장 제한 없음)
@@ -249,7 +250,28 @@ final class RaidSorrow implements Listener {
     static void say(Player p, String m) { p.sendMessage(m); }
     static void bar(Player p, String text) { p.spigot().sendMessage(ChatMessageType.ACTION_BAR, TextComponent.fromLegacyText(text)); }
     static String fmt(double v) { return String.format(Locale.ROOT, "%,d", Math.round(v)); }
-    static String today() { return LocalDate.now(ZONE).toString(); }
+    /**
+     * 클리어 기록 회차: 하루 2번 초기화 (raid.sorrow.reset-hours, 기본 6시 · 18시, 서울 시간). A record made in the current period counts
+     * as cleared; after the next reset hour the gates open again. Returns e.g. "2026-11-30@18".
+     */
+    String today() {
+        java.time.ZonedDateTime now = java.time.ZonedDateTime.now(ZONE);
+        List<Integer> hours = new ArrayList<>();
+        for (Object o : plugin.getConfig().getList(P + "reset-hours", List.of(6, 18))) if (o instanceof Number n) hours.add(Math.floorMod(n.intValue(), 24));
+        if (hours.isEmpty()) hours.add(0);
+        Collections.sort(hours);
+        int h = now.getHour(), at = -1;
+        for (int x : hours) if (x <= h) at = x;
+        LocalDate day = now.toLocalDate();
+        if (at < 0) { day = day.minusDays(1); at = hours.get(hours.size() - 1); }   // before the first reset of the day: yesterday's last period
+        return day + "@" + String.format("%02d", at);
+    }
+    private String resetText() {
+        List<String> o = new ArrayList<>();
+        for (Object x : plugin.getConfig().getList(P + "reset-hours", List.of(6, 18))) if (x instanceof Number n) o.add(Math.floorMod(n.intValue(), 24) + "시");
+        return String.join(" · ", o);
+    }
+
     private static boolean inWorld(World w) { return w != null && w.getName().equals(SorrowMap.WORLD); }
     private static boolean inWorld(Block b) { return b != null && inWorld(b.getWorld()); }
     static Material fxMaterial(String id) { return Material.matchMaterial("PIPIFACILITIES_FX_" + id.toUpperCase(Locale.ROOT)); }
@@ -426,16 +448,12 @@ final class RaidSorrow implements Listener {
     }
 
     /** The first gate (1..3) that not every (capped) party member has cleared today after clearing all the ones before it. */
-    private int gateFor(Player leader) {
-        int cap = Math.max(1, ci("max-players"));
+    /** 입장 관문은 파티장(방장) 기준: 파티장이 이번 회차에 아직 안 깬 가장 앞 관문 (1 -> 2 -> 3). 파티가 없으면 본인 기준. */
+    private int gateFor(Player p) {
+        UUID lead = town.partyLeader(p);
+        if (lead == null) lead = p.getUniqueId();
         String day = today();
-        for (int g = 1; g < 3; g++) {
-            int i = 0;
-            for (Player m : town.partyOnline(leader)) {
-                if (i++ >= cap) break;
-                if (!day.equals(plugin.data().getString("sorrow." + m.getUniqueId() + ".g" + g))) return g;
-            }
-        }
+        for (int g = 1; g < 3; g++) if (!day.equals(plugin.data().getString("sorrow." + lead + ".g" + g))) return g;
         return 3;
     }
 
@@ -451,8 +469,8 @@ final class RaidSorrow implements Listener {
         List<String> lore = new ArrayList<>(List.of("§7권장 장비 레벨 " + Math.max(0, ci("recommended-item-level")),
             "§7파티원 " + Math.min(party.size(), cap) + " / " + cap, "§7보스 비탄의 망령 군주"));
         for (int g = 1; g <= 3; g++) {
-            boolean done = today().equals(plugin.data().getString("sorrow." + p.getUniqueId() + ".g" + g));
-            lore.add((g <= gate ? "§a" : "§8") + g + "관문 · " + GATE_NAMES[g] + (done ? " §7(오늘 클리어)" : g == gate ? " §f← 입장" : g > gate ? " §8(앞 관문 클리어 필요)" : ""));
+            boolean done = today().equals(plugin.data().getString("sorrow." + p.getUniqueId() + ".g" + g));   // 내 기록 (입장 관문은 파티장 기준)
+            lore.add((g <= gate ? "§a" : "§8") + g + "관문 · " + GATE_NAMES[g] + (done ? " §7(이번 회차 클리어)" : g == gate ? " §f← 입장" : g > gate ? " §8(앞 관문 클리어 필요)" : ""));
         }
         lore.add("§7인원 " + Math.max(1, ci("min-players")) + "~" + cap + "명 · 가호 인원 = 인원 ÷ 2");
         menu.inv.setItem(GATE_INFO, plugin.statusIcon(Material.CRYING_OBSIDIAN, "§d" + RAID_NAME, lore.toArray(new String[0])));
@@ -478,7 +496,8 @@ final class RaidSorrow implements Listener {
         for (int i = 0; i < rewards.size() && i < 9; i++) menu.inv.setItem(GATE_REWARDS + i, rewards.get(i));
         String why = gateBlocked(p);
         menu.inv.setItem(GATE_ENTER, why == null ? plugin.statusIcon(Material.LIME_DYE, "§a" + gate + "관문 입장", "§7파티원 전원이 찬성하면 경기장으로 이동합니다",
-            gate > 1 ? "§7파티 전원이 오늘 " + (gate - 1) + "관문까지 클리어해 " + gate + "관문으로 입장합니다" : "§7파티 전원이 앞 관문을 클리어하면 다음 관문이 열립니다")
+            gate > 1 ? "§7파티장이 이번 회차에 " + (gate - 1) + "관문까지 클리어해 " + gate + "관문으로 입장합니다" : "§7파티장이 앞 관문을 클리어하면 다음 관문이 열립니다",
+            "§8클리어 기록은 하루 2번 (" + resetText() + ") 초기화")
             : plugin.statusIcon(Material.GRAY_DYE, "§7" + why));
         menu.inv.setItem(GATE_CLOSE, plugin.statusIcon(Material.BARRIER, "§c닫기"));
         p.openInventory(menu.inv);
@@ -853,7 +872,7 @@ final class RaidSorrow implements Listener {
         String day = today(), g = "g" + gate + ".";
         for (Player p : online(s)) {
             String path = "sorrow." + p.getUniqueId() + ".g" + gate;
-            if (day.equals(plugin.data().getString(path))) { say(p, "§7오늘은 이미 " + gate + "관문 보상을 받았습니다. §8(클리어 기록은 유지됩니다)"); continue; }
+            if (day.equals(plugin.data().getString(path))) { say(p, "§7이번 회차에 이미 " + gate + "관문 보상을 받았습니다. §8(" + resetText() + " 초기화)"); continue; }
             if (!plugin.store(path, day)) { say(p, "§c클리어 기록 저장에 실패했습니다. 관리자에게 문의하세요."); continue; }
             giveGate(p, gate);
         }
