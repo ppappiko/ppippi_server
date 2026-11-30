@@ -176,6 +176,8 @@ public final class PipiLife extends JavaPlugin implements Listener {
     private RaidDeepDark raid;
     private RaidSorrow sorrow;
     private DeepDarkFinder deepDarkFinder;
+    /** 심층 나침반 (quest reward); null when the finder failed to load. */
+    ItemStack deepDarkFinderItem() { return deepDarkFinder == null ? null : deepDarkFinder.create(); }
 
     @Override public void onEnable() {
         saveDefaultConfig();

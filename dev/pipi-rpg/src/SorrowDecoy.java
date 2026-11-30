@@ -12,9 +12,9 @@ import org.bukkit.potion.PotionEffectType;
  *  - 시작: 처음부터 세 방에 비탄의 허상이 하나씩 서 있다. 누구든 허상 하나를 치면 그 순간 레이드가 시작되어 셋 중 하나만 남고
  *    (나머지 허상은 사라진다) 곧바로 방 사이에 장막이 내려온다. 남은 허상의 방이 보스방, 시계 방향으로 다음 방이 가호방, 그다음이 일반방.
  *  - 한 사이클 (방 사이는 통곡의 장막으로 막힘):
- *    1. 가호방 장판에서 한 명이 가호를 받고 각 방의 적을 정리. 빛나는 거인까지 쓰러뜨리면 가호방|일반방 경계에 가호 구체 ->
+ *    1. 가호방 장판에서 한 명이 가호를 받고 각 방의 적을 정리. 빛나는 거인까지 쓰러뜨리면 가호방|일반방 경계에 마녀의 구체 ->
  *       구체에서 가호를 바꾸면 그 경계의 장막이 걷힌다.
- *    2. 사람이 있는 방마다 거인이 나오고, 모두 쓰러뜨리면 일반방|보스방 경계에 가호 구체 -> 모두 모여 가호를 바꾸면 장막이 모두 걷힌다.
+ *    2. 사람이 있는 방마다 거인이 나오고, 모두 쓰러뜨리면 일반방|보스방 경계에 마녀의 구체 -> 모두 모여 가호를 바꾸면 장막이 모두 걷힌다.
  *    3. 허상의 보호막은 가호자 + 일반 인원이 보호막 안에서 3초 안에 함께 쳐야 벗겨지고, 그때 근처 가호자의 가호가 모두 사라진다.
  *       허상은 일반 적이라 가호 없는 사람만 피해를 준다. 가호자가 남지 않으면 다시 각자 방으로 (1부터).
  */
@@ -32,6 +32,7 @@ final class SorrowDecoy extends SorrowKit {
     private final Map<UUID, ItemDisplay> bubbles = new HashMap<>();
     private final List<Set<Long>> boundCols = new ArrayList<>();
     private boolean openedHit;
+    private final Bowl[] witch = new Bowl[3];   // 마녀의 구체: 세 경계 가운데에 항상 서 있고, 쓸 차례에만 활성
 
     SorrowDecoy(RaidSorrow raid, RaidSorrow.Session s, World w, int n) {
         super(raid, s, w, n, 2, "§d통곡의 왕좌 · 2관문");
@@ -60,6 +61,11 @@ final class SorrowDecoy extends SorrowKit {
         for (Player p : on) bar.addPlayer(p);
         scrubVeil();
         SorrowMap.clearHubDais(w, gate);   // 가운데 제단 없음
+        for (int k = 0; k < 3; k++) {
+            witch[k] = spawnBowl(orbAt(k), "마녀의 구체", true, 4, true, null);
+            witch[k].keep = true;
+            setActive(witch[k], false);
+        }
         Location lord = hallAt(0, 0, 2.5);
         lordBody = prop("sorrow_body", Material.WITHER_SKELETON_SKULL, lord, 3.2f);
         handL = prop("sorrow_hand_l", Material.BONE, lord, 1.6f);
@@ -177,7 +183,7 @@ final class SorrowDecoy extends SorrowKit {
         to(St.S1);
         s1Ogre = null;
         roomOgres.clear();
-        clearBowls();
+        for (Bowl o : witch) if (o != null) { o.after = null; setActive(o, false); }
         decoy.shield = true;
         decoy.e.setGlowing(true);
         decoy.e.setAI(true);
@@ -185,13 +191,13 @@ final class SorrowDecoy extends SorrowKit {
         decoy.e.teleport(decoy.home);
         List<int[]> cols = new ArrayList<>();
         for (int[] c : SorrowMap.veilColumns(gate, true, 7)) if (!orbHole(c[0], c[1])) cols.add(c);
-        // 보스방에 남아 있으면 첫 가호 구체(가호방|일반방 경계)에 갈 수 없다: 장막이 내려오기 전에 가호방 / 일반방으로 옮긴다 (혼자 테스트는 항상 가호방)
+        // 보스방에 남아 있으면 첫 마녀의 구체(가호방|일반방 경계)에 갈 수 없다: 장막이 내려오기 전에 가호방 / 일반방으로 옮긴다 (혼자 테스트는 항상 가호방)
         List<Player> stuck = playersIn(boss);
         for (int i = 0; i < stuck.size(); i++) {
             int room = s.solo ? bless : playersIn(bless).size() <= playersIn(plain).size() ? bless : plain;
             Player p = stuck.get(i);
             p.teleport(hallAt(SorrowMap.ZONE[room] + (i % 3 - 1) * 4, SorrowMap.ZONE_R, 0).add(0, .1, 0));
-            p.sendMessage("§7보스방에서는 가호 구체로 갈 수 없어 §f" + zoneName(room) + "§7(으)로 옮겨졌습니다.");
+            p.sendMessage("§7보스방에서는 마녀의 구체로 갈 수 없어 §f" + zoneName(room) + "§7(으)로 옮겨졌습니다.");
         }
         lowerVeil(null);
         raiseVeil(cols);
@@ -199,7 +205,16 @@ final class SorrowDecoy extends SorrowKit {
         b = newBlessing();
         nextTrickle = ft + 60;
         titleAll("§f통곡의 장막", "§7방이 나뉘었습니다 · " + zoneName(bless) + "(가호방)의 장판에서 가호를 받으세요");
-        all("§7사이클 " + cycle + ": §a가호방§7에서 한 명이 가호를 받고 적을 정리하세요. §a✦ 빛나는 거인§7을 쓰러뜨리면 가호 구체가 나타납니다.");
+        all("§7사이클 " + cycle + ": §a가호방§7에서 한 명이 가호를 받고 적을 정리하세요. §a✦ 빛나는 거인§7을 쓰러뜨리면 마녀의 구체가 나타납니다.");
+    }
+
+    private void activateWitch(int k, double range, java.util.function.Consumer<List<Player>> after) {
+        Bowl o = witch[k];
+        if (o == null || !bowls.contains(o)) { o = witch[k] = spawnBowl(orbAt(k), "마녀의 구체", true, range, true, null); o.keep = true; }
+        o.range = range;
+        o.after = after;
+        o.readyAt = 0;
+        setActive(o, true);
     }
 
     private Location orbAt(int boundary) { return hallAt(SorrowMap.BOUND[boundary], ORB_R, 0); }
@@ -211,12 +226,12 @@ final class SorrowDecoy extends SorrowKit {
 
     private void spawnOrb1() {
         int k = bless; // boundary bless|plain is BOUND[bless] since plain = bless + 1
-        spawnBowl(orbAt(k), "가호 구체", true, 4, true, near -> {
+        activateWitch(k, 4, near -> {
             openBoundary(k);
             all("§b" + zoneName(bless) + "|" + zoneName(plain) + " 사이의 장막이 걷혔습니다. §7사람이 있는 방마다 거인이 나타납니다.");
             to(St.S2);
         });
-        titleAll("§b가호 구체", "§7" + zoneName(bless) + "와 " + zoneName(plain) + " 경계에서 가호를 바꾸세요");
+        titleAll("§b마녀의 구체", "§7" + zoneName(bless) + "와 " + zoneName(plain) + " 경계에서 가호를 바꾸세요");
     }
 
     private void spawnRoomOgres() {
@@ -235,13 +250,13 @@ final class SorrowDecoy extends SorrowKit {
 
     private void spawnOrb2() {
         int k = plain; // boundary plain|boss is BOUND[plain]
-        spawnBowl(orbAt(k), "가호 구체", true, 5, true, near -> {
+        activateWitch(k, 5, near -> {
             lowerVeil(null);
             all("§b모든 장막이 걷혔습니다! §5허상§7의 보호막을 가호자 + 일반 인원이 함께 벗기고, 가호 없는 사람이 공격하세요.");
             titleAll("§5허상을 쓰러뜨려라", "§7보호막을 벗기면 근처 가호자의 가호가 사라집니다");
             to(St.S3);
         });
-        titleAll("§b가호 구체", "§7" + zoneName(plain) + "와 " + zoneName(boss) + " 경계에 모두 모여 가호를 바꾸세요");
+        titleAll("§b마녀의 구체", "§7" + zoneName(plain) + "와 " + zoneName(boss) + " 경계에 모두 모여 가호를 바꾸세요");
     }
 
     @Override void onKill(Mob m) {
@@ -258,11 +273,11 @@ final class SorrowDecoy extends SorrowKit {
             case ROLES -> { if (k >= 200) startCycle(); else if (k % 20 == 0 && k >= 140) titleAll("§f" + (200 - k) / 20, "§7각자 방으로"); }
             case S1 -> {
                 trickle();
-                if (s1Ogre == null && k >= secs("ogre-after-seconds", 5) && !b.bless.isEmpty() && bowls.isEmpty()) {
+                if (s1Ogre == null && k >= secs("ogre-after-seconds", 5) && !b.bless.isEmpty() && !anyActiveBowl()) {
                     int room = bless;
                     for (UUID id : b.bless.keySet()) { Player p = Bukkit.getPlayer(id); if (p != null) { room = zoneOf(p.getLocation()); break; } }
                     s1Ogre = spawnMob("ogre", hallAt(SorrowMap.ZONE[room] + 8, SorrowMap.ZONE_R + 6, 0), true, room);
-                    titleZone(room, "§a✦ 빛나는 거인", "§7가호자가 쓰러뜨리면 가호 구체가 나타납니다");
+                    titleZone(room, "§a✦ 빛나는 거인", "§7가호자가 쓰러뜨리면 마녀의 구체가 나타납니다");
                 }
             }
             case S2 -> {
@@ -363,8 +378,8 @@ final class SorrowDecoy extends SorrowKit {
             case OPEN -> "허상 하나를 치면 시작";
             case DECOYS -> "허상의 보호막을 함께 벗기세요";
             case ROLES -> "각자 방으로";
-            case S1 -> "사이클 " + cycle + " · 가호방에서 빛나는 거인까지" + (bowls.isEmpty() ? "" : " · 가호 구체!");
-            case S2 -> "사이클 " + cycle + " · 방마다 거인" + (bowls.isEmpty() ? " " + roomOgres.size() + "마리" : " · 가호 구체!");
+            case S1 -> "사이클 " + cycle + " · 가호방에서 빛나는 거인까지" + (!anyActiveBowl() ? "" : " · 마녀의 구체!");
+            case S2 -> "사이클 " + cycle + " · 방마다 거인" + (!anyActiveBowl() ? " " + roomOgres.size() + "마리" : " · 마녀의 구체!");
             case S3 -> "허상 " + (decoy == null ? "" : decoy.shield ? "보호막" : "공격! " + Math.max(0, (vulnerableEnd - ft + 19) / 20) + "초");
             case RESET -> "다시 각자 방으로";
         };

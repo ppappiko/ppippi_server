@@ -15,6 +15,8 @@ raid:
       crystal-hp: 1
       crystal-seconds: 30
     mob:
+      ogre-burst-shots: 12
+      ogre-burst-interval-ticks: 3
       hp-per-extra-player-pct: 10
       hp:
         wailer: 900
@@ -63,6 +65,7 @@ raid:
         rounds: 3
         mobs: 2
       gate:
+        idle-fireball-seconds: 4
         stun-seconds: 12
         hand-hits: 3
         fireball-interval-seconds: 1

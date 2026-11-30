@@ -20,7 +20,7 @@ import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.inventory.ItemStack;
 
 /**
- * Hand-built resource region: amber rock piles, redwood trees and cabbage crops (PipiFacilities mod blocks).
+ * Hand-built resource region: amber rock piles, 홍옥석 광석, redwood trees and cabbage crops (PipiFacilities mod blocks).
  * Survival players harvest them, the block is replaced / removed and put back after a configurable delay.
  * Creative players break and place them normally (building). Pending restores survive restarts (resource-nodes.yml).
  */
@@ -107,6 +107,8 @@ final class ResourceNodes implements Listener {
         long now = System.currentTimeMillis();
         if (is(block, "amber_rock")) {
             mineAmber(block, player, tool, center, now);
+        } else if (is(block, "red_jade_ore")) {
+            mineRedJade(block, tool, center, now);
         } else if (is(block, "redwood_tree_log")) {
             if (!tool.getType().name().endsWith("_AXE")) { player.sendMessage("도끼로 베어야 합니다."); return; }
             fellTree(block, now);
@@ -132,6 +134,20 @@ final class ResourceNodes implements Listener {
         Material pile = mat("rock_pile");
         if (pile == null) return; // cannot show the empty state: leave the rock as it is
         addPending(block, now + seconds("amber-respawn-seconds", 300) * 1000L);
+        block.setBlockData(pile.createBlockData(), false);
+    }
+
+    /** 홍옥석 광석: like the amber rock (same pickaxe ore bonus, same respawn time amber-respawn-seconds), drops 홍옥석 (no core). */
+    private void mineRedJade(Block block, ItemStack tool, Location center, long now) {
+        var random = ThreadLocalRandom.current();
+        int amount = 1;
+        double bonus = Enchants.pickaxe(tool) ? Enchants.sum(tool, "ore") : 0;
+        if (bonus > 0) amount += (int) bonus + (random.nextDouble() < bonus % 1 ? 1 : 0);
+        drop(center, item("red_jade", amount));
+        xp(center);
+        Material pile = mat("rock_pile");
+        if (pile == null) return;
+        addPending(block, now + seconds("amber-respawn-seconds", 300) * 1000L);   // 호박석 광석과 같은 쿨타임
         block.setBlockData(pile.createBlockData(), false);
     }
 

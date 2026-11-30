@@ -48,6 +48,7 @@ final class SorrowBlessing {
     final Map<UUID, Long> bless = new LinkedHashMap<>();
     final Map<UUID, Map<UUID, Long>> hits = new HashMap<>();
     private final Map<UUID, Integer> fill = new HashMap<>();
+    private static final UUID PAD_SHARED = new UUID(0, 0);   // the one shared pad gauge
     private final Set<UUID> onPad = new HashSet<>();
     private long padDue = -1;
     private Location pad;
@@ -178,27 +179,30 @@ final class SorrowBlessing {
             spawnPad();
         }
         World w = h.world();
+        // 마법진에 올라온 사람들이 게이지 하나를 함께 채우고, 다 차면 그 위에 있던 사람 모두에게 한 번에 가호를 준다
+        List<Player> on = new ArrayList<>();
         for (Player p : alive) {
-            UUID id = p.getUniqueId();
             Location l = p.getLocation();
-            boolean on = !holder(p) && l.getWorld() == pad.getWorld() && Math.hypot(l.getX() - pad.getX(), l.getZ() - pad.getZ()) <= PAD_R && Math.abs(l.getY() - pad.getY()) < 2.5;
-            int f = fill.getOrDefault(id, 0);
-            f = on ? f + 1 : Math.max(0, f - 2);
-            if (f <= 0) fill.remove(id); else fill.put(id, f);
-            if (!on) continue;
-            onPad.add(id);
-            if (ft % 4 == 0) {
-                int pct = Math.min(100, f * 100 / PAD_TICKS);
-                StringBuilder g = new StringBuilder();
-                for (int i = 0; i < 10; i++) g.append(i < pct / 10 ? "§a■" : "§8■");
-                p.spigot().sendMessage(ChatMessageType.ACTION_BAR, TextComponent.fromLegacyText("§a가호 장판 " + g + " §f" + pct + "%"));
+            if (!holder(p) && l.getWorld() == pad.getWorld() && Math.hypot(l.getX() - pad.getX(), l.getZ() - pad.getZ()) <= PAD_R && Math.abs(l.getY() - pad.getY()) < 2.5) on.add(p);
+        }
+        UUID shared = PAD_SHARED;
+        int f = fill.getOrDefault(shared, 0);
+        f = !on.isEmpty() ? f + 1 : Math.max(0, f - 2);
+        if (f <= 0) fill.remove(shared); else fill.put(shared, f);
+        for (Player p : on) onPad.add(p.getUniqueId());
+        if (!on.isEmpty() && ft % 4 == 0) {
+            int pct = Math.min(100, f * 100 / PAD_TICKS);
+            StringBuilder g = new StringBuilder();
+            for (int i = 0; i < 10; i++) g.append(i < pct / 10 ? "§a■" : "§8■");
+            for (Player p : on) {
+                p.spigot().sendMessage(ChatMessageType.ACTION_BAR, TextComponent.fromLegacyText("§a가호 장판 " + g + " §f" + pct + "% §7(" + on.size() + "명)"));
                 p.playSound(p.getLocation(), Sound.BLOCK_NOTE_BLOCK_CHIME, .4f, .6f + pct / 100f);
             }
-            if (f >= PAD_TICKS) {
-                fill.clear();
-                grant(p);
-                if (bless.size() >= target) { removePad(); return; }
-            }
+        }
+        if (f >= PAD_TICKS && !on.isEmpty()) {
+            fill.clear();
+            for (Player p : on) grant(p);
+            if (bless.size() >= target) { removePad(); return; }
         }
         if (ft % 5 == 0) { // rim + rising motes so the pad reads from far away
             for (int i = 0; i < 16; i++) {

@@ -43,7 +43,7 @@ final class QuestSystem implements Listener {
         boolean counted() { return switch (type) { case "capture", "kill", "mine", "fish", "research", "assign" -> true; default -> false; }; }
     }
     record Quest(String id, String line, String chapter, String title, String giver, String desc, List<Obj> objs,
-                 long gold, int steel, int vouchers, List<String> outro) {}
+                 long gold, int steel, int vouchers, List<String> items, List<String> outro) {}
     record Chapter(String id, String name, List<String> intro) {}
 
     static final List<String> LINES = List.of("main", "class", "life");
@@ -111,15 +111,17 @@ final class QuestSystem implements Listener {
             objs.add(new Obj(type, arg, need, cls, text));
         }
         long gold = 0; int steel = 0, vouchers = 0;
+        List<String> items = new ArrayList<>();
         if (m.get("rewards") instanceof Map<?, ?> r) {
             gold = parseInt(String.valueOf(r.get("gold") == null ? 0 : r.get("gold")), 0);
             steel = parseInt(String.valueOf(r.get("steel") == null ? 0 : r.get("steel")), 0);
             vouchers = parseInt(String.valueOf(r.get("vouchers") == null ? 0 : r.get("vouchers")), 0);
+            if (r.get("items") instanceof List<?> il) for (Object o : il) items.add(String.valueOf(o));
         }
         List<String> outro = new ArrayList<>();
         if (m.get("outro") instanceof List<?> l) for (Object o : l) outro.add(String.valueOf(o));
         return new Quest(String.valueOf(id), line, m.get("chapter") == null ? "" : String.valueOf(m.get("chapter")), str(m, "title", String.valueOf(id)),
-            str(m, "giver", "촌장"), str(m, "desc", ""), objs, gold, steel, vouchers, outro);
+            str(m, "giver", "촌장"), str(m, "desc", ""), objs, gold, steel, vouchers, items, outro);
     }
 
     private static String str(Map<?, ?> m, String k, String def) { Object v = m.get(k); return v == null ? def : String.valueOf(v); }
@@ -179,9 +181,22 @@ final class QuestSystem implements Listener {
             case "boss" -> plugin.bossCleared(p.getUniqueId(), o.arg);
             case "sorrow" -> plugin.data().contains("sorrow." + p.getUniqueId() + ".g" + o.arg);
             case "blueprint" -> hasBlueprint(p);
+            case "power" -> CombatStats.stats(p).attackBonus() >= parseInt(o.arg, 0);   // 상태창 ◇ 전투력
             case "upgrade" -> { try { yield plugin.facilityLevelOf(p, Facility.valueOf(o.arg.toUpperCase(java.util.Locale.ROOT))) >= 2; } catch (IllegalArgumentException ex) { yield false; } }
             default -> false;
         };
+    }
+
+    /** Item rewards by id (quests.yml rewards.items). */
+    private ItemStack rewardItem(String id) {
+        return switch (id) {
+            case "deepdark_finder" -> plugin.deepDarkFinderItem();
+            default -> null;
+        };
+    }
+
+    private static String itemName(String id) {
+        return switch (id) { case "deepdark_finder" -> "심층 나침반"; default -> id; };
     }
 
     /** A facility 청사진 (made from 도면 at the work bench) in the bag. */
@@ -290,6 +305,7 @@ final class QuestSystem implements Listener {
             if (q.gold > 0) { var sc = town.gold(p); sc.setScore((int) Math.min(Integer.MAX_VALUE, sc.getScore() + q.gold)); got.add("골드 " + String.format("%,d", q.gold)); }
             if (q.steel > 0) { give(p, town.raidItem("plate", q.steel)); got.add("강철 " + q.steel); }
             if (q.vouchers > 0) { give(p, town.levelVoucher(q.vouchers)); got.add("레벨 +1 교환권 " + q.vouchers); }
+            for (String id : q.items) { ItemStack it = rewardItem(id); if (it != null) { give(p, it); got.add(itemName(id)); } }
         } catch (RuntimeException ex) { plugin.getLogger().severe("quest reward failed " + p.getName() + " " + q.id + ": " + ex); }
         p.playSound(p.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, SoundCategory.PLAYERS, .7f, 1.3f);
         p.sendMessage("§6[퀘스트 보상] §f" + q.title + (got.isEmpty() ? "" : " §8· §e" + String.join(" · ", got)));
@@ -410,6 +426,7 @@ final class QuestSystem implements Listener {
         if (q.gold > 0) rew.add("골드 " + String.format("%,d", q.gold));
         if (q.steel > 0) rew.add("강철 " + q.steel);
         if (q.vouchers > 0) rew.add("레벨 교환권 " + q.vouchers);
+        for (String id : q.items) rew.add(itemName(id));
         o.add("rew", rew);
         return o;
     }

@@ -28,7 +28,7 @@ import org.joml.Vector3f;
  *    together from inside the shield; at 0 HP it breaks. Unshielded (floating) crystals can be hit from anywhere.
  *    A crystal with a timer wipes the party when it runs out (paused while nobody holds the blessing).
  *  - 눈물 성배 range is the glowing ring on the floor: only players standing inside it swap.
- *  - 눈물 성배 / 가호 구체: holder + non-holder hit it together -> everyone in range swaps state.
+ *  - 눈물 성배 / 마녀의 구체: holder + non-holder hit it together -> everyone in range swaps state.
  *  - 통곡의 장막: an invisible barrier wall on the zone boundaries, shown by a faint shimmer.
  * Rules shared by all gates are raid.sorrow.rules.*, mob stats raid.sorrow.mob.*, gate values raid.sorrow.g<gate>.*.
  */
@@ -86,8 +86,10 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
         final Location at;
         final String name;
         final boolean orb, once;
-        final double range;
-        final Consumer<List<Player>> after;
+        double range;
+        Consumer<List<Player>> after;
+        /** keep = stays in place after use (마녀의 구체); active = can be used now (inactive: dim, no range shell, hits only hint). */
+        boolean keep, active = true;
         Shulker hb;
         Display fx, ring;
         TextDisplay label;
@@ -473,10 +475,10 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
         }
     }
 
-    // ------------------------------------------------------------------ 눈물 성배 / 가호 구체
-    /** 가호 구체 자리: 경계선 가운데 (홀 중심에서 이 거리), 2관문 · 3관문 같은 자리. */
+    // ------------------------------------------------------------------ 눈물 성배 / 마녀의 구체
+    /** 마녀의 구체 자리: 경계선 가운데 (홀 중심에서 이 거리), 2관문 · 3관문 같은 자리. */
     static final double ORB_R = 20;
-    /** 가호 구체도 1관문 눈물 성배 모델로 그린다 (조금 작게). */
+    /** 마녀의 구체도 1관문 눈물 성배 모델로 그린다 (조금 작게). */
     static final float ORB_VESSEL_SCALE = 2.2f;
 
     /** 눈물 성배 모델 (PipiFacilities fx_tear_vessel, feet at model y 0, centre = entity + scale / 2 up); null without the mod. */
@@ -509,7 +511,7 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
             if (sc != null) sc.setBaseValue(orb ? 2.2 : 3.0);   // 눈물 성배: 3 x 3
         });
         if (orb && vesselFx(w, at, ORB_VESSEL_SCALE) instanceof ItemDisplay vd) {
-            o.fx = vd;   // 가호 구체 = 작은 눈물 성배
+            o.fx = vd;   // 마녀의 구체 = 작은 눈물 성배
         } else if (orb) {
             Material m = RaidSorrow.fxMaterial("orb");
             ItemStack item = new ItemStack(m != null ? m : Material.HEART_OF_THE_SEA);
@@ -555,8 +557,20 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
         return o;
     }
 
+    /** Switches a kept bowl on / off (its look, label and what a hit does). */
+    void setActive(Bowl o, boolean on) {
+        o.active = on;
+        if (o.fx instanceof ItemDisplay d && d.isValid()) { d.setBrightness(on ? new Display.Brightness(15, 15) : new Display.Brightness(3, 3)); d.setGlowing(on); if (on) d.setGlowColorOverride(CYAN); }
+        if (o.label != null && o.label.isValid())
+            o.label.setText(on ? "§b" + o.name + " §a활성\n§7가호자 + 일반 인원이 함께 때리면\n§7범위 안 모두의 가호가 뒤바뀝니다" : "§8" + o.name + "\n§7비활성");
+        if (on) { w.playSound(o.at, Sound.BLOCK_BEACON_ACTIVATE, SoundCategory.HOSTILE, 1.6f, 1.4f); w.spawnParticle(Particle.END_ROD, o.centre(), 40, 1, 1, 1, .05, null, true); }
+    }
+
+    boolean anyActiveBowl() { for (Bowl o : bowls) if (o.active) return true; return false; }
+
     void hitBowl(Bowl o, Player p) {
         w.playSound(o.at, Sound.BLOCK_AMETHYST_BLOCK_HIT, SoundCategory.HOSTILE, 1f, 1.5f);
+        if (!o.active) { hint(p, "§8" + o.name + "§7은(는) 지금 비활성 상태입니다"); return; }
         if (ft < o.readyAt) { hint(p, "§7" + o.name + "이(가) 다시 차오르는 중입니다 §f" + (o.readyAt - ft + 19) / 20 + "초"); return; }
         if (b.pair(o.hb) == null) { hint(p, b.holder(p) ? "§7" + o.name + "은(는) §f일반 인원§7과 함께 때려야 합니다" : "§7" + o.name + "은(는) §a가호자§7와 함께 때려야 합니다"); return; }
         b.hits.remove(o.hb.getUniqueId());
@@ -568,8 +582,9 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
         w.spawnParticle(Particle.END_ROD, c, 50, o.range * .4, o.range * .4, o.range * .4, .05, null, true);
         w.spawnParticle(Particle.SOUL_FIRE_FLAME, c, 30, .4, .6, .4, .04, null, true);
         o.readyAt = ft + (o.orb ? 40 : Math.max(2, ri("vessel-cooldown-seconds")) * 20L);   // 눈물 성배: 50초 쿨타임
-        if (o.once) removeBowl(o);
-        if (o.after != null) o.after.accept(near);
+        Consumer<List<Player>> then = o.after;
+        if (o.once && o.keep) setActive(o, false); else if (o.once) removeBowl(o);
+        if (then != null) then.accept(near);
     }
 
     void removeBowl(Bowl o) {
@@ -583,6 +598,7 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
     private void bowlTick() {
         if (ft % 5 != 0) return;
         for (Bowl o : bowls) {
+            if (!o.active) continue;   // 비활성 구체: 어둡게 서 있기만 한다
             if (!o.orb && o.label != null && o.label.isValid() && ft % 10 == 0) {   // 쿨타임 표시
                 long left = o.readyAt - ft;
                 o.label.setText(left > 0 ? "§7" + o.name + "\n§c다시 차오르는 중 §f" + (left + 19) / 20 + "초"
