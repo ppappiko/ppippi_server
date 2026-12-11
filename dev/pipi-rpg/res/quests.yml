@@ -162,8 +162,8 @@ lines:
       chapter: c6
       title: "파수꾼을 마주할 힘"
       giver: "촌장"
-      desc: "깊은 어둠의 파수꾼은 어설픈 힘으로는 상대할 수 없다. 전투력을 200까지 끌어올리면 딥 다크 시티로 가는 길을 알려 주겠네."
-      objectives: ["power 200 | 전투력 200 달성하기"]
+      desc: "깊은 어둠의 파수꾼은 어설픈 힘으로는 상대할 수 없다. 장비를 아이템 레벨 200까지 끌어올리면 딥 다크 시티로 가는 길을 알려 주겠네."
+      objectives: ["itemlevel 200 | 아이템 레벨 200 달성하기"]
       rewards: { items: [deepdark_finder] }
     - id: m_warden
       chapter: c6

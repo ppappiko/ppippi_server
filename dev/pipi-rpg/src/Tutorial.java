@@ -108,7 +108,7 @@ final class Tutorial implements Listener {
             player.sendMessage("튜토리얼 마을에서 받을 수 있어요.");
             return true;
         }
-        int food = Math.clamp(plugin.getConfig().getInt("tutorial.starter-pet-food", 20), 0, 100);
+        int food = Math.clamp(plugin.getConfig().getInt("tutorial.starter-pet-food", 100), 0, 100);
         if (!plugin.grantStarterPet(player, STARTER_PET, food) || !setFlag(player, "starter-pet")) {
             player.sendMessage("바라를 저장하지 못했어요. 잠시 후 다시 시도하세요.");
             return true;

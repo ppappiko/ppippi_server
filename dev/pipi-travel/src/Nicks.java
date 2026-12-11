@@ -13,7 +13,8 @@ import net.neoforged.neoforge.client.event.RenderNameTagEvent;
  */
 final class Nicks {
     private static final String PREFIX = "PIPI_NICKS:";
-    private static volatile Map<String, String> nicks = Map.of();
+    private static final String TITLES = "PIPI_TITLES:";
+    private static volatile Map<String, String> nicks = Map.of(), titles = Map.of();
 
     private Nicks() {}
 
@@ -23,20 +24,21 @@ final class Nicks {
 
     static void receive(ClientChatReceivedEvent.System event) {
         String text = event.getMessage().getString();
-        if (!text.startsWith(PREFIX)) return;
+        boolean title = text.startsWith(TITLES);
+        if (!title && !text.startsWith(PREFIX)) return;
         event.setCanceled(true);
         Map<String, String> m = new HashMap<>();
-        for (String part : text.substring(PREFIX.length()).split(";")) {
+        for (String part : text.substring((title ? TITLES : PREFIX).length()).split(";")) {
             int eq = part.indexOf('=');
-            if (eq > 0 && eq < part.length() - 1) m.put(part.substring(0, eq).trim(), part.substring(eq + 1).trim());
+            if (eq > 0 && eq < part.length() - 1) m.put(part.substring(0, eq).trim(), title ? part.substring(eq + 1) : part.substring(eq + 1).trim());
         }
-        nicks = m;
+        if (title) titles = m; else nicks = m;
     }
 
-    /** Over-head name of players: their nickname. */
+    /** Over-head name of players: 칭호 (PIPI_TITLES, server Extras) + nickname. */
     static void nameTag(RenderNameTagEvent event) {
         if (!(event.getEntity() instanceof Player p)) return;
-        String n = nicks.get(p.getGameProfile().getName());
-        if (n != null) event.setContent(Component.literal(n));
+        String id = p.getGameProfile().getName(), n = nicks.get(id), t = titles.get(id);
+        if (n != null || t != null) event.setContent(Component.literal((t == null ? "" : t) + (n == null ? id : n)));
     }
 }

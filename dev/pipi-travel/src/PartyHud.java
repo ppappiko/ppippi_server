@@ -51,8 +51,21 @@ final class PartyHud {
         if (wasEmpty && !out.isEmpty()) shown = true; // joining a party shows the list
     }
 
+    /** 바닐라 "소셜 상호작용" 키도 기본이 P라 파티 창과 같이 열린다: 둘이 같은 키면 바닐라 쪽을 한 번 풀어 둔다 (설정에서 다시 지정 가능). */
+    private static boolean socialChecked;
+    private static void freeSocialKey(Minecraft client) {
+        if (socialChecked || client.options == null) return;
+        socialChecked = true;
+        KeyMapping social = client.options.keySocialInteractions;
+        if (!social.same(TOGGLE_KEY)) return;
+        social.setKey(InputConstants.UNKNOWN);
+        KeyMapping.resetMapping();
+        client.options.save();
+    }
+
     static void key(ClientTickEvent.Post event) {
         var client = client();
+        freeSocialKey(client);
         if (client.player == null || client.screen != null) { while (TOGGLE_KEY.consumeClick()) { } return; }
         while (TOGGLE_KEY.consumeClick()) client.setScreen(new PartyScreen());
     }

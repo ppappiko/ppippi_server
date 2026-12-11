@@ -133,16 +133,16 @@ final class UpgradeScreen extends ContainerScreen {
             g.drawCenteredString(font,max ? "강화 완료" : "강화 성공 확률 "+(v[2]/10)+"."+(v[2]%10)+"%",368,158,GOLD);
             // 대장장이의 축복 bar
             float gauge = UpgradeFx.gauge(v[3]);
-            g.drawString(font,"대장장이의 축복",228,173,MUTED,false);
-            String blessing = Math.round(gauge)+"% / 100%";
-            g.drawString(font,blessing,508-font.width(blessing),173,CYAN,false);
-            g.fill(227,185,509,193,0xff3d5369);
-            g.fill(228,186,508,192,0xff080f17);
-            int fill = Math.round(280*Math.clamp(gauge,0f,100f)/100f);
+            // 영상처럼 확률 바로 아래 주황 막대 안에 "대장장이의 축복 n.n% / 100%"
+            g.fill(258,170,478,184,0xff3d5369);
+            g.fill(259,171,477,183,0xff080f17);
+            int fill = Math.round(218*Math.clamp(gauge,0f,100f)/100f);
             if (fill > 0) {
-                g.fill(228,186,228+fill,192,gauge >= 100f ? 0xffe9c26a : 0xffc9a25a);
-                g.fill(228,186,228+fill,188,0x55ffffff);
+                g.fillGradient(259,171,259+fill,183,gauge >= 100f ? 0xfff0cf74 : 0xffe0913a,gauge >= 100f ? 0xffc99a3c : 0xffa95f22);
+                g.fill(259,171,259+fill,173,0x55ffffff);
             }
+            String blessing = "대장장이의 축복 "+String.format(java.util.Locale.ROOT,"%.1f",gauge)+"% / 100%";
+            g.drawCenteredString(font,blessing,368,173,0xfff3ead8);
             // materials
             panel(g,226,198,284,62,false);
             int row = 0;

@@ -21,6 +21,8 @@ import java.util.regex.Pattern;
 
 final class ResearchScreen extends ContainerScreen {
     static final String TITLE = "삐삐서버 · 연구소";
+    /** Server slots (PipiLife drawResearch): 0..50 stage list, 51 detail, 52 gold, 53 선택 연구 button (5단계까지 열리면 목록이 51칸을 다 쓴다). */
+    private static final int LIST_SLOTS = 51, START_SLOT = 53;
     private static final int WIDTH = 640, HEIGHT = 348;
     private static final int LIST_X = 19, LIST_Y = 70, LIST_RIGHT = 442, LIST_BOTTOM = 303;
     private static final int VIEW_H = LIST_BOTTOM - LIST_Y;
@@ -93,19 +95,23 @@ final class ResearchScreen extends ContainerScreen {
         } finally {
             g.pose().popPose();
         }
+        if (detailTip != null) g.renderComponentTooltip(font, detailTip, mouseX, mouseY);
     }
+
+    /** 상세 칸에 다 못 그린 제작 재료: 상세 칸에 마우스를 올리면 전체 목록을 툴팁으로 보여 준다. */
+    private List<Component> detailTip;
 
     private List<Block> blocks() {
         List<Block> result = new ArrayList<>();
         int slot = 0;
-        while (slot < 50) {
+        while (slot < LIST_SLOTS) {
             ItemStack marker = menu.getSlot(slot).getItem();
             if (!isMarker(marker)) { slot++; continue; }
             int markerSlot = slot;
             int actionSlot = slot + 1;
             boolean locked = marker.is(Items.IRON_BARS);
             int end = markerSlot + 2;
-            while (end < 50 && !isMarker(menu.getSlot(end).getItem())) end++;
+            while (end < LIST_SLOTS && !isMarker(menu.getSlot(end).getItem())) end++;
             List<Integer> entries = new ArrayList<>(), items = new ArrayList<>();
             for (int i = markerSlot + 2; i < end; i++) {
                 if (menu.getSlot(i).getItem().isEmpty()) continue;
@@ -254,6 +260,7 @@ final class ResearchScreen extends ContainerScreen {
     }
 
     private void drawDetail(GuiGraphics g, double x, double y) {
+        detailTip = null;
         panel(g, 455, 69, 166, 235, 0xFF142333, 0xFF3C5871);
         g.drawString(font, "제작법 상세", 467, 82, BLUE, false);
         ItemStack detail = menu.getSlot(51).getItem();
@@ -261,15 +268,22 @@ final class ResearchScreen extends ContainerScreen {
         if (!detail.isEmpty()) {
             icon(g, detail, 522, 110, 2);
             g.drawCenteredString(font, name(detail), 538, 163, TEXT);
-            int lineY = 181;
-            for (Component line : detail.getOrDefault(DataComponents.LORE, ItemLore.EMPTY).lines()) {
-                String text = ChatFormatting.stripFormatting(line.getString());
-                g.drawString(font, font.plainSubstrByWidth(text, 146), 466, lineY, MUTED, false);
-                lineY += 12;
-                if (lineY > 228) break;
+            // 청사진은 재료가 많아서 줄 간격을 좁혀 더 많이 보이게 하고, 넘치는 건 마우스를 올리면 툴팁으로 전부 보여 준다
+            List<Component> lines = detail.getOrDefault(DataComponents.LORE, ItemLore.EMPTY).lines();
+            int lineY = 176, max = 6;
+            for (int i = 0; i < lines.size() && i < max; i++) {
+                boolean more = i == max - 1 && lines.size() > max;
+                String text = more ? "… 외 " + (lines.size() - max + 1) + "줄 (마우스를 올려 보기)" : ChatFormatting.stripFormatting(lines.get(i).getString());
+                g.drawString(font, font.plainSubstrByWidth(text, 146), 466, lineY, more ? BLUE : MUTED, false);
+                lineY += 10;
+            }
+            if (lines.size() > max && inside(x, y, 455, 69, 166, 165)) {
+                detailTip = new ArrayList<>();
+                detailTip.add(Component.literal(name(detail)));
+                detailTip.addAll(lines);
             }
         }
-        ItemStack action = menu.getSlot(50).getItem();
+        ItemStack action = menu.getSlot(START_SLOT).getItem();
         if (!action.isEmpty()) {
             List<String> costs = lore(action);
             g.drawString(font, "선택 연구 · " + (costs.isEmpty() ? "" : costs.getFirst()), 467, 258, GOLD, false);
@@ -387,7 +401,7 @@ final class ResearchScreen extends ContainerScreen {
         x = localX(x);
         y = localY(y);
         if (button != 0 || moved || Math.abs(x - pressX) > 4 || Math.abs(y - pressY) > 4) return true;
-        if (inside(x, y, 467, 276, 142, 22)) sendClick(50);
+        if (inside(x, y, 467, 276, 142, 22)) sendClick(START_SLOT);
         else if (inside(x, y, 599, 15, 23, 24)) onClose();
         else if (wasDragging && inside(x, y, LIST_X, LIST_Y, LIST_RIGHT - LIST_X, VIEW_H)) {
             double listY = y - LIST_Y + scroll;

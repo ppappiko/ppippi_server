@@ -37,8 +37,12 @@ final class RaidGateScreen extends ContainerScreen {
     static final String TITLE = "깊은 어둠 · 봉인된 비석";
     /** Same window for the 통곡의 비석 (PipiLife RaidSorrow): the art shows the wraith lord (fx_sorrow_* item models) instead of the warden. */
     static final String SORROW_TITLE = "통곡의 왕좌 · 통곡의 비석";
-    static boolean handles(String title) { return TITLE.equals(title) || SORROW_TITLE.equals(title); }
+    /** 경험치 던전 「공허의 탑」: same screen, the boss art is the ender dragon, plus a row of 단계 tabs under the panel (slots 27..31). */
+    static final String VOID_TITLE = "공허의 탑 · 공허의 비석";
+    static boolean handles(String title) { return TITLE.equals(title) || SORROW_TITLE.equals(title) || VOID_TITLE.equals(title); }
     private boolean sorrow() { return SORROW_TITLE.equals(title.getString()); }
+    private boolean voidTower() { return VOID_TITLE.equals(title.getString()); }
+    private static final int TAB_Y = 306, TAB_H = 30;
     private static ItemStack fx(String id) { return new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("pipifacilities", id))); }
     private static final int W = 520, H = 300, ART_W = 356, RX = 362, RW = 152;
     private static final int TEXT = 0xffe6eef6, MUTED = 0xff8fa6b8, GOLD = 0xffe6c588, CYAN = 0xff5ff6ee, LINE = 0xff2a3a46;
@@ -52,9 +56,10 @@ final class RaidGateScreen extends ContainerScreen {
     RaidGateScreen(ChestMenu menu, Inventory inventory, Component title) { super(menu, inventory, title); }
 
     @Override protected void init() {
-        scale = Math.max(.01f, Math.min((width - 18f) / W, (height - 18f) / H));
+        int h = voidTower() ? TAB_Y + TAB_H : H;
+        scale = Math.max(.01f, Math.min((width - 18f) / W, (height - 18f) / h));
         left = (width - W * scale) / 2;
-        top = (height - H * scale) / 2;
+        top = (height - h * scale) / 2;
     }
 
     private ItemStack item(int slot) { return menu.getSlot(slot).getItem(); }
@@ -68,7 +73,12 @@ final class RaidGateScreen extends ContainerScreen {
     }
     private boolean canEnter() { return item(49).is(Items.LIME_DYE); }
 
+    private static LivingEntity dragon;
     private LivingEntity boss() {
+        if (voidTower()) {
+            if (dragon == null || dragon.level() != minecraft.level) dragon = minecraft.level == null ? null : net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.get(net.minecraft.resources.ResourceLocation.parse("pipifacilities:void_dragon")).create(minecraft.level) instanceof LivingEntity made ? made : null;   // 공허의 드래곤 (PipiFacilities model)
+            return dragon;
+        }
         if (boss == null || boss.level() != minecraft.level) boss = minecraft.level == null ? null : EntityType.WARDEN.create(minecraft.level);
         return boss;
     }
@@ -112,12 +122,13 @@ final class RaidGateScreen extends ContainerScreen {
                 e.setYRot(180 + 20 + sway);
                 e.yHeadRot = e.yHeadRotO = 180 + 10 + sway;
                 e.setXRot(-6);
+                if (voidTower()) { e.setXRot(0); e.xRotO = 0; e.setYRot(180 + 38 + sway); e.yRotO = e.getYRot(); }
                 e.tickCount = (int) (t * 20);
                 Quaternionf pose = new Quaternionf().rotateZ((float) Math.PI);
                 Quaternionf cam = new Quaternionf().rotateX((float) Math.toRadians(8));
                 pose.mul(cam);
                 float bob = (float) Math.sin(t * 1.1) * 2f;
-                InventoryScreen.renderEntityInInventory(g, ART_W / 2f, 196 + bob, 64, new Vector3f(), pose, cam, e);
+                InventoryScreen.renderEntityInInventory(g, ART_W / 2f, (voidTower() ? 158 : 196) + bob, voidTower() ? 17 : 64, new Vector3f(), pose, cam, e);
             }
             g.pose().pushPose();
             g.pose().translate(0, 0, 300);
@@ -156,7 +167,7 @@ final class RaidGateScreen extends ContainerScreen {
             ring(g, RX + RW / 2, 51, 30, 1, 0xff3a4a66);
             g.fill(RX + 8, 51, RX + RW / 2 - 38, 52, 0xff5d5038);
             g.fill(RX + RW / 2 + 39, 51, RX + RW - 8, 52, 0xff5d5038);
-            ItemStack stele = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("pipifacilities", sorrow() ? "wailing_stele" : "sealed_stele")));
+            ItemStack stele = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("pipifacilities", voidTower() ? "void_stele" : sorrow() ? "wailing_stele" : "sealed_stele")));
             if (stele.is(Items.AIR)) stele = item(4);
             icon(g, stele, RX + RW / 2 - 18, 33, 2.25f);
             if (hit(x, y, RX + RW / 2 - 30, 21, 60, 60) && !item(4).isEmpty()) tip = item(4);
@@ -194,7 +205,7 @@ final class RaidGateScreen extends ContainerScreen {
             if (ok) {
                 g.fill(RX, 266, RX + RW, 294, hov ? 0xffe2b65e : 0xffa98242);
                 g.fillGradient(RX + 1, 267, RX + RW - 1, 293, hov ? 0xffc79a4c : 0xff9b7436, hov ? 0xff8f6a2c : 0xff6e5020);
-                g.drawCenteredString(font, sorrow() ? plain(item(49)) + "하기" : "입장하기", RX + RW / 2, 276, 0xfffff4dc); // 통곡의 왕좌: "1관문 입장" / "2관문 입장"
+                g.drawCenteredString(font, sorrow() || voidTower() ? plain(item(49)) + "하기" : "입장하기", RX + RW / 2, 276, 0xfffff4dc); // 통곡의 왕좌: "1관문 입장" / "2관문 입장"
             } else {
                 g.fill(RX, 266, RX + RW, 294, 0xff3a4550);
                 g.fillGradient(RX + 1, 267, RX + RW - 1, 293, 0xff222b33, 0xff171e24);
@@ -206,6 +217,23 @@ final class RaidGateScreen extends ContainerScreen {
             g.drawCenteredString(font, "✕", W - 9, 5, cl ? 0xffff8a8a : MUTED);
             // member tooltips
             for (int i = 0; i < cap; i++) if (hit(x, y, RX + 8, 150 + i * 28, RW - 8, 22) && !item(9 + i).isEmpty()) tip = item(9 + i);
+            // 공허의 탑: 단계 tabs under the panel (the selected one glints)
+            if (voidTower()) {
+                int tw = W / 5;
+                for (int i = 0; i < 5; i++) {
+                    ItemStack tab = item(27 + i);
+                    if (tab.isEmpty()) continue;
+                    int tx = i * tw;
+                    boolean sel = tab.hasFoil(), th = hit(x, y, tx + 2, TAB_Y, tw - 4, TAB_H);
+                    g.fill(tx + 2, TAB_Y, tx + tw - 2, TAB_Y + TAB_H, sel ? 0xffe2b65e : th ? 0xff6f5a36 : 0xff2a3a46);
+                    g.fillGradient(tx + 3, TAB_Y + 1, tx + tw - 3, TAB_Y + TAB_H - 1, sel ? 0xff4a3a1c : 0xff16222b, sel ? 0xff2c220f : 0xff0b131a);
+                    g.renderItem(tab, tx + 8, TAB_Y + 7);
+                    g.drawString(font, plain(tab), tx + 28, TAB_Y + 5, sel ? GOLD : TEXT, false);
+                    List<String> tl = lore(tab);
+                    g.drawString(font, font.plainSubstrByWidth(tl.isEmpty() ? "" : tl.getFirst(), tw - 32), tx + 28, TAB_Y + 17, MUTED, false);
+                    if (th) tip = tab;
+                }
+            }
         } finally { g.pose().popPose(); }
         if (!tip.isEmpty()) g.renderTooltip(font, tip, mx, my);
     }
@@ -271,6 +299,11 @@ final class RaidGateScreen extends ContainerScreen {
         double x = (mx - left) / scale, y = (my - top) / scale;
         if (hit(x, y, RX, 266, RW, 28) && canEnter()) click(49);
         else if (hit(x, y, W - 16, 2, 14, 14)) onClose();
+        else if (voidTower() && y >= TAB_Y && y < TAB_Y + TAB_H) {   // 단계 tab: the server re-fills the menu for that 단계 (not a one-shot click)
+            int i = (int) (x / (W / 5));
+            if (i >= 0 && i < 5 && !item(27 + i).isEmpty() && minecraft != null && minecraft.getConnection() != null)
+                minecraft.getConnection().send(new ServerboundContainerClickPacket(menu.containerId, menu.getStateId(), 27 + i, 0, ClickType.PICKUP, menu.getCarried().copy(), Int2ObjectMaps.emptyMap()));
+        }
         return true;
     }
     @Override public boolean keyPressed(int key, int scan, int mods) {

@@ -105,6 +105,6 @@ if (process.argv.includes("--food")) {
 } else if (process.argv.includes("--tier4")) {
   // tier 4 items: dev/art/tier4/*.png -> mod texture dir, plus the drawn 워든의 영혼석 (spawn-egg style)
   const t4 = path.join(here, "tier4"), modDst = path.resolve(here, "../pipi-facilities/assets/pipifacilities/textures/item");
-  for (const n of ["amber", "amber_ingot", "redwood_log", "redwood_plank", "cabbage", "ranch_blueprint", "vitality_crystal"]) convert(n + ".png", n, t4, modDst);
+  for (const n of ["redwood_log", "redwood_plank", "cabbage", "ranch_blueprint", "vitality_crystal"]) convert(n + ".png", n, t4, modDst);
   await import("./make-soul-eggs.mjs");   // 워든 / 비탄의 군주 영혼석 (face spawn eggs)
 } else for (const n of ["plank", "plate", "reinforced_plank", "coated_plank", "repair_kit"]) convert(n + ".png", n);

@@ -62,16 +62,24 @@ final class TownSystems implements Listener {
         if (m.hasEnchants()) return true;
         return m instanceof org.bukkit.inventory.meta.EnchantmentStorageMeta s && s.hasStoredEnchants();
     }
-    /** Diamond pickaxes come only from the forge (대장간): the vanilla crafting recipe gives nothing. */
+    /** 바닐라 제작대로 만들 수 없는 아이템 (config crafting.blocked, 아이템 id 목록). 기본: 다이아몬드 곡괭이 (대장간 전용). */
+    private boolean craftBlocked(ItemStack result) {
+        if (result == null) return false;
+        List<String> list = plugin.getConfig().getStringList("crafting.blocked");
+        if (list.isEmpty()) list = List.of("DIAMOND_PICKAXE");
+        String id = result.getType().name(), key = result.getType().getKey().toString();
+        for (String b : list) if (b.equalsIgnoreCase(id) || b.equalsIgnoreCase(key) || ("minecraft:" + b).equalsIgnoreCase(key)) return true;
+        return false;
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST)
     public void noDiamondPickaxeCraft(org.bukkit.event.inventory.PrepareItemCraftEvent event) {
-        var result = event.getInventory().getResult();
-        if (result != null && result.getType() == Material.DIAMOND_PICKAXE) event.getInventory().setResult(null);
+        if (craftBlocked(event.getInventory().getResult())) event.getInventory().setResult(null);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
     public void noDiamondPickaxeCraft(org.bukkit.event.inventory.CraftItemEvent event) {
-        if (event.getRecipe().getResult().getType() == Material.DIAMOND_PICKAXE) event.setCancelled(true);
+        if (craftBlocked(event.getRecipe().getResult())) event.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
@@ -317,6 +325,11 @@ final class TownSystems implements Listener {
                 player.getWorld().dropItemNaturally(player.getLocation(), extra).setOwner(player.getUniqueId());
             return tell(player, "비탄의 군주 영혼석 5개를 지급했습니다.");
         }
+        if (args.length == 2 && args[1].equals("ahamkara_soul_stone")) {
+            for (ItemStack extra : player.getInventory().addItem(ahamkaraSoulStoneItem(5)).values())
+                player.getWorld().dropItemNaturally(player.getLocation(), extra).setOwner(player.getUniqueId());
+            return tell(player, "아함카라의 영혼석 5개를 지급했습니다.");
+        }
         if (args.length == 2 && args[1].equals("warp_stone_blueprint")) {
             ItemStack bp = plugin.warpBlueprint();
             if (bp == null) return tell(player, "워프석 청사진 아이템을 불러오지 못했습니다.");
@@ -383,6 +396,22 @@ final class TownSystems implements Listener {
         return item;
     }
 
+    /** 최대 내구도. 모드 도구(곡괭이·몽둥이·활·낚싯대 등)는 아이템 기본값에만 들어 있어서 Bukkit이 0으로 읽는다: 그럴 땐 서버 아이템에서 직접 읽는다. */
+    /** 아이템 종류 본래의 최대 내구도 (인챈트로 덧붙인 값 제외). 모드 아이템은 Material 값이 0이라 새 아이템의 기본 값을 읽는다. */
+    static int baseDurability(ItemStack item) { return maxDurability(new ItemStack(item.getType()), null); }
+
+    static int maxDurability(ItemStack item, org.bukkit.inventory.meta.Damageable meta) {
+        if (meta != null && meta.hasMaxDamage()) return meta.getMaxDamage();
+        int max = item.getType().getMaxDurability();
+        if (max > 0) return max;
+        try {
+            Class<?> craft = Class.forName(Bukkit.getServer().getClass().getPackage().getName() + ".inventory.CraftItemStack");
+            Object nms = craft.getMethod("asNMSCopy", ItemStack.class).invoke(null, item);
+            Object v = nms.getClass().getMethod("getMaxDamage").invoke(nms);
+            return v instanceof Integer i ? i : 0;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) { return 0; }
+    }
+
     @EventHandler(ignoreCancelled = true)
     public void useRepairKit(InventoryClickEvent event) {
         if (!(event.getWhoClicked() instanceof Player player)
@@ -394,7 +423,7 @@ final class TownSystems implements Listener {
             .has(gearKey("repair_kit"), PersistentDataType.BYTE)) return;
         ItemStack current = event.getCurrentItem();
         if (current == null || !(current.getItemMeta() instanceof org.bukkit.inventory.meta.Damageable damage)) return;
-        int max = damage.hasMaxDamage() ? damage.getMaxDamage() : current.getType().getMaxDurability();
+        int max = maxDurability(current, damage);
         if (max <= 0) return;
         event.setCancelled(true);
         if (damage.getDamage() <= 0) return;
@@ -691,6 +720,9 @@ final class TownSystems implements Listener {
     private static Ingredient cabbageSeed(int count) { return modItem("cabbage_seed", "양배추 씨앗", count); }
     private static Ingredient cabbage(int count) { return modItem("cabbage", "양배추", count); }
     private static Ingredient vitalityCrystal(int count) { return modItem("vitality_crystal", "활력의 결정체", count); }
+    private static Ingredient redJade(int count) { return modItem("red_jade", "홍옥석", count); }
+    private static Ingredient redJadeIngot(int count) { return modItem("red_jade_ingot", "홍옥석 주괴", count); }
+    private static Ingredient redwoodReinforced(int count) { return modItem("redwood_reinforced_plank", "홍서나무 덧댄 판자", count); }
     private static Ingredient advancedBlueprint(int count) { return modItem("advanced_blueprint_paper", "중급 도면", count); }
     /** A leveled (PDC facility_level == level) lumber blueprint. */
     private static Ingredient leveledLumberBlueprint(int level, int count) {
@@ -713,7 +745,8 @@ final class TownSystems implements Listener {
         if (recipe.station() != null) return 600;
         int tier = 0;
         for (Ingredient ingredient : recipe.inputs()) {
-            if (ingredient.modId() != null && ingredient.modId().startsWith("amber")) { tier = 3; continue; }
+            if (ingredient.modId() != null && ingredient.modId().startsWith("red_jade")) { tier = 4; continue; }
+            if (ingredient.modId() != null && ingredient.modId().startsWith("amber")) { tier = Math.max(tier, 3); continue; }
             int t = switch (ingredient.material()) {
                 case DIAMOND -> 2;
                 case IRON_INGOT, RAW_IRON, IRON_NUGGET -> 1;
@@ -722,7 +755,7 @@ final class TownSystems implements Listener {
             if ("coated_plank".equals(ingredient.tag())) t = 2;
             tier = Math.max(tier, t);
         }
-        return tier == 3 ? 20 : tier == 2 ? 10 : tier == 1 ? 5 : 2;
+        return tier == 4 ? 30 : tier == 3 ? 20 : tier == 2 ? 10 : tier == 1 ? 5 : 2;
     }
 
     /** Upgrade price of a producer facility (or the pet storage); null keeps the legacy gold-only price. */
@@ -736,6 +769,8 @@ final class TownSystems implements Listener {
             case FARM -> new UpgradeCost(List.of(raw(Material.WHEAT_SEEDS, "씨앗", 60), steel(20), planks(40)), 20_000);
             case AMBER_QUARRY -> new UpgradeCost(List.of(amber(45), redwoodLog(90)), 750_000);
             case CABBAGE_FARM -> new UpgradeCost(List.of(cabbageSeed(60), amberIngot(40), redwoodLog(120)), 750_000);
+            case RED_JADE_QUARRY -> new UpgradeCost(List.of(redJade(45), redwoodReinforced(40)), 1_500_000);      // 5티어: 임시 값
+            case CHILI_FARM -> new UpgradeCost(List.of(redJadeIngot(40), redwoodReinforced(40)), 1_500_000);      // 5티어: 임시 값
             case REDWOOD_LUMBER -> new UpgradeCost(List.of(amberIngot(30), redwoodLog(120)), 750_000);
             case PET_STORAGE -> level <= 1
                 ? new UpgradeCost(List.of(raw(Material.IRON_INGOT, "철 주괴", 30), steel(20), raw(Material.OAK_LOG, "참나무 원목", 60)), 40_000)
@@ -774,6 +809,18 @@ final class TownSystems implements Listener {
     }
 
     private static final Map<String, Recipe> RECIPES = Map.ofEntries(
+        // ---- 5티어 (홍옥석): 재료는 전부 임시 값
+        Map.entry("red_jade_ingot", new Recipe(List.of(redJade(4)), null)),
+        Map.entry("courage_crystal", new Recipe(List.of(vitalityCrystal(2), raw(Material.DIAMOND, "다이아몬드", 50), redJade(20)), null)),
+        Map.entry("redwood_reinforced_plank", new Recipe(List.of(steel(2), redwoodPlank(3)), null)),
+        Map.entry("red_jade_quarry", new Recipe(List.of(redJadeIngot(30), redwoodReinforced(20), advancedBlueprint(1)), Facility.RED_JADE_QUARRY)),
+        Map.entry("chili_farm", new Recipe(List.of(redJadeIngot(20), redwoodReinforced(20), advancedBlueprint(1)), Facility.CHILI_FARM)),
+        Map.entry("fishing_camp", new Recipe(List.of(redJadeIngot(15), redwoodReinforced(20), advancedBlueprint(1)), Facility.FISHING_CAMP)),
+        Map.entry("search_camp", new Recipe(List.of(redJadeIngot(15), redwoodReinforced(20), advancedBlueprint(1)), Facility.SEARCH_CAMP)),
+        Map.entry("transport_box", new Recipe(List.of(redJadeIngot(10), redwoodReinforced(15), advancedBlueprint(1)), Facility.TRANSPORT_BOX)),
+        Map.entry("red_jade_club", new Recipe(List.of(redJadeIngot(4)), null)),
+        Map.entry("red_jade_trap", new Recipe(List.of(redJade(20), amber(10), raw(Material.IRON_INGOT, "철 주괴", 20), redwoodLog(20)), null)),
+        // ----
         Map.entry("amber_ingot", new Recipe(List.of(amber(4)), null)),
         Map.entry("redwood_plank", new Recipe(List.of(redwoodLog(4)), null)),
         Map.entry("amber_club", new Recipe(List.of(amberIngot(4)), null)),
@@ -823,6 +870,11 @@ final class TownSystems implements Listener {
             case "amber_club" -> taggedItem(key, "호박석 몽둥이");
             case "diamondtrap" -> plugin.trapItem(2);
             case "amber_trap" -> plugin.trapItem(3);
+            case "red_jade_trap" -> plugin.trapItem(4);
+            case "red_jade_ingot" -> taggedItem(key, "홍옥석 주괴");
+            case "courage_crystal" -> taggedItem(key, "용기의 결정체");
+            case "redwood_reinforced_plank" -> taggedItem(key, "홍서나무 덧댄 판자");
+            case "red_jade_club" -> taggedItem(key, "홍옥석 몽둥이");
             case "vitality_crystal" -> taggedItem(key, "활력의 결정체");
             case "basictrap" -> plugin.trapItem(0);
             case "club" -> taggedItem(key,"몽둥이");
@@ -906,7 +958,7 @@ final class TownSystems implements Listener {
             lore.add((have >= ingredient.count() ? "§a" : "§c") + ingredient.label()
                 + " " + have + "/" + ingredient.count());
         }
-        lore.add("제작 시간 " + PipiLife.formatSeconds(craftMillis(key, Math.max(1, plugin.craftLevel(player)))) + "초");
+        lore.add("제작 시간 " + PipiLife.formatSeconds(craftEach(player, key)) + "초");
         if (!learned(player, key)) lore.add("§c연구소에서 해금 필요");
         meta.setLore(lore);
         meta.getPersistentDataContainer().set(new NamespacedKey(plugin,"craft_recipe"),PersistentDataType.STRING,key);
@@ -929,7 +981,7 @@ final class TownSystems implements Listener {
     }
 
     /** Custom item built from its PipiFacilities mod material (no vanilla base, no CustomModelData). */
-    private ItemStack taggedItem(String key, String label) {
+    ItemStack taggedItem(String key, String label) {
         Material mod = ModItems.forTag(key);
         if (mod == null) throw new IllegalArgumentException("모드 아이템이 아닌 태그: " + key);
         return taggedItem(mod, key, label);
@@ -1038,8 +1090,48 @@ final class TownSystems implements Listener {
                 job.size() >= 6 ? Long.parseLong(job.get(4)) : 0,
                 job.size() >= 6 ? Integer.parseInt(job.get(5)) : 0);
             if (value.count < 1 || value.count > MAX_CRAFT_BATCH || value.claimed < 0
-                || value.claimed >= value.count || value.interval < 0) throw new IllegalArgumentException();
+                || value.claimed > value.count || value.interval < 0) throw new IllegalArgumentException();
             return value;
+        }
+    }
+
+    /** Every item of the order was handed over; it only stays so the station can show 0 left until 제작 완료 is pressed again. */
+    static boolean craftTaken(List<String> job) {
+        try { CraftJob c = CraftJob.read(job); return c.claimed() >= c.count(); }
+        catch (IllegalArgumentException ex) { return false; }
+    }
+
+    /** Effective ms per item for the pet at the station the player uses (빛나는 개체 20% faster). */
+    private long craftEach(Player player, String recipe) {
+        long each = craftMillis(recipe, Math.max(1, plugin.craftLevel(player)));
+        return plugin.craftShiny(player) ? Math.max(1000L, Math.round(each / (1 + PipiLife.SHINY_SPEED))) : each;
+    }
+
+    /** 제작 취소: finished items are handed over, the materials of everything unfinished come back (what does not fit drops at the player's feet). */
+    void cancelCraft(Player player) {
+        String key = plugin.processKey(player);
+        List<String> job = plugin.data().getStringList(key);
+        if (job.size() < 3 || !RECIPES.containsKey(job.get(0)) || !plugin.atCraftStation(player)) return;
+        CraftJob c;
+        try { c = CraftJob.read(job); } catch (IllegalArgumentException ex) { tell(player, "저장된 제작 주문이 잘못됐습니다."); return; }
+        int done = completedCrafts(pausedAt(job) > 0 ? pausedAt(job) : System.currentTimeMillis(), c.ready(), c.interval(), c.count());
+        if (done >= c.count()) { tell(player, "이미 완성됐습니다. 제작 완료를 눌러 받으세요."); return; }
+        if (!plugin.store(key, null)) { tell(player, "제작 취소를 저장하지 못했습니다."); return; }
+        plugin.data().set(key + "-hpause", null);
+        give(player, recipeOutput(job.get(0)), Math.max(0, done - c.claimed()));
+        for (Ingredient in : RECIPES.get(job.get(0)).inputs())
+            give(player, in.level() > 0 ? plugin.stationItem(Facility.LUMBER, in.level()) : smeltStack(in, 1), in.count() * (c.count() - done));
+        if (done > c.claimed()) plugin.tutorialCrafted(player, job.get(0));
+        tell(player, "제작을 취소하고 남은 재료를 돌려받았습니다.");
+    }
+
+    private void give(Player player, ItemStack item, int amount) {
+        while (amount > 0) {
+            ItemStack stack = item.clone();
+            stack.setAmount(Math.min(amount, stack.getMaxStackSize()));
+            amount -= stack.getAmount();
+            for (ItemStack rest : player.getInventory().addItem(stack).values())
+                player.getWorld().dropItemNaturally(player.getLocation(), rest).setOwner(player.getUniqueId());
         }
     }
 
@@ -1182,6 +1274,7 @@ final class TownSystems implements Listener {
         CraftJob progress;
         try { progress = CraftJob.read(job); }
         catch (IllegalArgumentException ex) { return tell(player, "저장된 제작 주문이 잘못됐습니다."); }
+        if (progress.claimed() >= progress.count()) { plugin.store(key, null); return true; }   // 다 받은 뒤 한 번 더 누르면 초기화
         int completed = completedCrafts(pausedAt(job) > 0 ? pausedAt(job) : System.currentTimeMillis(), progress.ready(), progress.interval(), progress.count());
         if (completed <= progress.claimed()) return tell(player, "아직 수령할 수 있는 제작품이 없습니다.");
         ItemStack output = job.size() >= 3 ? recipeOutput(job.get(0)) : saleItem(job.get(0));
@@ -1208,7 +1301,7 @@ final class TownSystems implements Listener {
             if (take == 0) return tell(player, "가방에 빈 칸이 더 필요합니다.");
         }
         int claimed = progress.claimed() + take;
-        Object next = claimed == progress.count() ? null : List.of(job.get(0), job.get(1), job.get(2),
+        Object next = claimed == progress.count() && job.size() < 3 ? null : List.of(job.get(0), job.get(1), job.get(2),
             Integer.toString(progress.count()), Long.toString(progress.interval()), Integer.toString(claimed), Long.toString(pausedAt(job)));
         if (!plugin.store(key, next)) return tell(player, "가공 상태를 저장하지 못했습니다.");
         plugin.tutorialCrafted(player, job.get(0));
@@ -1223,6 +1316,23 @@ final class TownSystems implements Listener {
             }
         }
         return true;
+    }
+
+    /** 운반상자: hands finished crafts one by one to the sink. Returns null when nothing moved, else the new job (a fully emptied order waits for 제작 완료). */
+    List<String> carryCraft(List<String> job, long now, java.util.function.Predicate<ItemStack> sink) {
+        if (!RECIPES.containsKey(job.get(0))) return null;
+        CraftJob progress;
+        try { progress = CraftJob.read(job); } catch (IllegalArgumentException ex) { return null; }
+        int done = completedCrafts(pausedAt(job) > 0 ? pausedAt(job) : now, progress.ready(), progress.interval(), progress.count()), claimed = progress.claimed();
+        while (claimed < done) {
+            ItemStack output = recipeOutput(job.get(0));
+            output.setAmount(1);
+            if (!sink.test(output)) break;
+            claimed++;
+        }
+        if (claimed == progress.claimed()) return null;
+        return List.of(job.get(0), job.get(1), job.get(2),
+            Integer.toString(progress.count()), Long.toString(progress.interval()), Integer.toString(claimed), Long.toString(pausedAt(job)));
     }
 
     private boolean process(Player player, String[] args) {
@@ -1244,13 +1354,13 @@ final class TownSystems implements Listener {
         if (!plugin.atCraftStation(player)) return tell(player, "내 기본 작업대에서 펫에게 가공을 주문하세요.");
         int level = plugin.craftLevel(player);
         if (level == 0) return tell(player, "가공 적성이 있는 펫을 먼저 배치하세요.");
-        if (!job.isEmpty()) return tell(player, "기존 주문부터 수령하세요.");
+        if (!job.isEmpty() && !craftTaken(job)) return tell(player, "기존 주문부터 수령하세요.");
         if (!learned(player, recipe)) return tell(player, "마을 연구소에서 먼저 레시피를 해금하세요.");
         List<Ingredient> inputs = new ArrayList<>();
         for (Ingredient unit : RECIPES.get(recipe).inputs())
             inputs.add(new Ingredient(unit.material(), unit.tag(), unit.label(), unit.count() * count, unit.modId(), unit.level())); // keep modId: mod items (호박석 ...) match by it
         if (lacks(player, 0, inputs, true)) return true;
-        long each = craftMillis(recipe, level);
+        long each = craftEach(player, recipe);
         long duration = each * count;
         if (!plugin.startCraft(player, recipe, System.currentTimeMillis() + duration, count, each))
             return tell(player, "배치된 펫이 일할 수 없는 상태입니다. 작업 중에는 1분마다 포만감이 펫 적성 Lv.1 3, Lv.2 6, Lv.3 12 줄어듭니다.");
@@ -1319,7 +1429,7 @@ final class TownSystems implements Listener {
     private OreCore oreCore(Block block) {
         if (!plugin.isWildOverworld(block.getWorld().getName())) return null; // wild world
         return switch (block.getType()) {
-            case IRON_ORE, DEEPSLATE_IRON_ORE -> new OreCore("iron_core", "철 코어", CORE_CHANCE);
+            case IRON_ORE, DEEPSLATE_IRON_ORE -> new OreCore("iron_core", "철 코어", CORE_CHANCE + 2);   // 철 코어는 +2% (테스트 피드백: 캐기 힘듦)
             case DIAMOND_ORE, DEEPSLATE_DIAMOND_ORE -> new OreCore("diamond_core", "다이아몬드 코어", CORE_CHANCE);
             default -> null;
         };
@@ -1383,28 +1493,36 @@ final class TownSystems implements Listener {
         List.of("plate", "lumber", "mine", "hammer", "ironclub", "irontrap", "farm", "craft", "reinforced_plank"),
         List.of("feeder", "diamondclub", "diamondtrap", "pet_market", "diamondmine", "blue_diamond", "coated_plank"),
         List.of("amber_ingot", "amber_trap", "amber_club", "amber_quarry", "cabbage_farm",
-            "redwood_lumber", "cooking_table", "ranch", "vitality_crystal", "redwood_plank"));
+            "redwood_lumber", "cooking_table", "ranch", "vitality_crystal", "redwood_plank"),
+        List.of("red_jade_ingot", "courage_crystal", "redwood_reinforced_plank", "red_jade_quarry", "chili_farm",
+            "fishing_camp", "search_camp", "transport_box", "red_jade_club", "red_jade_trap"));
     /** 연구 entries whose 제작법 is not implemented yet: skipped by the craft catalog until a recipe exists. */
     private static final java.util.Set<String> PLANNED = java.util.Set.of();
-    /** Mod item id backing each tier-4 research icon (cooking_table uses the craft station blueprint instead). */
+    /** Mod item id backing each tier-4 / tier-5 facility research icon (cooking_table uses the craft station blueprint instead). */
     private static final Map<String, String> TIER4_MOD = Map.ofEntries(
         Map.entry("amber_ingot", "amber_ingot"), Map.entry("amber_trap", "amber_trap"),
         Map.entry("amber_club", "amber_club"), Map.entry("amber_quarry", "amber"),
         Map.entry("cabbage_farm", "cabbage"), Map.entry("redwood_lumber", "redwood_log"),
         Map.entry("ranch", "ranch_blueprint"), Map.entry("vitality_crystal", "vitality_crystal"),
-        Map.entry("redwood_plank", "redwood_plank"));
+        Map.entry("redwood_plank", "redwood_plank"),
+        Map.entry("red_jade_quarry", "red_jade"), Map.entry("chili_farm", "chili"), Map.entry("fishing_camp", "fishing_camp_blueprint"),
+        Map.entry("search_camp", "search_camp_blueprint"), Map.entry("transport_box", "transport_box_blueprint"));
     private static final Map<String, String> TIER4_LABEL = Map.ofEntries(
         Map.entry("amber_ingot", "호박석 주괴"), Map.entry("amber_trap", "호박석 포획틀"),
         Map.entry("amber_club", "호박석 몽둥이"), Map.entry("amber_quarry", "호박석 채석장"),
         Map.entry("cabbage_farm", "양배추 농장"), Map.entry("redwood_lumber", "홍서나무 벌목장"),
         Map.entry("cooking_table", "조리대"), Map.entry("ranch", "목장"),
-        Map.entry("vitality_crystal", "활력의 결정체"), Map.entry("redwood_plank", "홍서나무 판자"));
+        Map.entry("vitality_crystal", "활력의 결정체"), Map.entry("redwood_plank", "홍서나무 판자"),
+        Map.entry("red_jade_quarry", "홍옥석 채석장"), Map.entry("chili_farm", "고추밭"), Map.entry("fishing_camp", "낚시캠프"),
+        Map.entry("search_camp", "수색캠프"), Map.entry("transport_box", "운반상자"));
     private static final Map<String, Material> TIER4_FALLBACK = Map.ofEntries(
         Map.entry("amber_ingot", Material.GOLD_INGOT), Map.entry("amber_trap", Material.IRON_BARS),
         Map.entry("amber_club", Material.STICK), Map.entry("amber_quarry", Material.AMETHYST_SHARD),
         Map.entry("cabbage_farm", Material.CARROT), Map.entry("redwood_lumber", Material.OAK_LOG),
         Map.entry("ranch", Material.PAPER), Map.entry("vitality_crystal", Material.AMETHYST_SHARD),
-        Map.entry("redwood_plank", Material.OAK_PLANKS));
+        Map.entry("redwood_plank", Material.OAK_PLANKS),
+        Map.entry("red_jade_quarry", Material.REDSTONE), Map.entry("chili_farm", Material.BEETROOT), Map.entry("fishing_camp", Material.PAPER),
+        Map.entry("search_camp", Material.PAPER), Map.entry("transport_box", Material.PAPER));
     static final java.util.Set<Integer> CRAFT_RESERVED=java.util.Set.of(0,9,10,18,19,27,28,36,37,45,46,47,38,13,16,21,22,23,25,31,32,34,49);
     static final int[] CATALOG_SLOTS=java.util.stream.IntStream.range(0,54).filter(i->!CRAFT_RESERVED.contains(i)).toArray();
     static final List<String> CATALOG=buildCraftCatalog();
@@ -1465,12 +1583,14 @@ final class TownSystems implements Listener {
         return plugin.data().getBoolean(user(player) + ".research." + key);
     }
 
-    static int researchPrice(int stage) { return stage * 10_000; } // random research; selected research = 5x
+    static int researchPrice(int stage) { return stage == 5 ? 500_000 : stage * 10_000; } // random research
+    static int selectPrice(int stage) { return researchPrice(stage) / 5 * 7; } // selected research: 랜덤의 1.4배 (5티어 50만:70만과 같은 비율, 전에는 5배)
     static int openingPrice(int stage) {
         return switch (stage) {
             case 2 -> 10_000;
             case 3 -> 50_000;
             case 4 -> 100_000;
+            case 5 -> 1_000_000;
             default -> 0;
         };
     }
@@ -1496,6 +1616,22 @@ final class TownSystems implements Listener {
         return item;
     }
 
+    private static Ingredient ahamkaraSoulStone(int count) {
+        return tagged(Material.PAPER, "ahamkara_soul_stone", "아함카라의 영혼석", count);
+    }
+
+    /** 아함카라의 영혼석 (mod item) with the plugin tag: 5티어 연구 개방 재료. 아직 얻는 곳은 없고 관리자 지급만 된다. */
+    private ItemStack ahamkaraSoulStoneItem(int count) {
+        Material mod = ModItems.byIdOrNull("ahamkara_soul_stone");
+        ItemStack item = plugin.statusIcon(mod != null ? mod : Material.PAPER, "아함카라의 영혼석",
+            "아함카라를 처치하면 얻는 영혼석", "5티어 연구 개방 재료");
+        var meta = item.getItemMeta();
+        meta.getPersistentDataContainer().set(processed, PersistentDataType.STRING, "ahamkara_soul_stone");
+        item.setItemMeta(meta);
+        item.setAmount(count);
+        return item;
+    }
+
     /** 비탄의 군주 영혼석 (mod item, 통곡의 왕좌 3관문 보상) with the plugin tag. */
     private ItemStack sorrowSoulStoneItem(int count) {
         Material mod = ModItems.byIdOrNull("sorrow_soul_stone");
@@ -1510,7 +1646,7 @@ final class TownSystems implements Listener {
 
     /** Extra items required to unlock a stage (the real item stacks shown on the locked panel). */
     private static List<Ingredient> unlockRequirements(int stage) {
-        return stage == 4 ? List.of(wardenSoulStone(5)) : List.of();
+        return stage == 4 ? List.of(wardenSoulStone(5)) : stage == 5 ? List.of(ahamkaraSoulStone(5)) : List.of();
     }
 
     private int openStage(Player player) {
@@ -2036,8 +2172,8 @@ final class TownSystems implements Listener {
         plugin.getServer().getScheduler().runTask(plugin, () -> {
             if (!player.isOnline() || !town(player) || player.getOpenInventory().getTopInventory().getHolder() != menu) return;
             if (menu.research) {
-                if (!plugin.nearFacility(player, Facility.RESEARCH) || slot == 53) { player.closeInventory(); return; }
-                if (slot == 50) {
+                if (!plugin.nearFacility(player, Facility.RESEARCH)) { player.closeInventory(); return; }
+                if (slot == RESEARCH_START_SLOT) {
                     directResearch(player,menu.stage,menu.selection);
                     if(player.getOpenInventory().getTopInventory().getHolder()==menu)openSmith(player,true,menu.stage,menu.selection);
                     return;
@@ -2077,6 +2213,8 @@ final class TownSystems implements Listener {
         if (event.getView().getTopInventory().getHolder() instanceof SmithMenu) event.setCancelled(true);
     }
 
+    /** 연구소 창 칸: 0~50 단계 목록 (5단계까지 모두 열면 51칸을 꽉 채운다), 51 상세, 52 골드, 53 선택 연구. PipiTravel ResearchScreen과 같아야 한다. */
+    private static final int RESEARCH_START_SLOT = 53;
     private void drawResearch(Player player, SmithMenu menu) {
         Inventory inventory = menu.inventory;
         int opened = openStage(player);
@@ -2125,6 +2263,7 @@ final class TownSystems implements Listener {
         lore.add(researchStatus(player, key, selStage, opened));
         if (key.equals("vitality_crystal")) lore.add("0티어 장비 강화 재료");
         Recipe recipe = RECIPES.get(key);
+        if (recipe != null && recipe.station() != null && recipe.station().comingSoon()) lore.add("§e기능 준비 중 (설치 불가)");
         if (key.startsWith("smith_tier_")) {
             lore.add("검 · 활 · 지팡이 · 방어구 제작 해금");
             if (key.equals("smith_tier_2")) lore.add("도구 탭에 다이아몬드 곡괭이 추가");
@@ -2136,18 +2275,17 @@ final class TownSystems implements Listener {
         meta.setLore(lore);
         detail.setItemMeta(meta);
         inventory.setItem(51, detail);
-        if (researchable(key) && !learned(player, key) && selStage <= opened) inventory.setItem(50,
-            plugin.statusIcon(Material.ENCHANTED_BOOK, "연구 시작", fmt(researchPrice(selStage) * 5L) + "골드"));
+        if (researchable(key) && !learned(player, key) && selStage <= opened) inventory.setItem(RESEARCH_START_SLOT,
+            plugin.statusIcon(Material.ENCHANTED_BOOK, "연구 시작", fmt(selectPrice(selStage)) + "골드"));
         inventory.setItem(52, plugin.statusIcon(Material.GOLD_INGOT, "보유 골드 " + fmt(gold(player).getScore()),
             "선택한 제작법의 상세 정보는 위 아이콘에 마우스를 올려 확인하세요."));
-        inventory.setItem(53, plugin.statusIcon(Material.BARRIER, "닫기"));
     }
 
     private void directResearch(Player player,int stage,int selection) {
         if(stage<1||stage>openStage(player)||!plugin.nearFacility(player,Facility.RESEARCH))return;
         String key=RESEARCH_STAGES.get(stage-1).get(selection);
         if(learned(player,key)||!researchable(key))return;
-        int cost=researchPrice(stage)*5;Score score=gold(player);
+        int cost=selectPrice(stage);Score score=gold(player);
         if(lacks(player,cost,List.of(),false))return;
         if(!plugin.store(user(player)+".research."+key,true)){tell(player,"연구 저장에 실패했습니다.");return;}
         plugin.questCount(player,"research");
@@ -2188,7 +2326,10 @@ final class TownSystems implements Listener {
         }
         plugin.questCount(player, "research");
         score.setScore(score.getScore() - cost);
-        tell(player, "연구 완료 · " + researchIcon(player, key).getItemMeta().getDisplayName());
+        String got = researchIcon(player, key).getItemMeta().getDisplayName();
+        tell(player, "§d[연구소] §f랜덤 연구 결과: §e" + got + " §f제작법이 풀렸습니다!");
+        player.sendTitle("§d연구 완료", "§e" + got + " §f해금", 5, 50, 15);
+        player.playSound(player.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, .8f, 1.2f);
     }
 
     private Ingredient plates(int count) { return tagged(Material.IRON_NUGGET, "plate", "강철", count); }
@@ -2388,7 +2529,7 @@ final class TownSystems implements Listener {
             stats.add(labels[i] + " " + String.format(Locale.ROOT, i == 5 ? "%.3f" : "%.2f", value));
         }
         if (meta instanceof org.bukkit.inventory.meta.Damageable damageable && !CombatStats.eligible(item))
-            stats.add("최대 내구도 " + (damageable.hasMaxDamage() ? damageable.getMaxDamage() : item.getType().getMaxDurability()));
+            stats.add("최대 내구도 " + maxDurability(item, damageable));
         stats.add("인챈트 슬롯 " + gearValue(item, "lines", 3));
         return stats;
     }
@@ -2496,8 +2637,11 @@ final class TownSystems implements Listener {
             }
             if (meta instanceof org.bukkit.inventory.meta.Damageable damageable) {
                 int durability = (int) pickSum(enchantLines, "dura");
-                damageable.setMaxDamage(durability > 0 ? item.getType().getMaxDurability() + durability : null);
-                damageable.setDamage(Math.min(damageable.getDamage(), item.getType().getMaxDurability() + durability - 1));
+                int base = baseDurability(item);   // Material 값만 쓰면 모드 곡괭이는 0 → 최대 내구도가 인챈트 값(1~8)이 되어 한 번 쓰면 부서졌다
+                if (base > 0) {
+                    damageable.setMaxDamage(durability > 0 ? base + durability : null);
+                    damageable.setDamage(Math.clamp(damageable.getDamage(), 0, base + durability - 1));
+                }
             }
             if (pickSum(enchantLines, "glow") > 0) meta.setEnchantmentGlintOverride(true);
             else if (meta.hasEnchantmentGlintOverride()) meta.setEnchantmentGlintOverride(null);
@@ -3050,7 +3194,7 @@ final class TownSystems implements Listener {
         }
         String tag = pdc.get(processed, PersistentDataType.STRING);
         String key = tag == null ? null : switch (tag) {
-            case "club", "ironclub", "diamondclub", "amber_club", "hammer" -> tag;
+            case "club", "ironclub", "diamondclub", "amber_club", "red_jade_club", "hammer" -> tag;
             default -> null;
         };
         Recipe recipe = key == null ? null : RECIPES.get(key);
