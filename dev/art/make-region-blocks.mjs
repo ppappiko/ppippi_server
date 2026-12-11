@@ -46,7 +46,7 @@ function rock(withAmber) {
   return p;
 }
 save("rock_pile", rock(false));
-save("amber_rock", rock(true));
+// amber_rock: make-amber-pixel.mjs
 
 // redwood log
 {

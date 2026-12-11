@@ -1,0 +1,44 @@
+[
+  {
+    "file": "journeymap-neoforge-1.21.1-6.0.9.jar",
+    "url": "https://cdn.modrinth.com/data/lfHFW1mp/versions/CtFE7hwT/journeymap-neoforge-1.21.1-6.0.9.jar",
+    "sha1": "3a5c86e620a7d5aa53b6e42ca4a1577bbba1d332",
+    "size": 4320499
+  },
+  {
+    "file": "iris-neoforge-1.8.12+mc1.21.1.jar",
+    "url": "https://cdn.modrinth.com/data/YL57xq9U/versions/t3ruzodq/iris-neoforge-1.8.12%2Bmc1.21.1.jar",
+    "sha1": "a3e6355915c7d3b2bc392724795113e51d289378",
+    "size": 2438548
+  },
+  {
+    "file": "sodium-neoforge-0.6.13+mc1.21.1.jar",
+    "url": "https://cdn.modrinth.com/data/AANobbMI/versions/Pb3OXVqC/sodium-neoforge-0.6.13%2Bmc1.21.1.jar",
+    "sha1": "38af70fa4dc4b2aaac636e92fdba3bedd5a025e1",
+    "size": 1162994
+  },
+  {
+    "file": "MouseTweaks-neoforge-mc1.21-2.26.1.jar",
+    "url": "https://cdn.modrinth.com/data/aC3cM3Vq/versions/9I21YYxf/MouseTweaks-neoforge-mc1.21-2.26.1.jar",
+    "sha1": "6dae57f4f50f7808d2ed9a18f6cd1c0d4640c6bc",
+    "size": 73938
+  },
+  {
+    "file": "InventoryProfilesNext-neoforge-1.21.1-2.2.5.jar",
+    "url": "https://cdn.modrinth.com/data/O7RBXm3n/versions/vjuNnHLv/InventoryProfilesNext-neoforge-1.21.1-2.2.5.jar",
+    "sha1": "b09d7c0820c233ea34af54d0a3ab7ed510b32dcc",
+    "size": 1295466
+  },
+  {
+    "file": "libIPN-neoforge-1.21.1-6.6.3.jar",
+    "url": "https://cdn.modrinth.com/data/onSQdWhM/versions/BGe4KMlE/libIPN-neoforge-1.21.1-6.6.3.jar",
+    "sha1": "baab9e8cae3d2b77b5e172b5694e465ee9f30d4a",
+    "size": 626146
+  },
+  {
+    "file": "kotlinforforge-5.13.0-all.jar",
+    "url": "https://cdn.modrinth.com/data/ordsPcFz/versions/9ZlVvei8/kotlinforforge-5.13.0-all.jar",
+    "sha1": "b1d5563f4e3db9ec4a4a2b371560aa171d6de237",
+    "size": 7364729
+  }
+]

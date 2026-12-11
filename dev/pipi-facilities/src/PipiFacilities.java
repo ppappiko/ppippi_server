@@ -37,10 +37,12 @@ public final class PipiFacilities {
         "salt", "sugar", "pepper", "soy_sauce", "hearty_salmon_stew", "hearty_carrot_soup", "hearty_veggie_salad", "failed_dish",
         "station_farm", "station_carrot_farm", "station_potato_farm", "station_cabbage_farm", "station_mine", "station_diamond_mine",
         "station_amber_quarry", "station_gold_mine", "station_lumber", "station_redwood_lumber", "station_ranch",
-        "wool", "hide", "milk", "red_jade", "chili"
+        "wool", "hide", "milk", "red_jade", "chili",
+        // 5티어 (홍옥석)
+        "red_jade_ingot", "courage_crystal", "redwood_reinforced_plank", "red_jade_trap", "ahamkara_soul_stone", "station_red_jade_quarry", "station_chili_farm", "station_transport_box", "station_search_camp"
     };
     public PipiFacilities(IEventBus bus) { PipiPets.init(bus);
-        for (String id : new String[]{"craft","farm","carrot_farm","potato_farm","lumber","mine","gold_mine","diamond_mine","feeder","pet_storage","research","pet_market","amber_quarry","cabbage_farm","redwood_lumber","cooking_table","ranch"}) {
+        for (String id : new String[]{"craft","farm","carrot_farm","potato_farm","lumber","mine","gold_mine","diamond_mine","feeder","pet_storage","research","pet_market","amber_quarry","cabbage_farm","redwood_lumber","cooking_table","ranch","red_jade_quarry","chili_farm","fishing_camp","search_camp","transport_box"}) {
             BLOCKS.register(id, () -> new FacilityBlock(BlockBehaviour.Properties.of().strength(1.5f).noOcclusion()
                 .isSuffocating((s, l, p) -> false).isViewBlocking((s, l, p) -> false)));
             ITEMS.registerSimpleItem(id + "_blueprint", new Item.Properties().stacksTo(64));
@@ -54,6 +56,7 @@ public final class PipiFacilities {
         ITEMS.registerSimpleItem("iron_club", new Item.Properties().stacksTo(1).durability(30));
         ITEMS.registerSimpleItem("diamond_club", new Item.Properties().stacksTo(1).durability(30));
         ITEMS.registerSimpleItem("amber_club", new Item.Properties().stacksTo(1).durability(30));
+        ITEMS.registerSimpleItem("red_jade_club", new Item.Properties().stacksTo(1).durability(30));
         ITEMS.registerSimpleItem("warp_stone_blueprint", new Item.Properties().stacksTo(16));
         ITEMS.registerSimpleItem("hammer", new Item.Properties().stacksTo(1).durability(250));
         PipiGear.register(ITEMS); // 장비 (검·활·지팡이·방어구·도구) + 귀환석/땅 문서/교환권/랜덤 스킬북/악세서리
@@ -79,6 +82,8 @@ public final class PipiFacilities {
         regionBlock("sealed_stele", () -> new SteleBlock(BlockBehaviour.Properties.of().mapColor(MapColor.DEEPSLATE).strength(50.0f, 1200.0f).sound(SoundType.DEEPSLATE_TILES)
             .lightLevel(s -> 6).noOcclusion().isViewBlocking((s, l, p) -> false).noLootTable()));
         // Boss gate of 통곡의 왕좌: right-click opens the raid entry window (PipiLife RaidSorrow). Same shape as the sealed stele.
+        regionBlock("void_stele", () -> new SteleBlock(BlockBehaviour.Properties.of().mapColor(MapColor.COLOR_BLACK).strength(50.0f, 1200.0f).sound(SoundType.STONE)
+            .lightLevel(s -> 7).noOcclusion().isViewBlocking((s, l, p) -> false).noLootTable()));   // 공허의 비석 (경험치 던전 「공허의 탑」 입장)
         regionBlock("wailing_stele", () -> new SteleBlock(BlockBehaviour.Properties.of().mapColor(MapColor.COLOR_PURPLE).strength(50.0f, 1200.0f).sound(SoundType.DEEPSLATE_TILES)
             .lightLevel(s -> 6).noOcclusion().isViewBlocking((s, l, p) -> false).noLootTable()));
         // Fills the other cells of a placed facility: invisible, walk-through (players and pets), still clickable (full outline).

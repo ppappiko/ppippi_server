@@ -179,5 +179,17 @@
   "item.pipifacilities.red_jade": "홍옥석",
   "item.pipifacilities.chili": "고추",
   "block.pipifacilities.chili_crop": "고추",
-  "block.pipifacilities.red_jade_ore": "홍옥석 광석"
+  "block.pipifacilities.red_jade_ore": "홍옥석 광석",
+  "block.pipifacilities.void_stele": "공허의 비석",
+  "item.pipifacilities.red_jade_ingot": "홍옥석 주괴",
+  "item.pipifacilities.courage_crystal": "용기의 결정체",
+  "item.pipifacilities.redwood_reinforced_plank": "홍서나무 덧댄 판자",
+  "item.pipifacilities.red_jade_club": "홍옥석 몽둥이",
+  "item.pipifacilities.red_jade_trap": "홍옥석 포획틀",
+  "item.pipifacilities.ahamkara_soul_stone": "아함카라의 영혼석",
+  "item.pipifacilities.red_jade_quarry_blueprint": "홍옥석 채석장 청사진",
+  "item.pipifacilities.chili_farm_blueprint": "고추밭 청사진",
+  "item.pipifacilities.fishing_camp_blueprint": "낚시캠프 청사진",
+  "item.pipifacilities.search_camp_blueprint": "수색캠프 청사진",
+  "item.pipifacilities.transport_box_blueprint": "운반상자 청사진"
 }

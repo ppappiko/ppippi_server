@@ -1,6 +1,9 @@
 village-world: village
 raid:
   sorrow:
+    reset-hours:
+    - 6
+    - 18
     barriers: false
     auction:
       start: 55
@@ -381,7 +384,7 @@ pet-food:
 # 신규 플레이어 튜토리얼
 tutorial:
   # 튜토리얼에서 주는 기본 펫(레시)의 처음 포만감 (0~100). 몽둥이·포획틀은 1개 만들 때 1씩 씁니다.
-  starter-pet-food: 20
+  starter-pet-food: 100
   # 레시와 함께 주는 참나무 원목 개수. 몽둥이(4) + 기본 포획틀(5) = 9
   starter-logs: 9
   # 튜토리얼 맵 시작 위치 (신규 플레이어·튜토리얼 리셋 시 이동하는 곳). 맵을 새로 만들어도, 서버를 켤 때마다 이 값으로 맞춥니다.

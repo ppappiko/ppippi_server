@@ -39,6 +39,7 @@ final class EmergencyEscape implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void phantom(CreatureSpawnEvent e) {
         if (e.getEntityType() != EntityType.PHANTOM) return;
+        if (e.getEntity().getScoreboardTags().contains(VoidTower.TAG)) return;   // 공허의 탑 팬텀 (the hybrid server reports plugin spawns with other reasons)
         var why = e.getSpawnReason();
         if (why != CreatureSpawnEvent.SpawnReason.COMMAND && why != CreatureSpawnEvent.SpawnReason.CUSTOM) e.setCancelled(true);
     }
