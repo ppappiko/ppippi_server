@@ -305,8 +305,9 @@ combat:
   # 티어별 차이는 1티어 이후 수치가 정해지면 per-tier로 넣으세요.
   item-level:
     base: 100
-    per-tier: 0
+    per-tier: 50
     per-upgrade: 10
+    tier-step-set: true
   difference-slope: 0.25
   # 방어력 1당 받는 피해 감소율(%). 0.02 = 방어력 1000이면 20% 감소, 2500이면 50% 감소
   defense-percent-per-point: 0.02

@@ -33,7 +33,11 @@ const sha = (algo, buf) => createHash(algo).update(buf).digest('hex');
 
 // ── 1. manifest 생성
 console.log('== 1. 모드 목록(manifest) 만들기');
-const gen = spawnSync(process.execPath, [join(here, 'make-manifest.mjs'), '--base-url', BASE_URL], { stdio: 'inherit' });
+// 접속 주소(server.host)도 같이 유지: 화이트리스트가 켜져 있을 때만 server.properties 의 현재 IP (dev/tools/publish-server-ip.mjs 와 같은 규칙)
+const props = readFileSync(join(modsDir, '..', 'server.properties'), 'latin1');
+const prop = (key) => props.match(new RegExp(`^${key}=(.*?)\\r?$`, 'm'))?.[1].trim() ?? '';
+const address = prop('white-list') === 'true' && prop('server-ip') ? ['--host', prop('server-ip'), '--port', prop('server-port') || '25565'] : [];
+const gen = spawnSync(process.execPath, [join(here, 'make-manifest.mjs'), '--base-url', BASE_URL, ...address], { stdio: 'inherit' });
 if (gen.status !== 0) fail('manifest 를 만들지 못했습니다');
 const manifestBuf = readFileSync(manifestPath);
 const manifest = JSON.parse(manifestBuf.toString('utf8'));
@@ -85,11 +89,11 @@ for (const m of ours) {
   const buf = readFileSync(join(modsDir, m.file));
   if (!sameFile(assets.get(m.file), buf)) uploads.push({ name: m.file, buf, type: 'application/java-archive', replace: assets.get(m.file) });
 }
-// manifest 는 만들 때마다 packVersion(시각)이 바뀌므로, 모드 목록이 같으면 그대로 둔다
+// manifest 는 만들 때마다 packVersion(시각)이 바뀌므로, 모드 목록·소식·주소가 같으면 그대로 둔다
 let manifestChanged = !sameFile(assets.get('manifest.json'), manifestBuf);
 if (manifestChanged && assets.has('manifest.json') && !process.argv.includes('--force-manifest')) {
   const remote = await fetch(`${BASE_URL}/manifest.json?t=${Date.now()}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  const key = (m) => JSON.stringify({ mods: m?.mods, config: m?.config ?? [], server: m?.server ?? null });
+  const key = (m) => JSON.stringify({ mods: m?.mods, news: m?.news, config: m?.config ?? [], server: m?.server ?? null });
   if (remote && key(remote) === key(manifest)) manifestChanged = false;
 }
 const keep = new Set([...ours.map((m) => m.file), 'manifest.json']);
@@ -101,6 +105,9 @@ for (const u of uploads) console.log(`  + ${u.name}  ${(u.buf.length / 1048576).
 console.log('지울 모드 :', deletes.length ? '' : '(없음)');
 for (const d of deletes) console.log(`  - ${d.name}`);
 console.log('manifest  :', manifestChanged ? '교체' : '그대로');
+console.log(`최신 소식 : [${manifest.news[0].date}] ${manifest.news[0].title}`);
+const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+if (uploads.length && manifest.news[0].date !== today) console.log('            ! 오늘 날짜 소식이 없어요. 알릴 내용이 있으면 N 을 누르고 "업데이트 소식.txt" 맨 위에 적은 뒤 다시 실행하세요.');
 const external = manifest.mods.length - ours.length;
 if (external) console.log(`외부 모드 : ${external}개 (Modrinth 등에서 직접 받음, 올리지 않음)`);
 

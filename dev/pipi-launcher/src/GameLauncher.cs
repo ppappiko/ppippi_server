@@ -104,7 +104,13 @@ namespace PipiLauncher
             all.AddRange(game);
 
             EnsureOptions();
-            try { EnsureServerList(cfg.ServerName, address); }
+            try
+            {
+                // 주소를 manifest 에서 받았을 때만 예전 주소 항목을 정리한다 (못 받았으면 exe 내장 주소라 낡았을 수 있음)
+                bool fromManifest = !string.IsNullOrWhiteSpace(manifest?.Host);
+                string builtIn = cfg.ServerPort == 25565 ? cfg.ServerHost : cfg.ServerHost + ":" + cfg.ServerPort;
+                EnsureServerList(Path.Combine(Paths.GameDir, "servers.dat"), cfg.ServerName, address, builtIn, fromManifest);
+            }
             catch (Exception e) { Log.Warn("서버 목록(servers.dat) 등록 실패: " + e.Message); }
 
             string cmd = string.Join(" ", all.Select(Quote));
@@ -170,16 +176,17 @@ namespace PipiLauncher
         /// 다른 서버는 보존하고 맨 앞에 끼워 넣는다.
         /// 주의: quickPlay 로 접속하면 마크가 같은 주소를 'hidden:1'(목록에 안 보임)로 저장해 둔다.
         ///       그런 숨김 항목은 지우고 보이는 항목으로 바꾼다. 보이는 항목이 이미 있으면 그대로 둔다.
+        /// 서버 IP 가 바뀌면 예전 주소 항목(이름이 우리 서버 이름이거나 exe 내장 주소인데 지금 주소가 아닌 것)은 지운다.
         /// </summary>
-        static void EnsureServerList(string name, string address)
+        static void EnsureServerList(string file, string name, string address, string builtInAddress, bool removeOld)
         {
-            string file = Path.Combine(Paths.GameDir, "servers.dat");
             byte[] entry = ServerEntry(name, address);
             byte[] head = { 10, 0, 0, 9, 0, 7, (byte)'s', (byte)'e', (byte)'r', (byte)'v', (byte)'e', (byte)'r', (byte)'s', 10 };
 
             var others = new List<byte[]>();
             byte[] tail = { 0 };   // 루트 compound 끝 (servers 뒤에 다른 태그가 있으면 그대로 보존)
-            int removedHidden = 0;
+            int removedHidden = 0, removedOld = 0;
+            bool visible = false;
             if (File.Exists(file))
             {
                 byte[] old = File.ReadAllBytes(file);
@@ -194,24 +201,33 @@ namespace PipiLauncher
                     byte[] raw = new byte[p - start];
                     Array.Copy(old, start, raw, 0, raw.Length);
                     bool same = SameAddress(info.Ip, address);
-                    if (same && !info.Hidden) return;              // 이미 보이게 등록돼 있음
-                    if (same) { removedHidden++; continue; }        // 마크가 만든 숨김 항목 → 교체
+                    if (same && info.Hidden) { removedHidden++; continue; }   // 마크가 만든 숨김 항목 → 교체
+                    if (same) visible = true;                                 // 이미 보이게 등록돼 있음
+                    else if (info.Name == name || SameAddress(info.Ip, builtInAddress))
+                    {
+                        if (removeOld) { removedOld++; continue; }            // 예전 주소의 우리 서버
+                        if (!info.Hidden) return;                             // 최신 주소를 모르면 목록을 건드리지 않음
+                    }
                     others.Add(raw);
                 }
                 tail = new byte[old.Length - p];
                 Array.Copy(old, p, tail, 0, tail.Length);
             }
 
+            if (visible && removedHidden == 0 && removedOld == 0) return;     // 바꿀 것 없음
+            if (!visible) others.Insert(0, entry);
+
             using (var ms = new MemoryStream())
             {
                 ms.Write(head, 0, head.Length);
-                WriteInt(ms, others.Count + 1);
-                ms.Write(entry, 0, entry.Length);
+                WriteInt(ms, others.Count);
                 foreach (var o in others) ms.Write(o, 0, o.Length);
                 ms.Write(tail, 0, tail.Length);
                 File.WriteAllBytes(file, ms.ToArray());
             }
-            Log.Info("멀티플레이 목록에 서버 등록: " + name + " (" + address + ")" + (removedHidden > 0 ? " - 숨김 항목 " + removedHidden + "개 교체" : ""));
+            Log.Info("멀티플레이 목록 정리: " + name + " (" + address + ")"
+                + (removedHidden > 0 ? " - 숨김 항목 " + removedHidden + "개 교체" : "")
+                + (removedOld > 0 ? " - 예전 주소 " + removedOld + "개 삭제" : ""));
         }
 
         static bool SameAddress(string a, string b)
@@ -220,9 +236,9 @@ namespace PipiLauncher
             return N(a) == N(b);
         }
 
-        struct ServerInfo { public string Ip; public bool Hidden; }
+        struct ServerInfo { public string Ip; public string Name; public bool Hidden; }
 
-        /// <summary>servers 리스트의 compound 하나를 읽으며 ip / hidden 만 뽑는다 (나머지 태그는 건너뜀)</summary>
+        /// <summary>servers 리스트의 compound 하나를 읽으며 ip / name / hidden 만 뽑는다 (나머지 태그는 건너뜀)</summary>
         static ServerInfo ReadServerCompound(byte[] b, ref int p)
         {
             var info = new ServerInfo();
@@ -232,6 +248,7 @@ namespace PipiLauncher
                 if (t == 0) return info;
                 string key = ReadStr(b, ref p);
                 if (t == 8 && key == "ip") info.Ip = ReadStr(b, ref p);
+                else if (t == 8 && key == "name") info.Name = ReadStr(b, ref p);
                 else if (t == 1 && key == "hidden") info.Hidden = b[p++] != 0;
                 else SkipPayload(b, ref p, t);
             }

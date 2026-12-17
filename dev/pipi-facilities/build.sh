@@ -58,6 +58,8 @@ mkdir -p "$TMP/jar/data"
 cp -r dev/pipi-facilities/data/. "$TMP/jar/data/"
 
 TOML="$TMP/jar/META-INF/neoforge.mods.toml"
+cp dev/pipi-facilities/pipifacilities.mixins.json "$TMP/jar/"
+grep -q 'pipifacilities.mixins.json' "$TOML" || printf '\n[[mixins]]\nconfig="pipifacilities.mixins.json"\n' >> "$TOML"
 OLD="$(grep -m1 -oE '^version="[0-9]+\.[0-9]+\.[0-9]+"' "$TOML" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')"
 NEW="${OLD%.*}.$(( ${OLD##*.} + 1 ))"
 sed -i "0,/^version=\"$OLD\"/s//version=\"$NEW\"/" "$TOML"

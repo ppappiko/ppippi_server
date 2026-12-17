@@ -24,21 +24,21 @@
     "size": 73938
   },
   {
-    "file": "InventoryProfilesNext-neoforge-1.21.1-2.2.5.jar",
-    "url": "https://cdn.modrinth.com/data/O7RBXm3n/versions/vjuNnHLv/InventoryProfilesNext-neoforge-1.21.1-2.2.5.jar",
-    "sha1": "b09d7c0820c233ea34af54d0a3ab7ed510b32dcc",
-    "size": 1295466
+    "file": "trashslot-neoforge-1.21.1-21.1.11.jar",
+    "url": "https://cdn.modrinth.com/data/vRYk0bv7/versions/HY8Ybozd/trashslot-neoforge-1.21.1-21.1.11.jar",
+    "sha1": "ce09d0128e6a7d225e731e1307f9c1deddac209a",
+    "size": 77535
   },
   {
-    "file": "libIPN-neoforge-1.21.1-6.6.3.jar",
-    "url": "https://cdn.modrinth.com/data/onSQdWhM/versions/BGe4KMlE/libIPN-neoforge-1.21.1-6.6.3.jar",
-    "sha1": "baab9e8cae3d2b77b5e172b5694e465ee9f30d4a",
-    "size": 626146
+    "file": "balm-neoforge-1.21.1-21.0.68.jar",
+    "url": "https://cdn.modrinth.com/data/MBAkmtvl/versions/b9HO7oBA/balm-neoforge-1.21.1-21.0.68.jar",
+    "sha1": "be8a1146d9d551edb115096c3045711360775fb0",
+    "size": 786009
   },
   {
-    "file": "kotlinforforge-5.13.0-all.jar",
-    "url": "https://cdn.modrinth.com/data/ordsPcFz/versions/9ZlVvei8/kotlinforforge-5.13.0-all.jar",
-    "sha1": "b1d5563f4e3db9ec4a4a2b371560aa171d6de237",
-    "size": 7364729
+    "file": "inventorysorter-1.21.1-1.0.0.jar",
+    "url": "https://cdn.modrinth.com/data/xo8nwlx4/versions/Uz31qV9J/inventorysorter-1.21.1-1.0.0.jar",
+    "sha1": "b8f2d6bcb8ae33442af9e49e6029844d608f05a3",
+    "size": 9044
   }
 ]

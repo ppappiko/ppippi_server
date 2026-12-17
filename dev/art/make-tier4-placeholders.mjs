@@ -82,7 +82,4 @@ function tint(src, dst, hue, satMul, satMin) {
 
 tint("diamond_core.png", "amber_core.png", 30, 1.0, 0.75);
 tint("blueprint_paper.png", "advanced_blueprint_paper.png", 280, 1.0, 0.45);
-tint("bp_quarry.png", "bp_amber_quarry.png", 28, 1.0, 0.6);
-tint("bp_farm.png", "bp_cabbage_farm.png", 110, 1.0, 0.55);
-tint("bp_lumber.png", "bp_redwood_lumber.png", 5, 1.0, 0.6);
-tint("bp_craft.png", "bp_cooking_table.png", 25, 1.0, 0.5);
+// 시설 청사진(bp_*)은 전부 파란색: make-facility-blueprints.mjs

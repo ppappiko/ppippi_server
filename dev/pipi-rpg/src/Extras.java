@@ -34,13 +34,11 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 
-/** 쓰레기통(/쓰레기통) · 재력 순위(/순위, 광장 순위판) · 칭호(/칭호). */
+/** 재력 순위(/순위, 광장 순위판) · 칭호(/칭호). */
 final class Extras implements Listener {
     private static final String BOARD_TAG = "pipi_rank_board";
     private final PipiLife plugin;
     private final TownSystems town;
-    /** Last thrown-away items, kept in memory until the next use or logout (/쓰레기통 복구). */
-    private final Map<UUID, ItemStack[]> lastTrash = new HashMap<>();
     /** Chat runs async: prefixes are read from this copy. */
     private final Map<UUID, String> prefixes = new ConcurrentHashMap<>();
     private UUID richest;
@@ -48,7 +46,6 @@ final class Extras implements Listener {
     Extras(PipiLife plugin, TownSystems town) {
         this.plugin = plugin;
         this.town = town;
-        command("쓰레기통", "버릴 아이템을 넣고 닫으면 삭제합니다", "trash");
         command("칭호", "칭호를 고릅니다", "title");
         command("순위", "재력 순위를 봅니다", "rank");
         Bukkit.getScheduler().runTaskTimer(plugin, this::refresh, 100L, 600L);
@@ -71,7 +68,6 @@ final class Extras implements Listener {
     boolean command(Player p, String[] args) {
         String sub = args.length > 1 ? args[1] : "";
         switch (args[0]) {
-            case "trash" -> openTrash(p, sub.equals("복구") || sub.equals("restore"));
             case "title" -> openTitles(p);
             case "rank" -> {
                 if (p.isOp() && Arrays.asList("place", "설치").contains(sub)) {
@@ -92,36 +88,6 @@ final class Extras implements Listener {
             default -> { }
         }
         return true;
-    }
-
-    // ------------------------------------------------------------------ 쓰레기통
-    private static final class Trash implements InventoryHolder {
-        Inventory inventory;
-        @Override public Inventory getInventory() { return inventory; }
-    }
-
-    private void openTrash(Player p, boolean restore) {
-        Trash holder = new Trash();
-        holder.inventory = Bukkit.createInventory(holder, 36, "쓰레기통 · 닫으면 삭제됩니다");
-        ItemStack[] last = restore ? lastTrash.remove(p.getUniqueId()) : null;
-        if (restore && last == null) { p.sendMessage("§7되돌릴 아이템이 없습니다."); return; }
-        if (last != null) {
-            for (ItemStack rest : last) if (rest != null)
-                for (ItemStack over : p.getInventory().addItem(rest).values()) p.getWorld().dropItemNaturally(p.getLocation(), over).setOwner(p.getUniqueId());
-            p.sendMessage("§a마지막에 버린 아이템을 돌려받았습니다.");
-            return;
-        }
-        p.openInventory(holder.inventory);
-    }
-
-    @EventHandler
-    public void closeTrash(InventoryCloseEvent e) {
-        if (!(e.getInventory().getHolder() instanceof Trash) || !(e.getPlayer() instanceof Player p)) return;
-        ItemStack[] thrown = Arrays.stream(e.getInventory().getContents()).filter(i -> i != null && !i.getType().isAir()).map(ItemStack::clone).toArray(ItemStack[]::new);
-        e.getInventory().clear();
-        if (thrown.length == 0) return;
-        lastTrash.put(p.getUniqueId(), thrown);
-        p.sendMessage("§7아이템 " + Arrays.stream(thrown).mapToInt(ItemStack::getAmount).sum() + "개를 버렸습니다. 실수였다면 나가기 전에 §f/쓰레기통 복구");
     }
 
     // ------------------------------------------------------------------ 재력 순위
@@ -268,5 +234,5 @@ final class Extras implements Listener {
     }
 
     @EventHandler public void join(PlayerJoinEvent e) { Bukkit.getScheduler().runTaskLater(plugin, () -> { if (e.getPlayer().isOnline()) { applyTitle(e.getPlayer()); sendTitles(e.getPlayer()); } }, 60L); }
-    @EventHandler public void quit(PlayerQuitEvent e) { prefixes.remove(e.getPlayer().getUniqueId()); lastTrash.remove(e.getPlayer().getUniqueId()); }
+    @EventHandler public void quit(PlayerQuitEvent e) { prefixes.remove(e.getPlayer().getUniqueId()); }
 }

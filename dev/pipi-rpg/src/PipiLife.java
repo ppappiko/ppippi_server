@@ -847,7 +847,7 @@ public final class PipiLife extends JavaPlugin implements Listener {
         if (args.length > 0 && args[0].equals("petstorage")) return storageCommand(player, args);
         if (args.length > 0 && args[0].equals("market")) return marketCommand(player, args);
         if (args.length > 0 && args[0].equals("camp")) return expedition == null || expedition.command(player, args);
-        if (args.length > 0 && extras != null && Set.of("trash", "title", "rank").contains(args[0])) return extras.command(player, args);
+        if (args.length > 0 && extras != null && Set.of("title", "rank").contains(args[0])) return extras.command(player, args);
         if (args.length > 0 && args[0].equals("escape")) { if (escape != null) return escape.command(player, args); player.sendMessage("긴급 탈출을 사용할 수 없습니다."); return true; }
         if (args.length > 0 && args[0].equals("mount")) { if (mounts != null) return mounts.command(player, args); player.sendMessage("ModelEngine과 전용 펫 모델을 먼저 로드하세요."); return true; }
         if (args.length > 0 && args[0].equals("accessory")) return accessories.command(player, args);
