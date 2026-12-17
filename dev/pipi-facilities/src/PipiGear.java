@@ -3,6 +3,7 @@ package dev.pipi.facilities;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.Holder;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.item.ArmorItem;
 import net.minecraft.world.item.ArmorMaterial;
 import net.minecraft.world.item.ArmorMaterials;
@@ -14,6 +15,8 @@ import net.minecraft.world.item.PickaxeItem;
 import net.minecraft.world.item.SwordItem;
 import net.minecraft.world.item.Tier;
 import net.minecraft.world.item.Tiers;
+import net.minecraft.world.item.crafting.Ingredient;
+import net.neoforged.neoforge.common.SimpleTier;
 import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
@@ -47,6 +50,8 @@ public final class PipiGear {
         }
         items.register("pipi_iron_pickaxe", () -> new PipiPickaxeItem(Tiers.IRON, props(false).attributes(DiggerItem.createAttributes(Tiers.IRON, 1.0f, -2.8f))));
         items.register("pipi_diamond_pickaxe", () -> new PipiPickaxeItem(Tiers.DIAMOND, props(false).attributes(DiggerItem.createAttributes(Tiers.DIAMOND, 1.0f, -2.8f))));
+        items.register("pipi_amber_pickaxe", () -> new PipiPickaxeItem(AMBER, props(false).attributes(DiggerItem.createAttributes(AMBER, 1.0f, -2.8f))));
+        items.register("pipi_red_jade_pickaxe", () -> new PipiPickaxeItem(RED_JADE, props(false).attributes(DiggerItem.createAttributes(RED_JADE, 1.0f, -2.8f))));
         RODS.add(items.register("pipi_fishing_rod", () -> new PipiFishingRodItem(props(false).durability(64))));
         // special items (logic lives in the PipiLife plugin)
         items.registerSimpleItem("return_stone", new Item.Properties().stacksTo(16));
@@ -56,6 +61,10 @@ public final class PipiGear {
         for (String accessory : new String[]{"necklace", "earring", "bracelet"})
             items.registerSimpleItem(accessory, new Item.Properties().stacksTo(1));
     }
+
+    /** 호박석 / 홍옥석 곡괭이: 내구도, 채굴 속도, 추가 공격력 (다이아몬드 1561 / 8 / 3). 모루 수리 재료 없음 (수리 키트 사용). */
+    private static final Tier AMBER = new SimpleTier(BlockTags.INCORRECT_FOR_NETHERITE_TOOL, 2031, 9f, 4f, 10, () -> Ingredient.EMPTY);
+    private static final Tier RED_JADE = new SimpleTier(BlockTags.INCORRECT_FOR_NETHERITE_TOOL, 2500, 10f, 4f, 10, () -> Ingredient.EMPTY);
 
     private static Tier tier(int t) { return t < 2 ? Tiers.IRON : t < 5 ? Tiers.DIAMOND : Tiers.NETHERITE; }
 

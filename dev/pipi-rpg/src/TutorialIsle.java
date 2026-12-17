@@ -11,6 +11,20 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockExplodeEvent;
+import org.bukkit.event.block.BlockIgniteEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.entity.EntityChangeBlockEvent;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.hanging.HangingBreakByEntityEvent;
+import org.bukkit.event.player.PlayerBucketEmptyEvent;
+import org.bukkit.event.player.PlayerBucketFillEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerArmorStandManipulateEvent;
+import org.bukkit.event.world.EntitiesLoadEvent;
+import org.bukkit.event.block.Action;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
@@ -335,7 +349,7 @@ final class TutorialIsle implements Listener {
         String n = nick(plugin, p.getUniqueId());
         if (n == null || n.isBlank()) return;
         p.setDisplayName(n);
-        p.setPlayerListName(n);
+        p.setPlayerListName((plugin.extras == null ? "" : plugin.extras.prefix(p.getUniqueId())) + n);
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -387,7 +401,7 @@ final class TutorialIsle implements Listener {
         tick++;
         World w = Bukkit.getWorld(WORLD);
         if (w == null || w.getPlayers().isEmpty()) return;
-        if (tick % 4 == 0) { keepMarkers(w); keepHerd(w); keepBoards(w); }
+        if (tick % 4 == 0) { sweepStale(w.getEntities()); keepMarkers(w); keepHerd(w); keepBoards(w); }
         for (Player p : w.getPlayers()) {
             if (plugin.tutorialComplete(p) && !p.isOp()) continue;
             int n = next(p);
@@ -525,6 +539,48 @@ final class TutorialIsle implements Listener {
             }
         }
     }
+
+    /** Leftovers of older tutorial versions (labels like "⑦ 별의 안내자", old NPCs / click boxes) were saved with the chunks.
+     *  Everything the current isle spawns is non-persistent, so any saved marker-type entity on the isle is stale. */
+    private static final Set<EntityType> MARKERS = EnumSet.of(EntityType.TEXT_DISPLAY, EntityType.INTERACTION, EntityType.ITEM_DISPLAY,
+        EntityType.BLOCK_DISPLAY, EntityType.ARMOR_STAND, EntityType.VILLAGER, EntityType.WANDERING_TRADER);
+    private void sweepStale(Collection<? extends Entity> list) {
+        int n = 0;
+        for (Entity e : list) {
+            if (!MARKERS.contains(e.getType()) || !e.isValid() || !e.isPersistent() || !e.getPassengers().isEmpty() || e.getVehicle() != null) continue;
+            e.remove();
+            n++;
+        }
+        if (n > 0) plugin.getLogger().info("별빛 섬: 예전 튜토리얼 NPC·라벨 " + n + "개 정리");
+    }
+    @EventHandler
+    public void staleOnLoad(EntitiesLoadEvent e) { if (isIsle(e.getWorld())) sweepStale(e.getEntities()); }
+
+    // ---- 섬 보호: 크리에이티브 OP만 지형을 바꿀 수 있다 ----
+    private static boolean guarded(Player p, World w) { return isIsle(w) && !(p.isOp() && p.getGameMode() == GameMode.CREATIVE); }
+    @EventHandler(priority = EventPriority.HIGHEST) public void noBreak(BlockBreakEvent e) { if (guarded(e.getPlayer(), e.getBlock().getWorld())) e.setCancelled(true); }
+    @EventHandler(priority = EventPriority.HIGHEST) public void noPlace(BlockPlaceEvent e) { if (guarded(e.getPlayer(), e.getBlock().getWorld())) e.setCancelled(true); }
+    @EventHandler(priority = EventPriority.HIGHEST) public void noBucket(PlayerBucketEmptyEvent e) { if (guarded(e.getPlayer(), e.getBlock().getWorld())) e.setCancelled(true); }
+    @EventHandler(priority = EventPriority.HIGHEST) public void noBucketFill(PlayerBucketFillEvent e) { if (guarded(e.getPlayer(), e.getBlock().getWorld())) e.setCancelled(true); }
+    @EventHandler(priority = EventPriority.HIGHEST) public void noExplode(EntityExplodeEvent e) { if (isIsle(e.getLocation().getWorld())) e.blockList().clear(); }
+    @EventHandler(priority = EventPriority.HIGHEST) public void noBlockExplode(BlockExplodeEvent e) { if (isIsle(e.getBlock().getWorld())) e.blockList().clear(); }
+    @EventHandler(priority = EventPriority.HIGHEST) public void noIgnite(BlockIgniteEvent e) { if (isIsle(e.getBlock().getWorld()) && (e.getPlayer() == null || guarded(e.getPlayer(), e.getBlock().getWorld()))) e.setCancelled(true); }
+    /** 밭 밟기, 엔더맨·양 등 몹이 블록을 바꾸는 것도 막는다. */
+    @EventHandler(priority = EventPriority.HIGHEST) public void noChange(EntityChangeBlockEvent e) { if (isIsle(e.getBlock().getWorld()) && !(e.getEntity() instanceof Player p && !guarded(p, p.getWorld()))) e.setCancelled(true); }
+    @EventHandler(priority = EventPriority.HIGHEST) public void noTrample(PlayerInteractEvent e) {
+        if (e.getAction() == Action.PHYSICAL && e.getClickedBlock() != null && e.getClickedBlock().getType() == Material.FARMLAND && isIsle(e.getClickedBlock().getWorld())) e.setCancelled(true);
+    }
+    /** 안내판 액자·그림은 부수거나 돌릴 수 없다. */
+    @EventHandler(priority = EventPriority.HIGHEST) public void noHangingBreak(HangingBreakByEntityEvent e) {
+        if (isIsle(e.getEntity().getWorld()) && !(e.getRemover() instanceof Player p && !guarded(p, p.getWorld()))) e.setCancelled(true);
+    }
+    @EventHandler(priority = EventPriority.HIGHEST) public void noFrameHit(EntityDamageByEntityEvent e) {
+        if ((e.getEntity() instanceof Hanging || e.getEntity() instanceof ArmorStand) && e.getDamager() instanceof Player p && guarded(p, e.getEntity().getWorld())) e.setCancelled(true);
+    }
+    @EventHandler(priority = EventPriority.HIGHEST) public void noFrameTurn(PlayerInteractEntityEvent e) {
+        if (e.getRightClicked() instanceof ItemFrame && guarded(e.getPlayer(), e.getRightClicked().getWorld())) e.setCancelled(true);
+    }
+    @EventHandler(priority = EventPriority.HIGHEST) public void noStandEdit(PlayerArmorStandManipulateEvent e) { if (guarded(e.getPlayer(), e.getRightClicked().getWorld())) e.setCancelled(true); }
 
     @EventHandler(ignoreCancelled = true)
     public void voidRescue(PlayerMoveEvent e) {

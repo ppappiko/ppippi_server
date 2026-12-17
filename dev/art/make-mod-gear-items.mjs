@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { writePng } from "./class-icons/pngio.mjs";
+import { PICKAXE, PICKAXES } from "./make-pickaxes.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(here, "../..");
@@ -63,30 +64,8 @@ generated("return_stone", "return_stone");
 
 // ---- 3. new painted 16x16 icons ----
 const hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16), 255];
-// Pickaxes: our own repaint in the vanilla tool layout (head arc top-right, stick diagonal to the bottom-left); shown like vanilla tools
-// (flat sprite in the inventory, item/handheld extrusion in hand). o outline · H highlight · L light · M mid · D dark · k/t/s stick.
-const PICKAXE = [
-  "................",
-  "....ooooo.......",
-  "...oHHLLLoo.....",
-  "...oMMMMLLLo....",
-  "....oooooMLLo...",
-  "........ksoMLo..",
-  ".......kstkoMLo.",
-  "......kstk.oDLo.",
-  ".....kstk..oDLo.",
-  "....kstk...oDMo.",
-  "...kstk....oDMo.",
-  "..kstk......oo..",
-  ".kstk...........",
-  "kstk............",
-  "ktk.............",
-  "kk..............",
-];
-const STICK = { k: "#2b1d0e", t: "#4a3518", s: "#86622c" };
 const ICONS = {
-  pipi_diamond_pickaxe: [{ o: "#0d3b38", H: "#c4fff3", L: "#4beedb", M: "#27bfae", D: "#148a80", ...STICK }, PICKAXE],
-  pipi_iron_pickaxe: [{ o: "#363636", H: "#ffffff", L: "#d8d8d8", M: "#a8a8a8", D: "#727272", ...STICK }, PICKAXE],
+  ...Object.fromEntries(Object.entries(PICKAXES).map(([id, pal]) => [id, [pal, PICKAXE]])),   // symmetric about the handle, see make-pickaxes.mjs
   land_deed: [{ o: "#3b2a1a", H: "#f6e8bf", D: "#b48d55", P: "#e6cf98", l: "#9c7b4a", R: "#a8222a", r: "#ee5a55" }, [
     "................",
     "...oooooooooo...",

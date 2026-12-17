@@ -2,6 +2,8 @@
   "replace": false,
   "values": [
     "pipifacilities:pipi_iron_pickaxe",
-    "pipifacilities:pipi_diamond_pickaxe"
+    "pipifacilities:pipi_diamond_pickaxe",
+    "pipifacilities:pipi_amber_pickaxe",
+    "pipifacilities:pipi_red_jade_pickaxe"
   ]
 }

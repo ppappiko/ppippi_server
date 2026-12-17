@@ -41,12 +41,13 @@ import org.joml.Vector3f;
  * Damage = attack power x coefficient, dealt through LivingEntity#damage so CombatStats (dmg%, boss%, crit) still applies.
  */
 final class ClassSkills implements Listener {
-    private static final int MAX_DISPLAYS = 40;
+    private static final int MAX_DISPLAYS = 96;
     private final PipiLife plugin;
     private final Map<UUID, long[]> cooldowns = new HashMap<>();
     private final Map<UUID, Long> will = new HashMap<>();        // 투지: -10% damage until
     private final Map<UUID, Long> atkBuff = new HashMap<>();     // 공격력 버프: +20% damage until
-    private final Map<UUID, Long> fortress = new HashMap<>();    // 불굴: invulnerable + frozen until
+    private final Map<UUID, Long> fortress = new HashMap<>();    // 불굴: invulnerable until
+    private final Map<UUID, Long> fortRoot = new HashMap<>();    // 불굴: frozen in place (first 3 s) until
     private final Map<UUID, Long> spiritUntil = new HashMap<>();  // 바람 정령: running instance per player (own state, never shared with 화살 폭풍)
     private final Map<UUID, Long> rooted = new HashMap<>();      // 맹호참 자세: frozen in place (looking allowed) until
     private final Map<UUID, Long> speedMods = new HashMap<>();     // 숲의 숨결 speed modifier: player -> expiry millis
@@ -382,7 +383,7 @@ final class ClassSkills implements Listener {
         for (UUID id : new ArrayList<>(speedMods.keySet())) { Player pl = Bukkit.getPlayer(id); if (pl != null) clearSpeedMod(pl); }
         speedMods.clear();
         charges.clear(); marks.clear(); markCasts.clear(); dashInputs.clear();
-        cooldowns.clear(); if (current == this) current = null; will.clear(); atkBuff.clear(); fortress.clear(); rooted.clear();
+        cooldowns.clear(); if (current == this) current = null; will.clear(); atkBuff.clear(); fortress.clear(); fortRoot.clear(); rooted.clear();
         fallImmune.clear(); lastGround.clear(); phoenixUntil.clear();
     }
 
@@ -408,9 +409,9 @@ final class ClassSkills implements Listener {
     public void move(PlayerMoveEvent event) {
         Player p = event.getPlayer();
         Location from = event.getFrom(), to = event.getTo();
-        if (to != null && (fortress.getOrDefault(p.getUniqueId(), 0L) > System.currentTimeMillis()
+        if (to != null && (fortRoot.getOrDefault(p.getUniqueId(), 0L) > System.currentTimeMillis()
             || rooted.getOrDefault(p.getUniqueId(), 0L) > System.currentTimeMillis())) {
-            // 불굴 / 맹호참 자세: position frozen, looking around still allowed
+            // 불굴 첫 3초 / 맹호참 자세: position frozen, looking around still allowed
             if (from.getX() != to.getX() || from.getY() != to.getY() || from.getZ() != to.getZ())
                 event.setTo(new Location(from.getWorld(), from.getX(), from.getY(), from.getZ(), to.getYaw(), to.getPitch()));
             return;
@@ -422,20 +423,20 @@ final class ClassSkills implements Listener {
     public void quit(PlayerQuitEvent event) {
         Player p = event.getPlayer();
         UUID id = p.getUniqueId();
-        lastGround.remove(id); phoenixUntil.remove(id); tigerUntil.remove(id); phantomLast.remove(id); kill(phantoms.remove(id)); fortress.remove(id); rooted.remove(id); atkBuff.remove(id); will.remove(id); dashInputs.remove(id); kill(shells.remove(id));
+        lastGround.remove(id); phoenixUntil.remove(id); tigerUntil.remove(id); phantomLast.remove(id); kill(phantoms.remove(id)); fortress.remove(id); fortRoot.remove(id); rooted.remove(id); atkBuff.remove(id); will.remove(id); dashInputs.remove(id); kill(shells.remove(id));
         clearSpeedMod(p);
     }
 
     @EventHandler
     public void died(org.bukkit.event.entity.PlayerDeathEvent event) {
         UUID id = event.getEntity().getUniqueId();
-        fortress.remove(id); rooted.remove(id); spiritUntil.remove(id); atkBuff.remove(id); will.remove(id); phoenixUntil.remove(id); kill(shells.remove(id));
+        fortress.remove(id); fortRoot.remove(id); rooted.remove(id); spiritUntil.remove(id); atkBuff.remove(id); will.remove(id); phoenixUntil.remove(id); kill(shells.remove(id));
         clearSpeedMod(event.getEntity());
     }
 
     @EventHandler
     public void worldChanged(org.bukkit.event.player.PlayerChangedWorldEvent event) {
-        phoenixUntil.remove(event.getPlayer().getUniqueId()); rooted.remove(event.getPlayer().getUniqueId()); kill(shells.remove(event.getPlayer().getUniqueId()));
+        phoenixUntil.remove(event.getPlayer().getUniqueId()); fortRoot.remove(event.getPlayer().getUniqueId()); rooted.remove(event.getPlayer().getUniqueId()); kill(shells.remove(event.getPlayer().getUniqueId()));
     }
 
     private static final NamespacedKey SPEED_KEY = new NamespacedKey("pipilife", "breath_speed");
@@ -489,7 +490,8 @@ final class ClassSkills implements Listener {
             : slot == 0 ? buffKey(job, lo[3]) : slot == 4 ? ultKey(job, lo[4]) : slot;
         long[] cd = cooldowns.computeIfAbsent(player.getUniqueId(), ignored -> new long[KEYS]);
         long now = System.currentTimeMillis();
-        if (rooted.getOrDefault(player.getUniqueId(), 0L) > now && (slot == 6 || key == K_RUSH)) return true; // 맹호참 자세 중 이동기 불가
+        if ((rooted.getOrDefault(player.getUniqueId(), 0L) > now || fortRoot.getOrDefault(player.getUniqueId(), 0L) > now)
+            && (slot == 6 || key == K_RUSH)) return true; // 맹호참 자세 · 불굴 첫 3초 중 이동기 불가
         long remaining = cd[key] - now;
         int maxCharges = job == null ? 1 : maxCharges(job, key);
         int[] charge = null;
@@ -684,6 +686,8 @@ final class ClassSkills implements Listener {
             p.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, windup + 2, iai ? 2 : 4, false, false)); // iai: Slowness III (movable but slow)
             World w = p.getWorld();
             snd(w, p.getLocation(), iai ? Sound.ITEM_ARMOR_EQUIP_IRON : Sound.ENTITY_ARROW_SHOOT, .8f, iai ? 1.8f : .6f);
+            // 산탄 사격: the bolt flower swells as a bud in front of the bow while it is drawn
+            ItemDisplay bud = iai ? null : fx("burst_bloom", muzzle(p, Job.ARCHER), facing(p.getEyeLocation().getDirection(), 0), vec(.05f), null, windup + 6);
             run(2, windup / 2, i -> {
                 if (!ready(p, w)) return true;
                 Location eye = p.getEyeLocation();
@@ -699,6 +703,7 @@ final class ClassSkills implements Listener {
                     if (i % 10 == 0) snd(w, hip, Sound.BLOCK_CHAIN_PLACE, .6f, (float) (1 + frac));
                 } else { // bow drawn: converging motes in front of the bow
                     Location tip = eye.clone().add(d.clone().multiply(1.4)).add(0, -.3, 0);
+                    poseFx(bud, muzzle(p, Job.ARCHER).add(d.clone().multiply(.8)), facing(d, (float) (i * i * .03)), new Vector3f((float) (.08 + .22 * frac), (float) (.08 + .22 * frac), (float) (.2 + .3 * frac)), 2);
                     double r = 1.0 * (1 - frac) + .1;
                     for (int k = 0; k < 4; k++) {
                         double a = i * .8 + k * Math.PI / 2;
@@ -709,7 +714,7 @@ final class ClassSkills implements Listener {
                     if (i % 4 == 0) snd(w, tip, Sound.ENTITY_ARROW_HIT_PLAYER, .3f, (float) (.6 + frac));
                 }
                 return false;
-            }, null);
+            }, () -> kill(bud));
         }
         if (key == K_BOW) manaBowFx(p, windup);
     }
@@ -726,15 +731,21 @@ final class ClassSkills implements Listener {
         World w = p.getWorld();
         Location eye0 = p.getEyeLocation();
         Vector d0 = eye0.getDirection().normalize();
-        ItemDisplay bow = fx("mana_bow", bowSpot(eye0, d0), facing(d0, 0), vec(.25f), null, ticks + 6);
+        ItemDisplay bow = fx("star_greatbow", bowSpot(eye0, d0), facing(d0, 0), vec(.2f), null, ticks + 8);
+        ItemDisplay arrow = fx("star_arrow", bowSpot(eye0, d0), facing(d0, 0), vec(.05f), null, ticks + 8);
         run(1, ticks, i -> {
             if (!ready(p, w)) return true;
             Location eye = p.getEyeLocation();
             Vector d = eye.getDirection().normalize();
-            moveFx(bow, bowSpot(eye, d));
-            if (bow != null && bow.isValid()) tween(bow, 1, 1, new Vector3f(), facing(d, 0), vec((float) (.25 + 1.15 * Math.min(1, i / (double) Math.max(1, ticks - 2)))));
+            double k = Math.min(1, i / (double) Math.max(1, ticks - 2)), draw = Math.max(0, (k - .4) / .6);
+            float sc = (float) (.2 + 1.15 * Math.min(1, k * 1.8));
+            Location at = bowSpot(eye, d);
+            // the bow bends (narrower, deeper) while the star arrow is pulled back and starts to turn
+            poseFx(bow, at, facing(d, 0), new Vector3f(sc, (float) (sc * (1 - .12 * draw)), (float) (sc * (1 + .3 * draw))), 1);
+            poseFx(arrow, at.clone().add(d.clone().multiply(.9 - .9 * draw)), facing(d, (float) (draw * draw * 5)), vec((float) (.9 * Math.min(1, k * 1.6)) + .03f), 1);
+            if (i % 3 == 0) w.spawnParticle(Particle.END_ROD, at.clone().add(d.clone().multiply(2)), 1, .4, .4, .4, .01);
             return false;
-        }, () -> kill(bow));
+        }, () -> { popOut(bow, .1f); kill(arrow); });
     }
 
     /** Warrior 대지 가르기 wind-up: sparks spiral into the blade while a slash arc grows there. */
@@ -900,14 +911,16 @@ final class ClassSkills implements Listener {
         if (job == Job.WARRIOR) snd(w, p.getLocation(), Sound.ITEM_SHIELD_BLOCK, .6f, 1.1f);
         Color col = switch (job) { case WARRIOR -> Color.fromRGB(190, 200, 215); case ARCHER -> Color.fromRGB(90, 230, 120); case MAGE -> Color.fromRGB(176, 100, 255); };
         int life = (int) Math.min(130, ms / 50 + 4);
-        int count = job == Job.WARRIOR ? 4 : job == Job.MAGE ? 3 : 1;
+        int count = job == Job.ARCHER ? 1 : 3;
         ItemDisplay[] parts = new ItemDisplay[count];
+        ItemDisplay[] older = shieldFx.put(p.getUniqueId(), parts); // recast while the old one is up (시간 역행): the new one replaces it
+        if (older != null) for (ItemDisplay d : older) kill(d);
         for (int g = 0; g < count; g++) {
             Location at = p.getLocation().add(0, 1, 0);
             parts[g] = switch (job) {
-                case WARRIOR -> fx("crystal", at, new Quaternionf(), vec(.4f), null, life);
-                case ARCHER -> fx("whirl_ring", at, new Quaternionf(), vec(2.4f), null, life);
-                case MAGE -> fx("orb", at, new Quaternionf(), vec(.45f), new ItemStack(Material.AMETHYST_SHARD), life);
+                case WARRIOR -> fx("iron_will", at, new Quaternionf(), vec(.08f), null, life);
+                case ARCHER -> fx("wind_veil", at, new Quaternionf(), vec(.2f), null, life);
+                case MAGE -> fx("hex_ward", at, new Quaternionf(), vec(.08f), null, life);
             };
         }
         run(2, (int) Math.max(1, ms / 100) + 1, i -> {
@@ -925,14 +938,13 @@ final class ClassSkills implements Listener {
             for (int g = 0; g < count; g++) {
                 ItemDisplay d = parts[g];
                 if (d == null || !d.isValid()) continue;
-                d.setTeleportDuration(2);
+                float grow = Math.min(1, (i + 1) / 3f); // everything stays below eye level so the view is free
                 if (job == Job.ARCHER) {
-                    moveFx(d, c);
-                    tween(d, 1, 2, new Vector3f(), new Quaternionf().rotateY(i * .8f), vec(2.4f));
-                } else {
-                    double a = i * .35 + g * Math.PI * 2 / count;
-                    moveFx(d, c.clone().add(Math.cos(a) * 1.15, Math.sin(i * .3 + g) * .35, Math.sin(a) * 1.15));
-                    tween(d, 1, 2, new Vector3f(), new Quaternionf().rotateY((float) (i * .6 + g)).rotateZ(.15f), vec(job == Job.WARRIOR ? .4f : .45f));
+                    poseFx(d, c.clone().add(0, -.25, 0), new Quaternionf().rotateY(i * .45f), new Vector3f(1.15f * grow, .75f * grow, 1.15f * grow), 2);
+                } else { // plates circle the caster, their faces turned outward
+                    double a = i * .16 + g * Math.PI * 2 / count;
+                    Vector out = new Vector(Math.cos(a), 0, Math.sin(a));
+                    poseFx(d, c.clone().add(out.clone().multiply(1.35)).add(0, -.2 + Math.sin(i * .2 + g) * .08, 0), facing(out, 0), vec((job == Job.WARRIOR ? .44f : .5f) * grow), 2);
                 }
             }
             for (int k = 0; k < 6; k++) { // faint bubble: random points on a 1.15 radius shell (hex lattice look for the mage)
@@ -942,8 +954,9 @@ final class ClassSkills implements Listener {
                 w.spawnParticle(Particle.DUST, at, 1, 0, 0, 0, 0, new Particle.DustOptions(col, .9f));
             }
             return false;
-        }, () -> { for (ItemDisplay d : parts) kill(d); });
+        }, () -> { for (ItemDisplay d : parts) popOut(d, 1.35f); shieldFx.remove(p.getUniqueId(), parts); });
     }
+    private final Map<UUID, ItemDisplay[]> shieldFx = new HashMap<>();
 
     private void ultimate(Player p, Job job, int key) {
         String[] banner = switch (key) { // PIPI_ULT banner (PipiTravel UltBanner): colour, name
@@ -974,40 +987,98 @@ final class ClassSkills implements Listener {
     // ---------------------------------------------------------------- warrior
 
     /**
-     * Warrior basic: a small 검기 난사 - the crimson crescent (fx_ult_crescent) sweeps around the warrior and cuts every enemy within
-     * 6 blocks (same as 검기 난사; all directions, no aim cone), then sweeps back the other way 5 ticks later. 55% x 2 per attack.
+     * Warrior basic: a small red sword (fx_phantom_sword) appears in front of the player and cuts across the front, then back. The
+     * crimson sword aura (검기 난사 colours) is drawn behind the blade as it moves and then flies out to 6 blocks. Front only:
+     * each of the two cuts hits every enemy within 6 blocks and about 65 degrees of the aim once (55% x 2 per attack).
      */
+    private final Map<UUID, ItemDisplay> basicSword = new HashMap<>();
+    private static final double FRONT_REACH = 6;
+    private static final float FRONT_ARC = 1.01f;   // half angle of the cut, 58 degrees (same as the fx_front_* pictures)
+
     private void warriorBasic(Player p) {
-        Location eye = p.getEyeLocation();
-        Vector dir = eye.getDirection().normalize();
-        World w = p.getWorld();
-        final double reach = 6;   // same radius as 검기 난사
-        final boolean first = flip;
-        final float yaw = (float) Math.atan2(dir.getX(), dir.getZ());
-        phantomAct(p, Job.WARRIOR, first);
-        basicSweep(p, yaw, first ? 1f : -1f, reach);
-        Bukkit.getScheduler().runTaskLater(plugin, () -> { // second swing: the crescent sweeps back the other way
-            if (!p.isOnline() || p.isDead()) return;
-            phantomAct(p, Job.WARRIOR, !first);
-            basicSweep(p, yaw + (float) Math.PI, first ? -1f : 1f, reach);
-            snd(p.getWorld(), p.getLocation(), Sound.ENTITY_PLAYER_ATTACK_SWEEP, .5f, 1.3f);
-        }, 5);
+        final World w = p.getWorld();
+        final boolean leftFirst = flip;
         flip = !flip;
-        snd(w, eye, Sound.ENTITY_PLAYER_ATTACK_SWEEP, .7f, flip ? 1.1f : 1f);
-        double dmg = power(p, Job.WARRIOR) * BASIC_WARRIOR;
-        for (LivingEntity target : near(p, p.getLocation().add(0, 1, 0), reach)) burst(p, target, dmg, 2); // 55% x 2, everyone in reach
+        Vector look = p.getEyeLocation().getDirection();
+        float yaw = (float) Math.atan2(look.getX(), look.getZ());
+        double pitch = Math.max(-.6, Math.min(.6, Math.asin(Math.max(-1, Math.min(1, look.getY())))));
+        final Vector dir = new Vector(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+        final double half = power(p, Job.WARRIOR) * BASIC_WARRIOR / 2;
+        final float roll = leftFirst ? .16f : -.16f;
+        kill(basicSword.remove(p.getUniqueId()));
+        final float start = leftFirst ? FRONT_ARC : -FRONT_ARC;
+        final ItemDisplay sword = fx("phantom_sword", slashAt(p), bladeRot(dir, roll, start), vec(.3f), new ItemStack(Material.IRON_SWORD), 20);
+        if (sword != null) { basicSword.put(p.getUniqueId(), sword); bladeTo(sword, dir, roll, start, .8f, 1); }
+        // ticks 1-4: first cut, 6-9: the blade comes back, 11-12: gone
+        run(1, 13, i -> {
+            if (!p.isOnline() || p.isDead() || p.getWorld() != w) { kill(sword); return true; }
+            if (sword != null && sword.isValid()) sword.teleport(slashAt(p));
+            if (i >= 1 && i <= 4) bladeTo(sword, dir, roll, start * (1 - i / 2f), 1.05f, 1);
+            if (i >= 6 && i <= 9) bladeTo(sword, dir, -roll, -start * (1 - (i - 5) / 2f), 1.05f, 1);
+            if (i == 11) bladeTo(sword, dir, -roll, start, .05f, 2);
+            if (i == 1) { frontAura(p, dir, roll, leftFirst); snd(w, p.getEyeLocation(), Sound.ENTITY_PLAYER_ATTACK_SWEEP, .7f, 1.05f); }
+            if (i == 6) { frontAura(p, dir, -roll, !leftFirst); snd(w, p.getEyeLocation(), Sound.ENTITY_PLAYER_ATTACK_SWEEP, .55f, 1.3f); }
+            if (i == 2 || i == 7) for (LivingEntity t : inFront(p, dir)) hit(p, t, half);
+            return false;
+        }, () -> { kill(sword); basicSword.remove(p.getUniqueId(), sword); });
     }
 
-    /** One basic-attack crescent around the warrior (same look as 검기 난사, sized to {@code reach}) with embers off the rim. */
-    private void basicSweep(Player p, float yaw, float spin, double reach) {
-        World w = p.getWorld();
-        Location at = p.getLocation().add(0, .8, 0);
-        crescentSweep(at, yaw, 0, spin, (float) (4.2 * reach / 6));
-        for (int n = 0; n < 6; n++) {
-            double a = yaw + (n - 2.5) * .35;
-            Location rim = at.clone().add(Math.sin(a) * (reach - .4), 0, Math.cos(a) * (reach - .4));
-            w.spawnParticle(Particle.DUST, rim, 1, .12, .12, .12, 0, new Particle.DustOptions(n % 2 == 0 ? Color.fromRGB(255, 214, 140) : Color.fromRGB(255, 70, 40), 1f));
+    private static Location slashAt(Player p) { return flat(p.getEyeLocation().add(0, -.55, 0)); }
+
+    /** The blade lies in the cut plane and points outward at {@code angle} from the aim (+ = the player's left). */
+    private static Quaternionf bladeRot(Vector dir, float roll, float angle) {
+        return facing(dir, roll).rotateY(angle).rotateX((float) (Math.PI / 2));
+    }
+
+    private void bladeTo(ItemDisplay d, Vector dir, float roll, float angle, float scale, int dur) {
+        if (d == null || !d.isValid()) return;
+        Vector3f out = facing(dir, roll).rotateY(angle).transform(new Vector3f(0, 0, 1.15f));
+        d.setInterpolationDelay(0);
+        d.setInterpolationDuration(dur);
+        d.setTransformation(new Transformation(out, bladeRot(dir, roll, angle), vec(scale), new Quaternionf()));
+    }
+
+    /** The aura of one cut: revealed behind the blade over 3 ticks next to the sword, then the whole crescent flies out to 6 blocks and breaks up. */
+    private void frontAura(Player p, Vector dir, float roll, boolean fromLeft) {
+        final World w = p.getWorld();
+        final Quaternionf q = facing(dir, fromLeft ? roll : roll + (float) Math.PI); // turned over = drawn from the right
+        final ItemDisplay d = fx("front_slash_1", slashAt(p), q, vec(1.75f), null, 14);
+        if (d == null) return;
+        run(1, 10, i -> {
+            if (!d.isValid() || !p.isOnline()) return true;
+            if (i < 4) d.teleport(slashAt(p));
+            if (i == 1) setFx(d, "front_slash_2");
+            if (i == 2) setFx(d, "front_slash_3");
+            if (i == 3) { setFx(d, "front_crescent"); d.setInterpolationDelay(0); d.setInterpolationDuration(4); d.setTransformation(new Transformation(new Vector3f(), q, vec(4.2f), new Quaternionf())); }
+            if (i == 7) { setFx(d, "front_fade"); d.setInterpolationDelay(0); d.setInterpolationDuration(2); d.setTransformation(new Transformation(new Vector3f(), q, vec(4.6f), new Quaternionf())); }
+            if (i >= 3 && i <= 6) { // embers on the flying rim
+                double r = 2.4 + (i - 3) * 1.1;
+                for (int n = 0; n < 4; n++) {
+                    Vector3f e = facing(dir, roll).rotateY((ThreadLocalRandom.current().nextFloat() * 2 - 1) * .9f).transform(new Vector3f(0, 0, (float) r));
+                    w.spawnParticle(Particle.DUST, d.getLocation().add(e.x, e.y, e.z), 1, .1, .1, .1, 0, new Particle.DustOptions(n % 2 == 0 ? Color.fromRGB(255, 214, 140) : Color.fromRGB(255, 70, 40), 1f));
+                }
+            }
+            return false;
+        }, () -> kill(d));
+    }
+
+    private static void setFx(ItemDisplay d, String id) {
+        Material m = fxMaterial(id);
+        if (m != null && d != null && d.isValid()) d.setItemStack(new ItemStack(m));
+    }
+
+    /** Enemies within reach in front of the player; ones standing right against the player count up to 100 degrees. */
+    private List<LivingEntity> inFront(Player p, Vector dir) {
+        List<LivingEntity> out = new ArrayList<>();
+        Vector f = dir.clone().setY(0).normalize(), me = p.getLocation().toVector();
+        for (LivingEntity t : near(p, p.getLocation().add(0, 1, 0), FRONT_REACH)) {
+            Vector to = t.getLocation().toVector().subtract(me).setY(0);
+            double dist = to.length(), side = t.getWidth() / 2;
+            if (dist <= side + .4) { out.add(t); continue; }
+            double max = dist <= side + 1.6 ? 1.75 : 1.13 + Math.asin(Math.min(1, side / dist)); // the edge of a big body is enough
+            if (to.angle(f) <= max) out.add(t);
         }
+        return out;
     }
 
     private void rush(Player p) {
@@ -1024,7 +1095,8 @@ final class ClassSkills implements Listener {
         snd(w, origin, Sound.ENTITY_PLAYER_ATTACK_SWEEP, 1f, .7f);
         snd(w, origin, Sound.ITEM_TRIDENT_RIPTIDE_2, .6f, 1.2f);
         phantomAct(p, Job.WARRIOR, true);
-        lineSlash(origin.clone().add(0, 1.2, 0).add(heading.clone().multiply(5)), heading, new Vector(-heading.getZ(), 0, heading.getX()), true);
+        // the great sword rides in front of the warrior like a ship's bow; its scars stay on the ground behind
+        ItemDisplay prow = fx("rush_blade", origin.clone().add(heading.clone().multiply(1.6)).add(0, .85, 0), facing(heading, 0), vec(.3f), null, 14);
         // 6 ticks x ~1.35 blocks = ~8 blocks forward; velocity is re-applied each tick so ground friction cannot eat it
         run(1, 6, i -> {
             if (!ready(p, w)) return true;
@@ -1041,12 +1113,24 @@ final class ClassSkills implements Listener {
                 if (done.add(t)) burst(p, t, dmg, 3);
             }
             Location c = now.clone().add(0, 1, 0);
+            poseFx(prow, now.clone().add(heading.clone().multiply(2.5)).add(0, .85, 0), facing(heading, 0), vec(i == 0 ? .7f : .95f), 1);
             w.spawnParticle(Particle.DUST, c, 3, .25, .35, .25, 0, new Particle.DustOptions(Color.fromRGB(220, 30, 30), .8f));
             w.spawnParticle(Particle.CRIT, c, 2, .25, .35, .25, .05);
             if (i % 2 == 0) w.spawnParticle(Particle.CLOUD, now.clone().add(0, .2, 0), 1, .2, .1, .2, .02);
             if (i % 2 == 0) w.spawnParticle(Particle.SWEEP_ATTACK, c.clone().add(heading.clone().multiply(1.2)), 1, 0, 0, 0, 0);
             return false;
-        }, () -> { if (p.isOnline()) p.setVelocity(p.getVelocity().multiply(.3)); });
+        }, () -> {
+            popOut(prow, 1.4f);
+            if (!p.isOnline() || p.getWorld() != w) return;
+            p.setVelocity(p.getVelocity().multiply(.3));
+            Location end = p.getLocation();
+            double len = end.clone().subtract(origin).toVector().setY(0).length();
+            if (len < 1.5) return;
+            float z = (float) (len / 3 + .4);
+            ItemDisplay scar = fx("rush_cut", origin.clone().add(end.clone().subtract(origin).toVector().multiply(.5)).add(0, .12, 0), facing(heading, 0), new Vector3f(1.5f, 1f, z * .3f), null, 16);
+            tween(scar, 1, 2, new Vector3f(), facing(heading, 0), new Vector3f(1.5f, 1f, z));
+            tween(scar, 9, 5, new Vector3f(), facing(heading, 0), new Vector3f(.1f, 1f, z));
+        });
     }
 
     private void whirl(Player p) {
@@ -1055,14 +1139,15 @@ final class ClassSkills implements Listener {
         snd(w, p.getLocation(), Sound.ENTITY_PLAYER_ATTACK_SWEEP, .9f, .9f);
         snd(w, p.getLocation(), Sound.ITEM_TRIDENT_RIPTIDE_1, .5f, 1.4f);
         for (LivingEntity target : near(p, p.getLocation().add(0, 1, 0), 6)) burst(p, target, dmg, 4);
-        ItemDisplay ring = fx("whirl_ring", p.getLocation().add(0, 1, 0), new Quaternionf(), new Vector3f(3.2f, .35f, 3.2f), null, 14);
-        float[] sizes = {4.6f, 5.4f, 5.6f}; // out at the 6-block edge of the spin, not hugging the player
-        for (int s = 1; s <= 3; s++)
-            tween(ring, s * 3 - 2, 3, new Vector3f(), new Quaternionf().rotateY((float) Math.toRadians(120 * s)), new Vector3f(sizes[s - 1], sizes[s - 1] * .3f, sizes[s - 1]));
-        tween(ring, 10, 3, new Vector3f(), new Quaternionf().rotateY((float) Math.toRadians(420)), new Vector3f(.3f, .05f, .3f));
-        run(1, 8, i -> {
+        // a tornado with blades in it opens to the 6-block edge, turns once and a bit, then is drawn back in
+        ItemDisplay ring = fx("whirl_blades", p.getLocation().add(0, 2.1, 0), new Quaternionf(), new Vector3f(1.6f, .4f, 1.6f), null, 18);
+        float[] sizes = {3.6f, 4.6f, 4.8f, 4.9f};
+        for (int s = 1; s <= 4; s++)
+            tween(ring, s * 3 - 2, 3, new Vector3f(), new Quaternionf().rotateY((float) Math.toRadians(120 * s)), new Vector3f(sizes[s - 1], 1.5f, sizes[s - 1]));
+        tween(ring, 13, 3, new Vector3f(), new Quaternionf().rotateY((float) Math.toRadians(590)), new Vector3f(.3f, 1.9f, .3f));
+        run(1, 13, i -> {
             Location c = p.getLocation().add(0, 1, 0);
-            moveFx(ring, c);
+            moveFx(ring, c.clone().add(0, 1.1, 0));
             for (int k = 0; k < 6; k++) {
                 double a = i * .8 + k * Math.PI / 3;
                 Location at = c.clone().add(Math.cos(a) * 5.2, Math.sin(i) * .3 - .2, Math.sin(a) * 5.2);
@@ -1093,21 +1178,24 @@ final class ClassSkills implements Listener {
         }, null);
     }
 
-    /** One thin flying sword-aura crescent (1.2 blocks / tick, 12 ticks = 14.4 blocks), stops at walls, hits each target once. */
+    /** One thin jade flying sword (1.2 blocks / tick, 12 ticks = 14.4 blocks), stops at walls, hits each target once. */
     private void flyingSlash(Player p, Vector heading, float roll, double dmg, long cast) {
         World w = p.getWorld();
         Location start = p.getLocation().add(0, 1.2, 0);
         Set<LivingEntity> done = new HashSet<>();
-        ItemDisplay red = fx("slash_red", start.clone().add(heading.clone().multiply(1.6)), facing(heading, roll), new Vector3f(2.2f, .16f, 1.5f), null, 13); // long thin crescent
+        ItemDisplay blade = fx("flying_sword", start.clone().add(heading.clone().multiply(1.6)), facing(heading, roll), vec(.5f), null, 16);
         run(1, 12, i -> {
             Location c = start.clone().add(heading.clone().multiply((i + 1) * 14.4 / 12 + .4));
             if (!c.getBlock().isPassable()) return true;
-            moveFx(red, c);
-            w.spawnParticle(Particle.DUST, c, 2, .35, .35, .35, 0, new Particle.DustOptions(Color.fromRGB(255, 80, 70), .7f));
+            poseFx(blade, c, facing(heading, roll + i * .5f), vec(1.1f), 1); // drills forward
+            w.spawnParticle(Particle.DUST, c.clone().subtract(heading.clone().multiply(1.2)), 3, .12, .12, .12, 0, new Particle.DustOptions(Color.fromRGB(110, 240, 205), .9f));
             if (i % 2 == 0) w.spawnParticle(Particle.CRIT, c, 2, .3, .3, .3, .05);
-            for (LivingEntity target : near(p, c, 2.0)) if (done.add(target)) chargeHit(p, target, dmg, K_SPLIT, cast, 1);
+            for (LivingEntity target : near(p, c, 2.0)) if (done.add(target)) {
+                chargeHit(p, target, dmg, K_SPLIT, cast, 1);
+                w.spawnParticle(Particle.DUST, target.getBoundingBox().getCenter().toLocation(w), 12, .35, .4, .35, 0, new Particle.DustOptions(Color.fromRGB(170, 255, 230), 1.2f));
+            }
             return !p.isOnline();
-        }, () -> kill(red));
+        }, () -> popOut(blade, .2f));
     }
 
     private void resolve(Player p) { // 투지
@@ -1117,19 +1205,9 @@ final class ClassSkills implements Listener {
         World w = p.getWorld();
         snd(w, p.getLocation(), Sound.BLOCK_BEACON_POWER_SELECT, .7f, 1.2f);
         snd(w, p.getLocation(), Sound.ITEM_TOTEM_USE, .3f, 1.6f);
-        int life = (int) Math.min(120, ms / 50 + 8);
-        ItemDisplay[] gems = new ItemDisplay[3];
-        for (int g = 0; g < 3; g++) gems[g] = fx("crystal", p.getLocation(), new Quaternionf(), vec(.3f), null, life);
+        emblem(p, "heart_flame", .8f, (int) (ms / 50), true, 0, 0);
         run(4, (int) Math.max(1, ms / 200), i -> {
             Location c = p.getLocation();
-            for (int g = 0; g < 3; g++) {
-                double ga = i * .7 + g * Math.PI * 2 / 3;
-                if (gems[g] != null && gems[g].isValid()) {
-                    gems[g].setTeleportDuration(4);
-                    moveFx(gems[g], c.clone().add(Math.cos(ga) * 1.2, 1.1 + Math.sin(i * .8 + g) * .25, Math.sin(ga) * 1.2));
-                    tween(gems[g], 1, 4, new Vector3f(), new Quaternionf().rotateY((float) (i * .9 + g)).rotateZ(.12f), vec(.34f));
-                }
-            }
             for (int k = 0; k < 8; k++) {
                 double a = i * .6 + k * Math.PI / 4;
                 Location at = c.clone().add(Math.cos(a) * .9, .2 + (k % 4) * .5, Math.sin(a) * .9);
@@ -1137,7 +1215,7 @@ final class ClassSkills implements Listener {
                 w.spawnParticle(Particle.DUST, at, 1, .05, .05, .05, 0, new Particle.DustOptions(Color.fromRGB(255, 140, 30), 1.2f));
             }
             return !p.isOnline() || p.isDead();
-        }, () -> { for (ItemDisplay g : gems) kill(g); });
+        }, null);
     }
 
     /** 검기 난사: 5 s of rapid sword-aura slashes around the player (radius 6), 20 pulses x 40% = 800% total. */
@@ -1145,6 +1223,14 @@ final class ClassSkills implements Listener {
         World w = p.getWorld();
         double dmg = power(p, Job.WARRIOR) * .4;
         snd(w, p.getLocation(), Sound.ENTITY_PLAYER_ATTACK_SWEEP, 1.2f, .8f);
+        // the sword array: eight blades pointing outward turn around the warrior at hip height for the whole skill
+        ItemDisplay array = fx("sword_storm", p.getLocation().add(0, .8, 0), new Quaternionf(), new Vector3f(.4f, 1.6f, .4f), null, 108);
+        run(2, 50, i -> {
+            if (!p.isOnline() || p.isDead() || p.getWorld() != w) return true;
+            float grow = i >= 47 ? (50 - i) / 4f : Math.min(1, (i + 1) / 4f);
+            poseFx(array, p.getLocation().add(0, .8, 0), new Quaternionf().rotateY(i * .62f), new Vector3f(3.7f * grow, 1.6f, 3.7f * grow), 2);
+            return false;
+        }, () -> kill(array));
         run(5, 20, i -> {
             if (!p.isOnline() || p.isDead()) return true;
             Location c = p.getLocation().add(0, 1, 0);
@@ -1170,7 +1256,20 @@ final class ClassSkills implements Listener {
         Location eye = p.getEyeLocation();
         Vector adir = aimDir(p, eye, 25);
         List<LivingEntity> hits = beam(p, eye, adir, 25, .5, 1, Particle.CRIT, Color.WHITE);
-        bowArrow(p, eye, adir, beamLen, .3f, 4);
+        // a swallow darts out of the bow, rocking its wings
+        phantomAct(p, Job.ARCHER, false);
+        Location from = muzzle(p, Job.ARCHER), end = eye.clone().add(adir.clone().multiply(beamLen));
+        Vector vd = toward(from, eye, adir, beamLen);
+        double dist = Math.max(.1, from.distance(end));
+        int ticks = flightTicks(dist, 5);
+        ItemDisplay bird = fx("swallow", from, facing(vd, 0), vec(.2f), new ItemStack(Material.ARROW), ticks + 6);
+        flyFx(bird, end, ticks);
+        for (int k = 0; k < ticks; k++) tween(bird, 1 + k, 1, new Vector3f(), facing(vd, k % 2 == 0 ? .55f : -.55f), new Vector3f(k % 2 == 0 ? .75f : .6f, .7f, .7f));
+        Bukkit.getScheduler().runTaskLater(plugin, () -> popOut(bird, .1f), ticks + 1L);
+        if (!hits.isEmpty()) Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            p.getWorld().spawnParticle(Particle.CLOUD, end, 5, .2, .2, .2, .04);
+            p.getWorld().spawnParticle(Particle.DUST, end, 10, .3, .3, .3, 0, new Particle.DustOptions(Color.fromRGB(70, 110, 190), 1.1f));
+        }, ticks);
         snd(p.getWorld(), eye, Sound.ENTITY_ARROW_SHOOT, .7f, 1.2f);
         double dmg = power(p, Job.ARCHER) * coef;
         for (LivingEntity t : hits) { if (mark != null) chargeHit(p, t, dmg, (int) mark[0], mark[1]); else burst(p, t, dmg, 2); } // basic: 45% x 2
@@ -1191,18 +1290,31 @@ final class ClassSkills implements Listener {
         World w = c.getWorld();
         double dmg = power(p, Job.ARCHER) * .5;
         ThreadLocalRandom rnd = ThreadLocalRandom.current();
+        final double top = skyHeight(c, 9);
+        // a storm cloud full of arrowheads swells above the spot and hangs there while it rains
+        ItemDisplay cloud = fx("rain_cloud", c.clone().add(0, top, 0), new Quaternionf(), vec(.4f), null, 78);
+        tween(cloud, 1, 6, new Vector3f(), new Quaternionf().rotateY(.2f), new Vector3f(3f, 1.1f, 3f));
+        tween(cloud, 8, 54, new Vector3f(), new Quaternionf().rotateY(1.2f), new Vector3f(3.2f, 1.1f, 3.2f));
+        tween(cloud, 64, 6, new Vector3f(), new Quaternionf().rotateY(1.4f), vec(.1f));
         run(10, 6, i -> {
             if (!p.isOnline()) return true;
-            w.spawnParticle(Particle.CLOUD, c.clone().add(0, 9, 0), 14, 2, .3, 2, .01);
+            w.spawnParticle(Particle.CLOUD, c.clone().add(0, top, 0), 14, 2, .3, 2, .01);
             snd(w, c, Sound.ITEM_CROSSBOW_SHOOT, .5f, 1.2f);
             snd(w, c, Sound.ENTITY_ARROW_HIT, .4f, .9f);
             for (int k = 0; k < 12; k++) {
                 double a = rnd.nextDouble() * Math.PI * 2, r = Math.sqrt(rnd.nextDouble()) * 4;
-                Location from = c.clone().add(Math.cos(a) * r, 9, Math.sin(a) * r);
-                if (k < 4) bigArrow(from, new Vector(0, -1, 0), .32f, 8.7, 4);
-                for (double y = 0; y <= 9; y += .9) w.spawnParticle(Particle.CRIT, from.clone().add(0, -y, 0), 1, 0, 0, 0, 0);
+                Location from = c.clone().add(Math.cos(a) * r, top - .6, Math.sin(a) * r);
+                if (k < 6) {
+                    shotFx("rain_arrow", from, new Vector(0, -1, 0), .6f, top - 1.1, 4, 1.2f);
+                    Location ground = from.clone(); ground.setY(c.getY() + .1);
+                    Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                        w.spawnParticle(Particle.SPLASH, ground, 6, .25, .05, .25, 0);
+                        w.spawnParticle(Particle.DUST, ground, 3, .25, .05, .25, 0, new Particle.DustOptions(Color.fromRGB(120, 190, 230), 1f));
+                    }, 5);
+                }
+                for (double y = 0; y <= top - .6; y += 1.8) w.spawnParticle(Particle.FALLING_WATER, from.clone().add(0, -y, 0), 1, 0, 0, 0, 0);
             }
-            for (LivingEntity t : near(p, c, 4)) hit(p, t, dmg);
+            Bukkit.getScheduler().runTaskLater(plugin, () -> { if (p.isOnline() && p.getWorld() == w) for (LivingEntity t : near(p, c, 4)) hit(p, t, dmg); }, 4); // as the arrows land
             return false;
         }, null);
     }
@@ -1222,6 +1334,19 @@ final class ClassSkills implements Listener {
         World w = p.getWorld();
         snd(w, p.getLocation(), Sound.BLOCK_GRASS_BREAK, .8f, 1.2f);
         snd(w, p.getLocation(), Sound.ITEM_TOTEM_USE, .3f, 1.8f);
+        // the forest stag gallops one round about the archer and leaps away
+        final double turn0 = Math.toRadians(p.getLocation().getYaw());
+        ItemDisplay stag = fx("forest_stag", p.getLocation().add(0, 1, 0), new Quaternionf(), vec(.1f), null, 44);
+        run(1, 36, i -> {
+            if (!p.isOnline() || p.getWorld() != w) return true;
+            double a = turn0 + i * .2, hop = Math.abs(Math.sin(i * .45)) * .45 + (i > 28 ? (i - 28) * .18 : 0);
+            Vector run = new Vector(-Math.sin(a), 0, Math.cos(a)).setY(Math.cos(i * .9) * .2 + (i > 28 ? .4 : 0));
+            Location at = p.getLocation().add(Math.cos(a) * 2.3, .85 + hop, Math.sin(a) * 2.3);
+            poseFx(stag, at, facing(run, 0), vec(i < 3 ? .3f * (i + 1) : i > 32 ? .2f * (36 - i) : .85f), 1);
+            if (i % 2 == 0) w.spawnParticle(Particle.CHERRY_LEAVES, at, 1, .3, .3, .3, 0);
+            w.spawnParticle(Particle.DUST, at.clone().add(0, -.7 - hop * .5, 0), 1, .15, .05, .15, 0, new Particle.DustOptions(Color.fromRGB(150, 235, 120), 1.2f));
+            return false;
+        }, () -> kill(stag));
         run(2, 12, i -> {
             Location c = p.getLocation();
             for (int k = 0; k < 6; k++) {
@@ -1246,7 +1371,7 @@ final class ClassSkills implements Listener {
         Vector odir = aimDir(p, eye, 20);
         snd(p.getWorld(), eye, Sound.BLOCK_AMETHYST_BLOCK_CHIME, .6f, 1.6f);
         snd(p.getWorld(), eye, Sound.ENTITY_EVOKER_CAST_SPELL, .3f, 1.7f);
-        orb(p, eye.clone().add(odir.clone().multiply(.8)).add(0, -.2, 0), odir, 1.5, 14, power(p, Job.MAGE) * coef, null, null, .7f);
+        orb(p, eye.clone().add(odir.clone().multiply(.8)).add(0, -.2, 0), odir, 1.5, 14, power(p, Job.MAGE) * coef, null, null, "mana_comet", .5f);
     }
 
     private void seek(Player p) {
@@ -1266,24 +1391,17 @@ final class ClassSkills implements Listener {
                 if (!ready(p, w)) return;
                 snd(w, p.getEyeLocation(), Sound.BLOCK_AMETHYST_BLOCK_CHIME, .6f, 1.6f); // mage basic launch sounds
                 snd(w, p.getEyeLocation(), Sound.ENTITY_EVOKER_CAST_SPELL, .3f, 1.7f);
-                orb(p, muzzle(p, Job.MAGE), start, .9, 24, dmg, target, mark, .6f);
+                orb(p, muzzle(p, Job.MAGE), start, .9, 24, dmg, target, mark, "seeker_bolt", .42f);
             };
             if (delay == 0) launch.run(); else Bukkit.getScheduler().runTaskLater(plugin, launch, delay);
         }
-    }
-
-    /** Rotation taking the giant sword model's tip (-Y) onto dir. */
-    private static Quaternionf tipTo(Vector dir) {
-        Vector n = dir.clone();
-        if (n.lengthSquared() < 1e-6) n = new Vector(0, -1, 0); else n.normalize();
-        return new Quaternionf().rotationTo(new Vector3f(0, -1, 0), new Vector3f((float) n.getX(), (float) n.getY(), (float) n.getZ()));
     }
 
     private void orientTip(ItemDisplay d, Vector dir, float scale) {
         if (d == null || !d.isValid()) return;
         d.setInterpolationDelay(0);
         d.setInterpolationDuration(1);
-        d.setTransformation(new Transformation(new Vector3f(), tipTo(dir), vec(scale), new Quaternionf()));
+        d.setTransformation(new Transformation(new Vector3f(), facing(dir, 0), vec(scale), new Quaternionf()));
     }
 
     /** 거검진: three giant swords materialize over the caster's head, hover ~6 ticks, then each homes onto an enemy (60% x 3 hits). */
@@ -1305,13 +1423,14 @@ final class ClassSkills implements Listener {
         if (right.lengthSquared() < 1e-6) right = new Vector(1, 0, 0); else right.normalize();
         final Vector rt = right;
         ItemDisplay[] swords = new ItemDisplay[3];
-        Vector[] tilt = new Vector[3];
+        final Vector flat = flatLook(p) == null ? new Vector(0, 0, 1) : flatLook(p);
         Function<Integer, Location> spot = s -> p.getLocation().add(0, 3.0 + (s == 0 ? .4 : 0), 0).add(rt.clone().multiply(s * 1.3));
         for (int k = 0; k < 3; k++) {
             int s = k - 1;
-            tilt[k] = new Vector(rt.getX() * Math.sin(s * .45), -Math.cos(s * .45), rt.getZ() * Math.sin(s * .45));
-            swords[k] = fx("giant_sword", spot.apply(s), tipTo(tilt[k]), vec(.2f), null, 70);
-            tween(swords[k], 1, 4, new Vector3f(), tipTo(tilt[k]), vec(.75f));
+            // hangs point down, flat side to the caster, the outer two leaning outward
+            Quaternionf hang = new Quaternionf().rotateAxis(-s * .45f, (float) flat.getX(), 0, (float) flat.getZ()).mul(facing(flat, 0)).rotateX((float) (Math.PI / 2));
+            swords[k] = fx("rune_greatsword", spot.apply(s), hang, vec(.15f), null, 70);
+            tween(swords[k], 1, 4, new Vector3f(), hang, vec(.85f));
         }
         snd(w, p.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_RESONATE, .8f, 1.5f);
         snd(w, p.getLocation(), Sound.ITEM_ARMOR_EQUIP_DIAMOND, .7f, 1.2f);
@@ -1365,7 +1484,7 @@ final class ClassSkills implements Listener {
             double step = block != null ? Math.max(.1, block.getHitPosition().distance(pos.toVector())) : speed;
             Location prev = pos.clone();
             pos.add(dir.clone().multiply(step));
-            if (sword != null && sword.isValid()) { sword.setTeleportDuration(1); orientTip(sword, dir, .75f); moveFx(sword, pos); }
+            if (sword != null && sword.isValid()) { sword.setTeleportDuration(1); orientTip(sword, dir, .85f); moveFx(sword, pos); }
             for (double s = 0; s <= 1; s += .5) {
                 Location at = prev.clone().add(pos.clone().subtract(prev).toVector().multiply(s));
                 w.spawnParticle(Particle.END_ROD, at, 1, .03, .03, .03, 0);
@@ -1383,7 +1502,7 @@ final class ClassSkills implements Listener {
             if (victim != null) burst(p, victim, dmg, 3);
             else for (LivingEntity t : near(p, pos, 2)) burst(p, t, dmg, 3);
             return true;
-        }, () -> kill(sword));
+        }, () -> popOut(sword, 1.4f));
     }
 
     /** Compressed mana shells being formed per caster (created by the wind-up, taken over by the shot). */
@@ -1398,7 +1517,7 @@ final class ClassSkills implements Listener {
         World w = p.getWorld();
         UUID id = p.getUniqueId();
         kill(shells.remove(id));
-        ItemDisplay shell = fx("mana_shell", shellSpot(p), new Quaternionf(), vec(.4f), null, ticks + 30);
+        ItemDisplay shell = fx("arcane_bomb", shellSpot(p), new Quaternionf(), vec(.12f), null, ticks + 30);
         if (shell != null) shells.put(id, shell);
         ThreadLocalRandom rnd = ThreadLocalRandom.current();
         run(1, ticks, i -> {
@@ -1406,7 +1525,7 @@ final class ClassSkills implements Listener {
             Vector d = p.getEyeLocation().getDirection().normalize();
             Location at = shellSpot(p);
             double frac = (i + 1) / (double) ticks;
-            float s = (float) (.4 + .9 * frac);
+            float s = (float) (.15 + .4 * frac);
             double sq = Math.sin(i * 1.3) * .14 * frac;
             poseFx(shell, at, facing(d, (float) (i * .5)), new Vector3f((float) (s * (1 + sq)), (float) (s * (1 - sq)), (float) (s * (1 + sq))), 2);
             for (int n = 0; n < 3; n++) {
@@ -1440,7 +1559,7 @@ final class ClassSkills implements Listener {
         }
         final Vector d = dir.lengthSquared() < 1e-6 ? look.clone() : dir.normalize();
         final Location start = pos.clone();
-        final ItemDisplay ball = held != null ? held : fx("mana_shell", pos, facing(d, 0), vec(1.3f), null, 50);
+        final ItemDisplay ball = held != null ? held : fx("arcane_bomb", pos, facing(d, 0), vec(.55f), null, 50);
         snd(w, pos, Sound.ENTITY_BLAZE_SHOOT, 1f, .5f);
         snd(w, pos, Sound.ENTITY_ENDER_DRAGON_SHOOT, .6f, 1.8f);
         final double speed = 1.1;
@@ -1456,14 +1575,14 @@ final class ClassSkills implements Listener {
                 return true;
             }
             pos.add(d.clone().multiply(speed));
-            if (ball != null && ball.isValid()) poseFx(ball, pos, facing(d, (float) (i * .6)), vec(1.3f), 1);
+            if (ball != null && ball.isValid()) poseFx(ball, pos, facing(d, 0).rotateX(i * .5f), vec(.6f), 1); // rolls through the air
             w.spawnParticle(Particle.DUST, pos, 4, .15, .15, .15, 0, new Particle.DustOptions(purple, 1.5f));
             w.spawnParticle(Particle.DUST, pos, 2, .25, .25, .25, 0, new Particle.DustOptions(Color.fromRGB(110, 40, 190), 1.1f));
             w.spawnParticle(Particle.ENCHANT, pos, 2, .3, .3, .3, .1);
             if (!near(p, pos, 1.0).isEmpty()) return true;
             return pos.distanceSquared(start) >= 400;
         }, () -> {
-            kill(ball);
+            popOut(ball, 2.6f); // the iron bands give way
             explodeShell(p, pos, dmg);
         });
     }
@@ -1499,14 +1618,11 @@ final class ClassSkills implements Listener {
             if (ally != p && !ally.isDead() && ally.getGameMode() != GameMode.SPECTATOR
                 && ally.getLocation().distanceSquared(p.getLocation()) <= 64) {
                 healBy(ally, .10);
+                emblem(ally, "heal_seraph", .5f, 36, true, 0, 0);
                 w.spawnParticle(Particle.HEART, ally.getLocation().add(0, 2, 0), 3, .3, .2, .3, 0);
             }
         Location c = p.getLocation();
-        ItemDisplay cross = fx("heal_cross", c.clone().add(0, 2.5, 0), new Quaternionf(), vec(.2f), null, 24);
-        for (int s = 1; s <= 3; s++) {
-            tween(cross, s * 3 - 2, 3, new Vector3f(0, s * .15f, 0), new Quaternionf().rotateY((float) Math.toRadians(120 * s)).rotateZ(.2f), vec(s == 1 ? .55f : .7f));
-        }
-        tween(cross, 11, 4, new Vector3f(0, .8f, 0), new Quaternionf().rotateY((float) Math.toRadians(480)), vec(.05f));
+        emblem(p, "heal_seraph", .95f, 50, true, 0, 0);
         for (int g = 0; g < 4; g++) {
             double ga = g * Math.PI / 2 + .4;
             ItemDisplay gem = fx("crystal", c.clone().add(Math.cos(ga) * 1.6, .3, Math.sin(ga) * 1.6), new Quaternionf(), vec(.12f), null, 22);
@@ -1526,9 +1642,9 @@ final class ClassSkills implements Listener {
     }
 
     /** Magic orb: straight or homing, stops at blocks or the first enemy within 0.9 blocks. */
-    private void orb(Player p, Location start, Vector dir, double speed, int ticks, double dmg, LivingEntity homing, long[] mark, float size) {
+    private void orb(Player p, Location start, Vector dir, double speed, int ticks, double dmg, LivingEntity homing, long[] mark, String model, float size) {
         World w = start.getWorld();
-        ItemDisplay ball = fx("orb", start, new Quaternionf(), vec(size), new ItemStack(Material.AMETHYST_SHARD), ticks + 10);
+        ItemDisplay ball = fx(model, start, facing(dir, 0), vec(size * .3f), new ItemStack(Material.AMETHYST_SHARD), ticks + 10);
         Location pos = start.clone();
         Vector d = dir.clone().normalize();
         Color purple = Color.fromRGB(170, 70, 235);
@@ -1544,11 +1660,7 @@ final class ClassSkills implements Listener {
                 return true;
             }
             pos.add(d.clone().multiply(speed));
-            if (ball != null) {
-                ball.setTeleportDuration(1);
-                moveFx(ball, pos);
-                tween(ball, 1, 1, new Vector3f(), new Quaternionf().rotateY(i * .9f).rotateX(i * .6f), vec(size));
-            }
+            poseFx(ball, pos, facing(d, i * .45f), vec(size), 1);
             w.spawnParticle(Particle.DUST, pos, 4, .08, .08, .08, 0, new Particle.DustOptions(purple, 1.6f));
             w.spawnParticle(Particle.WITCH, pos, 1, .05, .05, .05, 0);
             for (LivingEntity t : near(p, pos, .9)) {
@@ -1558,7 +1670,7 @@ final class ClassSkills implements Listener {
                 return true;
             }
             return !p.isOnline();
-        }, () -> kill(ball));
+        }, () -> popOut(ball, 1.6f));
     }
 
     // ---------------------------------------------------------------- reworked skills (6 general + 3 buff + 2 ultimate per class)
@@ -1621,14 +1733,14 @@ final class ClassSkills implements Listener {
             len = Math.min(len, t.getBoundingBox().getCenter().distance(from.toVector()) + .3);
             hit(p, t, dmg);
         }
-        bigArrow(from, dir, scale, len, ticks);
+        shotFx("leaf_arrow", from, dir, scale, Math.max(.1, len), ticks, 2f);
     }
 
     // ---- warrior
 
     /**
-     * 검무 (w_heavy, longsword): six quick cuts over ~1 s; the phantom sword dances left / right and every cut leaves a thin red
-     * line at the far end of the reach. Each cut hits the 6-block 140 degree front for 55% (330% total).
+     * 검무 (w_heavy, longsword): six quick cuts over ~1 s; the phantom sword dances left / right and every cut sweeps a fan of
+     * blossoms (fx_dance_blossom) across the front. Each cut hits the 6-block 140 degree front for 55% (330% total).
      */
     private void heavy(Player p) {
         World w = p.getWorld();
@@ -1639,13 +1751,15 @@ final class ClassSkills implements Listener {
             Vector dir = flatLook(p);
             if (dir == null) return true;
             Location eye = p.getEyeLocation();
-            Vector look = eye.getDirection().normalize();
-            Vector side = new Vector(-look.getZ(), 0, look.getX());
-            if (side.lengthSquared() < 1e-6) side = new Vector(1, 0, 0); else side.normalize();
             boolean f = i % 2 == 0;
             phantomAct(p, Job.WARRIOR, f);
-            Location far = eye.clone().add(look.clone().multiply(4.6 + (i % 3) * .4)).add(0, -.25 + (i % 3 - 1) * .35, 0);
-            lineSlash(far, look, side, f);
+            float sw = f ? 1f : -1f, tl = (i % 3 - 1) * .2f;
+            Location fan = p.getLocation().add(0, .85 + (i % 3 - 1) * .15, 0);
+            ItemDisplay bloom = fx("dance_blossom", fan, facing(dir, tl).rotateY(-.9f * sw), new Vector3f(1.6f, 1f, 1.6f), null, 10);
+            tween(bloom, 1, 3, new Vector3f(), facing(dir, tl).rotateY(.25f * sw), new Vector3f(3.6f, 1.5f, 3.6f));
+            tween(bloom, 4, 4, new Vector3f(), facing(dir, tl).rotateY(.6f * sw), new Vector3f(4f, .2f, 4f));
+            for (int k = -3; k <= 3; k++) // petals shaken off the rim
+                w.spawnParticle(Particle.CHERRY_LEAVES, fan.clone().add(dir.clone().rotateAroundY(k * .3).multiply(4.8)).add(0, .5, 0), 1, .3, .3, .3, 0);
             snd(w, eye, Sound.ENTITY_PLAYER_ATTACK_SWEEP, .8f, 1f + i * .08f);
             Location center = p.getLocation().add(0, 1, 0);
             for (LivingEntity t : near(p, center, 6)) if (inCone(center, dir, t, cos, true)) hit(p, t, dmg);
@@ -1662,7 +1776,7 @@ final class ClassSkills implements Listener {
         World w = p.getWorld();
         double dmg = power(p, Job.WARRIOR) * .4;
         ItemDisplay[] swords = new ItemDisplay[3];
-        for (int k = 0; k < 3; k++) swords[k] = fx("phantom_sword", p.getLocation().add(0, 1.1, 0), new Quaternionf(), vec(.2f), null, 66);
+        for (int k = 0; k < 3; k++) swords[k] = fx("guard_blade", p.getLocation().add(0, 1.1, 0), new Quaternionf(), vec(.1f), null, 66);
         snd(w, p.getLocation(), Sound.ITEM_ARMOR_EQUIP_IRON, .9f, 1.5f);
         snd(w, p.getLocation(), Sound.ITEM_TRIDENT_RIPTIDE_1, .6f, 1.6f);
         Particle.DustOptions red = new Particle.DustOptions(Color.fromRGB(255, 80, 70), .8f);
@@ -1676,8 +1790,8 @@ final class ClassSkills implements Listener {
                 double a = spin + k * Math.PI * 2 / 3;
                 Location at = c.clone().add(Math.cos(a) * 4.3, Math.sin(i * .2 + k) * .15, Math.sin(a) * 4.3); // orbit 1.5x wider
                 Vector tangent = new Vector(-Math.sin(a), 0, Math.cos(a));
-                // the sword lies flat-ish along the spin: tip (model +Y) leads, edge outward
-                poseFx(swords[k], at, facing(tangent, 0).rotateX((float) (Math.PI / 2)), vec(.95f * grow), 1);
+                // the tip leads along the spin, the shield crest behind it turns like a wheel
+                poseFx(swords[k], at, facing(tangent, i * .25f), vec(.95f * grow), 1);
                 w.spawnParticle(Particle.DUST, at, 1, .05, .05, .05, 0, red);
             }
             if (i % 8 == 3) {
@@ -1688,7 +1802,7 @@ final class ClassSkills implements Listener {
                 snd(w, c, Sound.ENTITY_PLAYER_ATTACK_SWEEP, .5f, 1.3f + (i % 16 == 3 ? .15f : 0));
             }
             return false;
-        }, () -> { for (ItemDisplay d : swords) kill(d); });
+        }, () -> { for (ItemDisplay d : swords) popOut(d, 1.4f); });
     }
 
 
@@ -1710,9 +1824,13 @@ final class ClassSkills implements Listener {
                     if (!mid.clone().add(d.clone().multiply(s)).getBlock().isPassable()) break;
                     reach = s;
                 }
-                Vector side = new Vector(-d.getZ(), 0, d.getX());
                 phantomAct(p, Job.WARRIOR, !second);
-                if (reach >= 1) lineSlash(mid.clone().add(d.clone().multiply(Math.max(1.5, reach - .4))), d, side, !second);
+                if (reach >= 1) { // a glowing X races down the line; the second one is bigger and turned
+                    ItemDisplay x = fx("cross_cut", mid.clone().add(d.clone().multiply(1.2)), facing(d, second ? .35f : 0), vec(.4f), null, 14);
+                    flyFx(x, mid.clone().add(d.clone().multiply(Math.max(1.2, reach - .4))), 4);
+                    tween(x, 1, 2, new Vector3f(), facing(d, second ? .35f : 0), vec(second ? 2f : 1.5f));
+                    Bukkit.getScheduler().runTaskLater(plugin, () -> popOut(x, 1.5f), 6);
+                }
                 for (double s = .5; s <= reach; s += .3)
                     w.spawnParticle(Particle.DUST, mid.clone().add(d.clone().multiply(s)), 1, 0, 0, 0, 0, new Particle.DustOptions(second ? Color.fromRGB(255, 90, 80) : Color.fromRGB(255, 235, 230), .45f));
                 snd(w, mid, Sound.ENTITY_PLAYER_ATTACK_SWEEP, 1.2f, second ? .8f : 1.2f);
@@ -1738,6 +1856,9 @@ final class ClassSkills implements Listener {
         snd(w, start, Sound.ENTITY_RAVAGER_ROAR, .8f, 1.2f);
         double dmg = power(p, Job.WARRIOR) * 9.0; // 5 hits x 180%
         boolean[] cancelled = {false};
+        // steel claws tear out of the air above and behind the warrior while the stance is held
+        Vector face = flatLook(p) == null ? new Vector(0, 0, 1) : flatLook(p);
+        ItemDisplay claws = fx("claw_blades", start.clone().add(face.clone().multiply(-.8)).add(0, 3.9, 0), facing(face, 0), vec(.1f), null, 34);
         run(1, 20, i -> {
             if (!ready(p, w) || !Long.valueOf(until).equals(rooted.get(id))) { cancelled[0] = true; return true; }
             double frac = (i + 1) / 20.0;
@@ -1745,6 +1866,8 @@ final class ClassSkills implements Listener {
             Vector look = p.getEyeLocation().getDirection().setY(0);
             if (look.lengthSquared() < 1e-6) look = new Vector(0, 0, 1); else look.normalize();
             Vector side = new Vector(-look.getZ(), 0, look.getX());
+            // reared back a little more every tick, trembling at the end
+            poseFx(claws, p.getLocation().add(look.clone().multiply(-.8)).add(0, 3.9 + frac * .4, 0), facing(look, i > 14 ? (i % 2 == 0 ? .04f : -.04f) : 0).rotateX((float) (-.55 * frac)), vec((float) (1.7 * Math.min(1, frac * 1.6))), 1);
             for (int k = 0; k < 3; k++) { // energy gathers around the warrior
                 double a = i * .5 + k * Math.PI * 2 / 3;
                 double r = 2.6 * (1 - frac) + .5;
@@ -1758,24 +1881,25 @@ final class ClassSkills implements Listener {
             return false;
         }, () -> {
             rooted.remove(id, until);
-            if (cancelled[0] || !ready(p, w)) return;
             Vector d = flatLook(p);
-            if (d == null) return;
+            if (cancelled[0] || !ready(p, w) || d == null) { kill(claws); return; }
             Location o = p.getLocation().add(0, 1, 0);
             Vector rs = new Vector(-d.getZ(), 0, d.getX());
+            poseFx(claws, o.clone().add(d.clone().multiply(5)).add(0, .3, 0), facing(d, 0).rotateX(.7f), vec(2.5f), 3); // and rake down across the front
+            Bukkit.getScheduler().runTaskLater(plugin, () -> popOut(claws, .1f), 9);
             Location pt = o.clone().add(d.clone().multiply(4.2)).add(0, .3, 0);
-            for (int hitNo = 0; hitNo < 5; hitNo++) { // one claw-mark set (3 parallel streaks) per damage hit, each at a different angle
+            for (int hitNo = 0; hitNo < 5; hitNo++) { // one claw mark (5 parallel gashes) per damage hit, each at a different angle
                 final int hn = hitNo;
                 final float sgn = hn % 2 == 0 ? 1f : -1f; // alternate diagonals -> X crossing
                 final float tilt = sgn * (.5f + ThreadLocalRandom.current().nextFloat() * .3f);
                 final Vector off = rs.clone().multiply((ThreadLocalRandom.current().nextDouble() - .5) * 1.2).add(new Vector(0, (ThreadLocalRandom.current().nextDouble() - .5) * .8, 0));
                 Runnable set = () -> {
-                    for (int lane = -1; lane <= 1; lane++) {
-                        final Location lanePt = pt.clone().add(off).add(rs.clone().multiply(lane * .9 * sgn)).add(0, lane * .3, 0);
-                        final int ln = lane;
-                        if (ln == -1) clawSlash(lanePt, d, rs, tilt);
-                        else Bukkit.getScheduler().runTaskLater(plugin, () -> clawSlash(lanePt, d, rs, tilt), (long) (ln + 1));
-                    }
+                    Location at = pt.clone().add(off).add(d.clone().multiply(hn * .35));
+                    ItemDisplay mark = fx("tiger_claw_mark", at, facing(d, tilt), new Vector3f(2.4f, .3f, 1f), null, 12);
+                    tween(mark, 1, 2, new Vector3f(), facing(d, tilt), vec(2.9f));
+                    tween(mark, 5, 4, new Vector3f(), facing(d, tilt), new Vector3f(.1f, 3.2f, 1f));
+                    for (int k = -4; k <= 4; k++)
+                        w.spawnParticle(Particle.DUST, at.clone().add(rs.clone().multiply(k * .8)).add(0, k * .5 * sgn, 0), 1, .15, .15, .15, 0, new Particle.DustOptions(k % 2 == 0 ? Color.fromRGB(255, 150, 50) : Color.fromRGB(255, 235, 190), 1.2f));
                     snd(w, o, Sound.ENTITY_PLAYER_ATTACK_SWEEP, .8f, .7f + hn * .1f);
                 };
                 if (hn == 0) set.run(); else Bukkit.getScheduler().runTaskLater(plugin, set, (long) hn * 2);
@@ -1796,31 +1920,40 @@ final class ClassSkills implements Listener {
         healBy(p, .25);
         giveAtkBuff(p, Color.fromRGB(255, 70, 50));
         snd(p.getWorld(), p.getLocation(), Sound.ENTITY_RAVAGER_ROAR, .9f, 1.3f);
+        emblem(p, "war_banner", .85f, 200, true, 0, 0);
         buffBurst(p, Color.fromRGB(255, 70, 50), Particle.CRIT);
     }
 
-    /** 불굴: 10 s of complete damage immunity while frozen in place (looking around is still allowed). */
+    /** 불굴: 10 s of complete damage immunity; the first 3 s frozen in place (looking around is allowed), then free to move. */
+    private static final long FORT_ROOT_MS = 3_000;
     private void fort(Player p) {
         long ms = CombatStats.duration(p, 10_000);
         long until = System.currentTimeMillis() + ms;
         fortress.put(p.getUniqueId(), until);
+        fortRoot.put(p.getUniqueId(), System.currentTimeMillis() + FORT_ROOT_MS);
         World w = p.getWorld();
         snd(w, p.getLocation(), Sound.BLOCK_ANVIL_LAND, .8f, .6f);
         snd(w, p.getLocation(), Sound.ITEM_TOTEM_USE, .5f, 1.4f);
         p.setVelocity(new Vector(0, 0, 0));
-        ItemDisplay[] gems = new ItemDisplay[4];
-        for (int g = 0; g < 4; g++) gems[g] = fx("crystal", p.getLocation(), new Quaternionf(), vec(.45f), null, (int) Math.min(260, ms / 50 + 6));
+        // a golden fort rises around the warrior; its battlements end just below eye level so looking out stays possible
+        ItemDisplay wall = fx("bastion", p.getLocation().add(0, .1, 0), new Quaternionf(), new Vector3f(1.5f, .05f, 1.5f), null, (int) Math.min(260, ms / 50 + 6));
         run(2, (int) Math.max(1, ms / 100), i -> {
             if (!p.isOnline() || p.isDead() || p.getWorld() != w || fortress.getOrDefault(p.getUniqueId(), 0L) != until) return true;
             Location c = p.getLocation();
-            for (int g = 0; g < 4; g++) {
-                double a = i * .3 + g * Math.PI / 2;
-                moveFx(gems[g], c.clone().add(Math.cos(a) * 1.2, 1 + Math.sin(i * .2 + g) * .25, Math.sin(a) * 1.2));
+            int free = i - (int) (FORT_ROOT_MS / 100); // steps since the warrior may move again
+            if (free == 0) { // the fort lets go of the ground: from now on a lower, faster turning wall travels along
+                snd(w, c, Sound.BLOCK_CHAIN_BREAK, .8f, 1f);
+                snd(w, c, Sound.ITEM_ARMOR_EQUIP_NETHERITE, .8f, 1.3f);
+                ring(c.clone().add(0, .15, 0), 2.1, 24, at -> w.spawnParticle(Particle.DUST, at, 1, 0, .05, 0, 0, new Particle.DustOptions(Color.fromRGB(255, 235, 150), 1.3f)));
             }
+            float up = Math.min(1, (i + 1) / 4f), loose = Math.max(0, Math.min(1, free / 4f));
+            float high = .74f * up - .22f * loose, wide = 1.5f - .3f * loose;
+            poseFx(wall, c.clone().add(0, .05 + 1.08 * high, 0), new Quaternionf().rotateY(i * .03f + Math.max(0, free) * .09f), new Vector3f(wide, high, wide), 2);
             ring(c.clone().add(0, .1, 0), 1.1, 12, at -> w.spawnParticle(Particle.DUST, at.add(0, Math.random() * 2, 0), 1, 0, 0, 0, 0, new Particle.DustOptions(Color.fromRGB(255, 220, 90), 1.1f)));
             return false;
         }, () -> {
-            for (ItemDisplay g : gems) kill(g);
+            popOut(wall, 1.3f);
+            if (fortress.getOrDefault(p.getUniqueId(), 0L) == until) fortRoot.remove(p.getUniqueId());
             if (p.isOnline() && fortress.getOrDefault(p.getUniqueId(), 0L) == until) fortress.remove(p.getUniqueId());
         });
     }
@@ -1834,26 +1967,91 @@ final class ClassSkills implements Listener {
         Vector dir = aimDir(p, eye, 25);
         double len = blockLen(p, eye, dir, 25);
         List<LivingEntity> hits = along(p, eye, dir, len, .8);
-        Location from = muzzle(p, Job.ARCHER);
-        projectileFx("rock_arrow", from, toward(from, eye, dir, len), .9f, from.distance(eye.clone().add(dir.clone().multiply(len))), 4);
         var stone = Material.STONE.createBlockData();
         var dirt = Material.COARSE_DIRT.createBlockData();
-        Vector vd = toward(from, eye, dir, len);
-        double vk = from.distance(eye.clone().add(dir.clone().multiply(len))) / Math.max(.1, len);
-        for (double s = .5; s <= len; s += .7) {
-            Location c = from.clone().add(vd.clone().multiply(s * vk)); // along the line from the phantom bow
-            w.spawnParticle(Particle.BLOCK, c, 2, .12, .12, .12, 0, ((int) (s / .7)) % 2 == 0 ? stone : dirt);
-            if (((int) (s / .7)) % 3 == 0) w.spawnParticle(Particle.DUST, c, 1, .1, .1, .1, 0, new Particle.DustOptions(Color.fromRGB(125, 105, 85), 1.1f));
-        }
         snd(w, eye, Sound.ENTITY_ARROW_SHOOT, 1f, .7f);
+        snd(w, eye, Sound.ENTITY_RAVAGER_STEP, 1.2f, .7f);
         snd(w, eye, Sound.BLOCK_STONE_BREAK, .7f, 1.2f);
+        final int ticks = flightTicks(len, 3.2);
+        spiritShot(p, "spirit_earth", "rock_arrow", eye, dir, len, 1.05f, ticks, 0, (c, i) -> {
+            w.spawnParticle(Particle.BLOCK, c, 10, .5, .4, .5, 0, i % 2 == 0 ? stone : dirt);
+            w.spawnParticle(Particle.DUST, c, 4, .5, .4, .5, 0, new Particle.DustOptions(i % 2 == 0 ? Color.fromRGB(92, 242, 148) : Color.fromRGB(255, 184, 56), 1.2f));
+            if (i % 2 == 1) earthSpike(c, .75f + (i % 4) * .08f);
+        });
         double dmg = power(p, Job.ARCHER) * 2.6;
-        for (LivingEntity t : hits) {
+        for (LivingEntity t : hits) Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (!t.isValid()) return;
             burst(p, t, dmg, 4);
-            if (t.isValid()) t.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 30, 1, false, true));
+            t.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 30, 1, false, true));
             rockPuff(w, t.getBoundingBox().getCenter().toLocation(w));
+        }, hitTick(eye, dir, len, ticks, t));
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            Location end = eye.clone().add(dir.clone().multiply(len));
+            rockPuff(w, end);
+            earthSpike(end.subtract(dir.clone().multiply(.6)), 1.25f);
+        }, ticks);
+    }
+
+    /** Ticks a spirit arrow takes for {@code len} blocks at {@code perTick} blocks per tick. */
+    private static int flightTicks(double len, double perTick) { return (int) Math.max(2, Math.ceil(len / perTick)); }
+
+    /** When a shot that covers {@code len} in {@code ticks} reaches this target (so damage lands as the spirit passes). */
+    private static long hitTick(Location eye, Vector dir, double len, int ticks, LivingEntity t) {
+        double at = t.getBoundingBox().getCenter().subtract(eye.toVector()).dot(dir);
+        return Math.max(1, Math.round(ticks * Math.max(0, Math.min(1, at / Math.max(.1, len)))));
+    }
+
+    /**
+     * A spirit arrow: the arrow leads and the elemental spirit (fx_spirit_*) grows out of the bow and charges right behind it,
+     * turning {@code spin} radians on the way. trail runs every tick at the spirit's position.
+     */
+    private void spiritShot(Player p, String spirit, String arrow, Location eye, Vector dir, double len, float scale, int ticks, float spin, java.util.function.BiConsumer<Location, Integer> trail) {
+        phantomAct(p, Job.ARCHER, false);
+        Location from = muzzle(p, Job.ARCHER);
+        Vector vd = toward(from, eye, dir, len);
+        double dist = from.distance(eye.clone().add(dir.clone().multiply(len)));
+        projectileFx(arrow, from.clone().add(vd.clone().multiply(Math.min(1.4, dist * .3))), vd, .8f, Math.max(.1, dist - Math.min(1.4, dist * .3)), ticks);
+        ItemDisplay d = fx(spirit, from, facing(vd, 0), vec(.12f), null, ticks + 8);
+        if (d != null) {
+            Location end = from.clone().add(vd.clone().multiply(Math.max(0, dist - .9)));
+            flyFx(d, end, ticks);
+            int grow = Math.max(1, Math.min(3, ticks / 2));
+            tween(d, 1, grow, new Vector3f(), facing(vd, spin * grow / ticks), vec(scale));
+            if (ticks > grow + 1) tween(d, 1 + grow, ticks - grow, new Vector3f(), facing(vd, spin), vec(scale * 1.15f));
+            tween(d, ticks + 1, 2, new Vector3f(), facing(vd, spin * 1.15f), vec(scale * 1.5f)); // bursts on arrival
+            Bukkit.getScheduler().runTaskLater(plugin, () -> kill(d), ticks + 4);
         }
-        rockPuff(w, eye.clone().add(dir.clone().multiply(len)));
+        run(1, ticks, i -> {
+            if (!p.isOnline()) return true;
+            trail.accept(from.clone().add(vd.clone().multiply(dist * (i + 1.0) / ticks)), i);
+            return false;
+        }, null);
+    }
+
+    /** Rock spikes thrust out of the ground below {@code c} (nothing when the ground is more than 4 blocks down), then sink back. */
+    private void earthSpike(Location c, float scale) {
+        Location g = c.clone();
+        int k = 0;
+        while (k++ < 5 && g.getBlock().isPassable()) g.add(0, -1, 0);
+        if (g.getBlock().isPassable()) return;
+        g.setY(g.getBlockY() + 1 + .5 * scale - .1);
+        Quaternionf q = new Quaternionf().rotateY(ThreadLocalRandom.current().nextFloat() * 6.283f);
+        ItemDisplay d = fx("earth_spike", g, q, new Vector3f(scale, scale * .1f, scale), null, 22);
+        if (d == null) return;
+        Vector3f low = new Vector3f(0, -.45f * scale, 0);
+        d.setTransformation(new Transformation(low, q, new Vector3f(scale * .8f, scale * .1f, scale * .8f), new Quaternionf()));
+        tween(d, 1, 2, new Vector3f(), q, vec(scale));
+        tween(d, 11, 5, low, q, new Vector3f(scale * .8f, scale * .1f, scale * .8f));
+        Bukkit.getScheduler().runTaskLater(plugin, () -> kill(d), 17);
+        g.getWorld().spawnParticle(Particle.BLOCK, g, 8, .4, .1, .4, 0, Material.COARSE_DIRT.createBlockData());
+    }
+
+    /** A flat ring (fx_water_ring / wind_ring) left across the flight path: opens wide while turning, then closes to nothing. */
+    private void trailRing(String id, Location at, Vector dir, float scale, float turn) {
+        ItemDisplay d = fx(id, at, facing(dir, 0), vec(scale * .25f), null, 14);
+        tween(d, 1, 4, new Vector3f(), facing(dir, turn), vec(scale));
+        tween(d, 5, 5, new Vector3f(), facing(dir, turn * 2), vec(scale * .05f));
+        if (d != null) Bukkit.getScheduler().runTaskLater(plugin, () -> kill(d), 10);
     }
 
     private void rockPuff(World w, Location at) {
@@ -1870,28 +2068,35 @@ final class ClassSkills implements Listener {
         Vector dir = aimDir(p, eye, 25);
         double len = blockLen(p, eye, dir, 25);
         List<LivingEntity> hits = along(p, eye, dir, len, .6);
-        Location from = muzzle(p, Job.ARCHER);
-        projectileFx("water_arrow", from, toward(from, eye, dir, len), .8f, from.distance(eye.clone().add(dir.clone().multiply(len))), 1);
-        Particle.DustOptions blue = new Particle.DustOptions(Color.fromRGB(70, 160, 255), 1.1f);
-        Vector vd = toward(from, eye, dir, len);
-        double vk = from.distance(eye.clone().add(dir.clone().multiply(len))) / Math.max(.1, len);
-        for (double s = .5; s <= len; s += .6) {
-            Location c = from.clone().add(vd.clone().multiply(s * vk)); // along the line from the phantom bow
-            w.spawnParticle(Particle.SPLASH, c, 3, .12, .12, .12, 0);
-            w.spawnParticle(Particle.DUST, c, 1, .06, .06, .06, 0, blue);
-            if (((int) (s / .6)) % 2 == 0) w.spawnParticle(Particle.BUBBLE_POP, c, 1, .1, .1, .1, 0);
-            if (((int) (s / .6)) % 3 == 0) w.spawnParticle(Particle.DRIPPING_WATER, c, 1, .12, .12, .12, 0);
-        }
+        Particle.DustOptions blue = new Particle.DustOptions(Color.fromRGB(70, 160, 255), 1.3f), pale = new Particle.DustOptions(Color.fromRGB(200, 244, 255), 1f);
         snd(w, eye, Sound.ENTITY_ARROW_SHOOT, 1.1f, 1.6f);
-        snd(w, eye, Sound.ENTITY_PLAYER_SPLASH, .8f, 1.5f);
+        snd(w, eye, Sound.ENTITY_PLAYER_SPLASH_HIGH_SPEED, .7f, 1.4f);
+        snd(w, eye, Sound.ENTITY_DOLPHIN_JUMP, 1f, .7f);
+        final int ticks = flightTicks(len, 4.5); // the fastest of the three
+        spiritShot(p, "spirit_water", "water_arrow", eye, dir, len, 1f, ticks, 2.6f, (c, i) -> {
+            for (int k = 0; k < 10; k++) { // water coiling around the path
+                double a = i * 1.3 + k * .63, r = .75;
+                Vector3f o = facing(dir, (float) a).transform(new Vector3f((float) r, 0, -k * .42f));
+                w.spawnParticle(Particle.DUST, c.clone().add(o.x, o.y, o.z), 1, 0, 0, 0, 0, k % 3 == 0 ? pale : blue);
+            }
+            w.spawnParticle(Particle.SPLASH, c, 16, .5, .4, .5, .1);
+            w.spawnParticle(Particle.BUBBLE_POP, c, 4, .4, .4, .4, .02);
+            trailRing("water_ring", c, dir, .75f, .8f);
+        });
         double dmg = power(p, Job.ARCHER) * 3.0;
-        for (LivingEntity t : hits) {
+        for (LivingEntity t : hits) Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (!t.isValid()) return;
             burst(p, t, dmg, 4);
             Location c = t.getBoundingBox().getCenter().toLocation(w);
-            w.spawnParticle(Particle.SPLASH, c, 18, .35, .4, .35, .1);
-            w.spawnParticle(Particle.BUBBLE_POP, c, 8, .3, .3, .3, .05);
+            w.spawnParticle(Particle.SPLASH, c, 30, .4, .5, .4, .2);
+            w.spawnParticle(Particle.BUBBLE_POP, c, 12, .4, .4, .4, .05);
             snd(w, c, Sound.ENTITY_GENERIC_SPLASH, .6f, 1.4f);
-        }
+        }, hitTick(eye, dir, len, ticks, t));
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            Location end = eye.clone().add(dir.clone().multiply(Math.max(.5, len - .4)));
+            trailRing("water_ring", end, dir, 1.5f, 1f);
+            w.spawnParticle(Particle.SPLASH, end, 40, .7, .7, .7, .2);
+        }, ticks);
     }
 
     /** 산탄 사격: after a 1 s draw, 20 arrows (25% each) in a +-18 degree cone and a ~5 block recoil. */
@@ -1903,6 +2108,10 @@ final class ClassSkills implements Listener {
         double dmg = power(p, Job.ARCHER) * .25;
         ThreadLocalRandom rnd = ThreadLocalRandom.current();
         Location from = muzzle(p, Job.ARCHER);
+        // the flower bursts open in front of the bow, then the bolts fly out of it
+        ItemDisplay bloom = fx("burst_bloom", from.clone().add(center.clone().multiply(1.6)), facing(center, 0), vec(.35f), null, 14);
+        tween(bloom, 1, 2, new Vector3f(), facing(center, .6f), vec(1.3f));
+        tween(bloom, 4, 5, new Vector3f(), facing(center, 1.4f), new Vector3f(1.9f, 1.9f, .1f));
         for (int n = 0; n < 20; n++) {
             double ang = Math.toRadians(18) * Math.sqrt(rnd.nextDouble()), phi = rnd.nextDouble() * Math.PI * 2;
             Vector d = center.clone().rotateAroundY(Math.cos(phi) * ang);
@@ -1916,7 +2125,7 @@ final class ClassSkills implements Listener {
                 len = Math.min(len, t.getBoundingBox().getCenter().distance(from.toVector()) + .3);
                 hit(p, t, dmg);
             }
-            if (n % 2 == 0) bigArrow(from, d, .26f, len, 3);
+            if (n % 2 == 0) shotFx("leaf_arrow", from, d, .4f, len, 3, 1.4f);
             for (double s = 1; s <= len; s += 2) w.spawnParticle(Particle.CRIT, from.clone().add(d.clone().multiply(s)), 1, 0, 0, 0, 0);
         }
         snd(w, eye, Sound.ENTITY_GENERIC_EXPLODE, .6f, 1.8f);
@@ -1932,21 +2141,35 @@ final class ClassSkills implements Listener {
 
     /** 질풍 화살: a huge wind-wrapped arrow (380%) piercing 25 blocks. */
     private void gale(Player p) {
+        World w = p.getWorld();
         Location eye = p.getEyeLocation();
         Vector dir = aimDir(p, eye, 25);
-        List<LivingEntity> hits = beam(p, eye, dir, 25, 1.1, 0, Particle.CLOUD, Color.fromRGB(150, 240, 255));
-        Location pstart = muzzle(p, Job.ARCHER);
-        Vector vdir = toward(pstart, eye, dir, beamLen);
-        bigArrow(pstart, vdir, .9f, pstart.distance(eye.clone().add(dir.clone().multiply(beamLen))), 5);
-        ItemDisplay wind = fx("wind_spiral", pstart, facing(vdir, 0), vec(1.0f), null, 16);
-        tween(wind, 1, 4, new Vector3f(), facing(vdir, 2.4f), vec(1.3f));
-        if (wind != null) flyFx(wind, eye.clone().add(dir.clone().multiply(beamLen * .85)), 4);
-        snd(p.getWorld(), eye, Sound.ENTITY_BREEZE_SHOOT, 1f, 1.1f);
+        double len = blockLen(p, eye, dir, 25);
+        List<LivingEntity> hits = along(p, eye, dir, len, 1.1);
+        Particle.DustOptions mint = new Particle.DustOptions(Color.fromRGB(150, 245, 225), 1.2f);
+        snd(w, eye, Sound.ENTITY_BREEZE_SHOOT, 1f, 1.1f);
+        snd(w, eye, Sound.ENTITY_PHANTOM_FLAP, 1.2f, 1.4f);
+        final int ticks = flightTicks(len, 3.4);
+        spiritShot(p, "spirit_wind", "arrow_big", eye, dir, len, 1.1f, ticks, .5f, (c, i) -> {
+            w.spawnParticle(Particle.CLOUD, c, 4, .35, .35, .35, .03);
+            for (int s = -1; s <= 1; s += 2) { // wing-tip streams
+                Vector3f o = facing(dir, 0).transform(new Vector3f(1.4f * s, .5f, -.6f));
+                w.spawnParticle(Particle.DUST, c.clone().add(o.x, o.y, o.z), 3, .1, .1, .1, 0, mint);
+            }
+            if (i % 2 == 0) trailRing("wind_ring", c, dir, .9f, i % 4 == 0 ? 1.4f : 1.1f);
+        });
         double dmg = power(p, Job.ARCHER) * 3.8;
-        for (LivingEntity t : hits) {
+        for (LivingEntity t : hits) Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (!t.isValid()) return;
             burst(p, t, dmg, 4);
-            t.getWorld().spawnParticle(Particle.CLOUD, t.getBoundingBox().getCenter().toLocation(t.getWorld()), 10, .3, .3, .3, .15);
-        }
+            w.spawnParticle(Particle.CLOUD, t.getBoundingBox().getCenter().toLocation(w), 14, .3, .3, .3, .18);
+        }, hitTick(eye, dir, len, ticks, t));
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            Location end = eye.clone().add(dir.clone().multiply(Math.max(.5, len - .4)));
+            trailRing("wind_ring", end, dir, 1.7f, 1.5f);
+            w.spawnParticle(Particle.GUST, end, 1, 0, 0, 0, 0);
+            snd(w, end, Sound.ENTITY_BREEZE_WIND_BURST, .7f, 1.2f);
+        }, ticks);
     }
 
     /** 매의 눈. */
@@ -1954,10 +2177,11 @@ final class ClassSkills implements Listener {
         healBy(p, .25);
         giveAtkBuff(p, Color.fromRGB(255, 230, 90));
         snd(p.getWorld(), p.getLocation(), Sound.ENTITY_EVOKER_PREPARE_SUMMON, .7f, 1.8f);
+        emblem(p, "hawk_eye", .8f, 200, true, 0, 0);
         buffBurst(p, Color.fromRGB(255, 230, 90), Particle.END_ROD);
     }
 
-    /** 바람 정령: a wind bow floats beside the archer for 10 s and shoots the nearest enemy (60%) every second. */
+    /** 바람 정령: a small wind-spirit archer floats beside the archer for 10 s, looks at its target and shoots the nearest enemy (60%) every second. */
     private void spirit(Player p) {
         long ms = CombatStats.duration(p, 10_000);
         World w = p.getWorld();
@@ -1965,16 +2189,19 @@ final class ClassSkills implements Listener {
         long sUntil = System.currentTimeMillis() + ms;
         spiritUntil.put(sid, sUntil); // a recast replaces the old spirit instead of stacking
         snd(w, p.getLocation(), Sound.ENTITY_BREEZE_IDLE_GROUND, 1f, 1.2f);
-        ItemDisplay bow = fx("wind_bow", p.getLocation().add(0, 2, 0), facing(p.getEyeLocation().getDirection(), 0), vec(1.5f), null, (int) Math.min(260, ms / 50 + 6));
+        ItemDisplay sprite = fx("wind_sprite", p.getLocation().add(0, 2, 0), facing(p.getEyeLocation().getDirection(), 0), vec(.05f), null, (int) Math.min(260, ms / 50 + 6));
         double dmg = power(p, Job.ARCHER) * .6;
+        Vector[] gaze = {p.getEyeLocation().getDirection()};
+        int[] shotAt = {-99};
         run(2, (int) Math.max(1, ms / 100), i -> {
             if (!ready(p, w) || spiritUntil.getOrDefault(sid, 0L) != sUntil) return true;
             Vector look = p.getEyeLocation().getDirection().normalize();
             Vector side = new Vector(-look.getZ(), 0, look.getX());
             if (side.lengthSquared() < 1e-6) side = new Vector(1, 0, 0); else side.normalize();
-            Location pos = p.getLocation().add(0, 2.0 + Math.sin(i * .2) * .12, 0).add(side.multiply(-.95));
-            moveFx(bow, pos);
-            tween(bow, 1, 2, new Vector3f(), facing(look, 0), vec(1.5f));
+            Location pos = p.getLocation().add(0, 2.0 + Math.sin(i * .2) * .12, 0).add(side.multiply(-1.05));
+            if (i - shotAt[0] > 4) gaze[0] = look; // keeps looking at the target for a moment after the shot, then back ahead
+            float puff = i - shotAt[0] == 1 ? 1.2f : 1f;
+            poseFx(sprite, pos, facing(gaze[0], (float) Math.sin(i * .25) * .12f), vec(.52f * puff * Math.min(1, (i + 1) / 3f)), 2);
             w.spawnParticle(Particle.CLOUD, pos, 1, .15, .15, .15, .01);
             w.spawnParticle(Particle.DUST, pos, 1, .2, .2, .2, 0, new Particle.DustOptions(Color.fromRGB(160, 240, 210), 1f));
             if (i % 10 == 9) {
@@ -1985,24 +2212,26 @@ final class ClassSkills implements Listener {
                     Vector to = t.getBoundingBox().getCenter().subtract(pos.toVector());
                     double dist = to.length();
                     if (dist > .1) {
-                        bigArrow(pos, to.clone().normalize(), .3f, dist, 3);
+                        gaze[0] = to.clone().normalize();
+                        shotAt[0] = i;
+                        shotFx("leaf_arrow", pos, gaze[0], .4f, dist, flightTicks(dist, 7), 2.5f);
+                        trailRing("wind_ring", pos.clone().add(gaze[0].clone().multiply(.6)), gaze[0], .45f, 1.2f);
                         snd(w, pos, Sound.ENTITY_ARROW_SHOOT, .6f, 1.7f);
                         hit(p, t, dmg);
                     }
                 }
             }
             return false;
-        }, () -> { kill(bow); spiritUntil.remove(sid, sUntil); });
+        }, () -> { popOut(sprite, .1f); spiritUntil.remove(sid, sUntil); });
     }
 
-    /** 화살 폭풍: five wind bows hover behind the archer and fire 2 homing arrows every 0.25 s for 5 s (25% each, 40 arrows). */
+    /** 화살 폭풍: five winged storm bows hover behind the archer and fire 2 homing arrows every 0.25 s for 5 s (25% each, 40 arrows). */
     private void arrowStorm(Player p) {
         World w = p.getWorld();
         double dmg = power(p, Job.ARCHER) * .25;
         ItemDisplay[] bows = new ItemDisplay[5];
         for (int k = 0; k < 5; k++) {
-            bows[k] = fx("wind_bow", p.getLocation().add(0, 2, 0), new Quaternionf(), vec(2.4f), null, 120);
-            if (bows[k] != null) bows[k].setTeleportDuration(4);
+            bows[k] = fx("storm_bow", p.getLocation().add(0, 2, 0), facing(p.getEyeLocation().getDirection(), 0), vec(.1f), null, 120);
         }
         snd(w, p.getLocation(), Sound.ENTITY_BREEZE_WIND_BURST, 1.2f, .9f);
         snd(w, p.getLocation(), Sound.BLOCK_BEACON_ACTIVATE, .8f, 1.6f);
@@ -2022,8 +2251,8 @@ final class ClassSkills implements Listener {
             for (int k = 0; k < 5; k++) {
                 Vector off = back.clone().rotateAroundY(Math.toRadians((k - 2) * 38)).multiply(2.0);
                 at[k] = p.getLocation().add(0, 1.9 + (k == 2 ? .35 : (k % 2 == 0 ? .1 : -.1)), 0).add(off);
-                moveFx(bows[k], at[k]);
-                if (bows[k] != null && bows[k].isValid()) tween(bows[k], 1, 3, new Vector3f(), facing(look, 0), vec(2.4f));
+                // fan of bows: they spread out on the first beats and recoil in turn while shooting
+                poseFx(bows[k], at[k], facing(look, (k - 2) * -.22f), new Vector3f(1.15f, 1.15f, (i + k) % 5 == 0 ? .85f : 1.15f).mul(i == 0 ? .5f : 1f), 4);
                 w.spawnParticle(Particle.END_ROD, at[k], 1, .1, .1, .1, .01);
                 w.spawnParticle(Particle.ENCHANT, at[k], 2, .25, .25, .25, .3);
             }
@@ -2037,12 +2266,12 @@ final class ClassSkills implements Listener {
                     if (score < best) { best = score; lock = t; }
                 }
                 if (lock != null) d = lock.getBoundingBox().getCenter().subtract(from.toVector()).normalize();
-                volleyArrow(p, from, d, 25, .6, dmg, .42f, 3);
+                volleyArrow(p, from, d, 25, .6, dmg, .6f, 3);
                 if (lock != null && n == 0 && i % 2 == 0) skyArrow(w, lock.getLocation()); // visual: a big arrow drops from the sky onto the target
             }
             snd(w, eye, Sound.ENTITY_ARROW_SHOOT, .5f, 1.5f + rnd.nextFloat() * .3f);
             return false;
-        }, () -> { for (ItemDisplay b : bows) kill(b); });
+        }, () -> { for (ItemDisplay b : bows) popOut(b, .1f); });
     }
 
     /** 화살 폭풍 decoration: a big arrow falls steeply onto the spot with a green trail and a green ring flash on landing (no damage). */
@@ -2051,7 +2280,7 @@ final class ClassSkills implements Listener {
         Location land = ground.clone().add(rnd.nextDouble(-.6, .6), .3, rnd.nextDouble(-.6, .6));
         Location from = land.clone().add(rnd.nextDouble(-2, 2), 14, rnd.nextDouble(-2, 2));
         Vector dir = land.toVector().subtract(from.toVector()).normalize();
-        ItemDisplay a = fx("arrow_big", from, facing(dir, 0), vec(1.1f), new ItemStack(Material.ARROW), 14);
+        ItemDisplay a = fx("leaf_arrow", from, facing(dir, 0), vec(1.3f), new ItemStack(Material.ARROW), 14);
         Particle.DustOptions green = new Particle.DustOptions(Color.fromRGB(121, 255, 87), 1.2f);
         fall(a, from, land, 5, at -> w.spawnParticle(Particle.DUST, at, 2, .08, .08, .08, 0, green), () -> {
             ring(land.clone().add(0, .1, 0), 1.3, 18, at -> w.spawnParticle(Particle.DUST, at, 1, 0, 0, 0, 0, green));
@@ -2069,7 +2298,7 @@ final class ClassSkills implements Listener {
         phoenixUntil.put(id, until);
         Vector look0 = p.getEyeLocation().getDirection().normalize();
         Location[] cur = {phoenixSpot(p, look0, 0)};
-        ItemDisplay bird = fx("phoenix", cur[0], facing(look0, 0), vec(2.7f), null, (int) Math.min(260, ms / 50 + 6));
+        ItemDisplay bird = fx("phoenix_reborn", cur[0], facing(look0, 0), vec(.2f), null, (int) Math.min(260, ms / 50 + 6));
         if (bird != null) bird.setTeleportDuration(3);
         snd(w, p.getLocation(), Sound.ENTITY_BLAZE_SHOOT, 1.2f, .6f);
         snd(w, p.getLocation(), Sound.ITEM_FIRECHARGE_USE, 1f, .7f);
@@ -2084,8 +2313,10 @@ final class ClassSkills implements Listener {
             Location now = cur[0];
             now.add(goal.clone().subtract(now).toVector().multiply(.22));
             moveFx(bird, now);
-            if (bird != null && bird.isValid() && i % 2 == 0)
-                tween(bird, 1, 2, new Vector3f(), facing(look, (float) Math.sin(i * .25) * .08f), vec(2.7f * (1f + (float) Math.sin(i * .3) * .035f)));
+            if (bird != null && bird.isValid() && i % 2 == 0) { // reborn from its ashes over half a second, then slow wing beats (wide <-> narrow)
+                float rise = Math.min(1, (i + 2) / 10f), beat = (float) Math.sin(i * .32) * .09f;
+                tween(bird, 1, 2, new Vector3f(), facing(look, (float) Math.sin(i * .12) * .07f), new Vector3f(2.2f * rise * (1 - beat), 2.2f * rise * (1 + beat * 1.6f), 2.2f * rise));
+            }
             if (i % 20 == 0) snd(w, now, Sound.ENTITY_PHANTOM_FLAP, .4f, 1.1f);
             if (i % 3 == 0) {
                 w.spawnParticle(Particle.FLAME, now, 2, .7, .5, .7, .01);
@@ -2099,7 +2330,7 @@ final class ClassSkills implements Listener {
             }
             return false;
         }, () -> {
-            kill(bird);
+            popOut(bird, 1.3f);
             if (phoenixUntil.getOrDefault(id, 0L) == until) phoenixUntil.remove(id);
         });
     }
@@ -2164,9 +2395,22 @@ final class ClassSkills implements Listener {
         Color purple = Color.fromRGB(170, 70, 235);
         double cos = Math.cos(Math.toRadians(35));
         snd(w, eye, Sound.ENTITY_ILLUSIONER_CAST_SPELL, 1f, 1.2f);
+        // three starlit breakers roll out side by side and grow with the fan; one that meets a wall breaks there
+        final double footY = p.getLocation().getY();
+        ItemDisplay[] tides = new ItemDisplay[3];
+        for (int k = 0; k < 3; k++) tides[k] = fx("arcane_tide", start.clone().add(fl.clone().rotateAroundY(Math.toRadians((k - 1) * 23.5)).multiply(1.4)), facing(fl, 0), vec(.2f), null, 18);
         run(1, 10, i -> {
             if (!p.isOnline()) return true;
             double r = 1.4 + (i + 1) * 1.26;
+            for (int k = 0; k < 3; k++) {
+                if (tides[k] == null || !tides[k].isValid()) continue;
+                Vector d = fl.clone().rotateAroundY(Math.toRadians((k - 1) * 23.5));
+                float wide = (float) (.25 + r * .155), high = (float) (.35 + r * .055);
+                Location at = start.clone().add(d.clone().multiply(r));
+                at.setY(footY + 1.15 * high);
+                if (!at.clone().add(0, .6, 0).getBlock().isPassable()) { popOut(tides[k], .3f); tides[k] = null; continue; }
+                poseFx(tides[k], at, facing(d, 0), new Vector3f(wide, high, high), 1);
+            }
             for (double a = -35; a <= 35; a += 3.5) {
                 Vector d = fl.clone().rotateAroundY(Math.toRadians(a));
                 Location at = start.clone().add(d.multiply(r));
@@ -2183,19 +2427,19 @@ final class ClassSkills implements Listener {
                 burst(p, t, dmg, 4);
             }
             return false;
-        }, null);
+        }, () -> { for (ItemDisplay d : tides) if (d != null) popOut(d, .25f); });
     }
 
-    /** Hammer orientation: model flipped so the head is on top, swung by theta about the horizontal axis perpendicular to heading h (head moves toward h). */
+    /** Hammer orientation (model: handle end at y -1.5 blocks, head on top, faces on +-X), swung by theta about the horizontal axis perpendicular to heading h (head moves toward h). */
     private static Quaternionf hammerRot(float theta, Vector h) {
         float phi = (float) Math.atan2(-h.getZ(), h.getX()); // model +-X (striking faces) onto the heading
         Vector a = new Vector(0, 1, 0).crossProduct(h);
-        return new Quaternionf().rotateAxis(theta, (float) a.getX(), (float) a.getY(), (float) a.getZ()).rotateY(phi).rotateZ((float) Math.PI);
+        return new Quaternionf().rotateAxis(theta, (float) a.getX(), (float) a.getY(), (float) a.getZ()).rotateY(phi);
     }
 
-    /** Translation that keeps the handle end (model y = +1.5 blocks) on the display origin for the given rotation / scale. */
+    /** Translation that keeps the handle end (model y = -1.5 blocks) on the display origin for the given rotation / scale. */
     private static Vector3f hammerShift(Quaternionf q, float s) {
-        Vector3f t = new Vector3f(0, 1.5f * s, 0);
+        Vector3f t = new Vector3f(0, -1.5f * s, 0);
         q.transform(t);
         return t.negate();
     }
@@ -2212,12 +2456,12 @@ final class ClassSkills implements Listener {
         Vector h = flatLook(p);
         if (h == null) h = new Vector(0, 0, 1);
         Vector heading = h;
-        final float s = 3.0f;
-        final double reach = 1.875 * s; // handle end -> head centre
+        final float s = 2.2f;
+        final double reach = 2.375 * s; // handle end -> head centre
         // pivot = handle end, raised so the head's striking face is exactly on the ground at the end of the 90 degree swing
-        Location pivot = c.clone().add(heading.clone().multiply(-reach)).add(0, .87 * s + .05, 0);
+        Location pivot = c.clone().add(heading.clone().multiply(-reach)).add(0, 1.375 * s + .05, 0);
         Quaternionf q0 = hammerRot(0, heading);
-        ItemDisplay hammer = fx("mana_hammer", pivot, q0, vec(.4f * s), null, 50);
+        ItemDisplay hammer = fx("titan_hammer", pivot, q0, vec(.4f * s), null, 50);
         if (hammer != null) hammer.setTransformation(new Transformation(hammerShift(q0, .4f * s), q0, vec(.4f * s), new Quaternionf()));
         hammerPose(hammer, 1, 5, 0, s, heading);                       // grows upright
         final float wind = -.25f, end = (float) (Math.PI / 2);
@@ -2254,7 +2498,7 @@ final class ClassSkills implements Listener {
                 burst(p, t, dmg, 4);
                 if (t.isValid()) t.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 20, 255, false, true));
             }
-            Bukkit.getScheduler().runTaskLater(plugin, () -> kill(hammer), 6);
+            Bukkit.getScheduler().runTaskLater(plugin, () -> kill(hammer), 10);
         });
     }
 
@@ -2268,7 +2512,7 @@ final class ClassSkills implements Listener {
         if (rside.lengthSquared() < 1e-6) rside = new Vector(1, 0, 0); else rside.normalize();
         Location[] cur = {bowSpot(eye, look)}; // from the giant mana bow drawn during the wind-up
         Vector[] dv = {look.clone()};
-        ItemDisplay arrow = fx("arrow_big", cur[0], facing(look, 0), vec(.9f), new ItemStack(Material.ARROW), 60);
+        ItemDisplay arrow = fx("star_arrow", cur[0], facing(look, 0), vec(.95f), new ItemStack(Material.ARROW), 60);
         snd(w, eye, Sound.ENTITY_ENDER_DRAGON_SHOOT, 1f, 1.5f);
         snd(w, eye, Sound.ENTITY_ARROW_SHOOT, 1.2f, .5f);
         double dmg = power(p, Job.MAGE) * 5.5;
@@ -2303,15 +2547,16 @@ final class ClassSkills implements Listener {
             }
             Location next = cp.clone().add(d.clone().multiply(step));
             cur[0] = next;
-            moveFx(arrow, next);
-            if (arrow != null && arrow.isValid()) tween(arrow, 1, 1, new Vector3f(), facing(d, 0), vec(.9f));
+            poseFx(arrow, next, facing(d, i * .6f), vec(1.1f), 1);
+            if (i % 3 == 2) trailRing("wind_ring", cp, d, 1.1f, 1.2f);
+            w.spawnParticle(Particle.END_ROD, next, 2, .2, .2, .2, .02);
             w.spawnParticle(Particle.WITCH, next, 3, .2, .2, .2, 0);
             w.spawnParticle(Particle.DUST, next, 3, .25, .25, .25, 0, new Particle.DustOptions(violet, 1.6f));
             travelled[0] += step;
             return blocked || travelled[0] >= 30;
         }, () -> {
             w.spawnParticle(Particle.DUST, cur[0], 14, .4, .4, .4, 0, new Particle.DustOptions(violet, 1.8f));
-            kill(arrow);
+            popOut(arrow, 1.6f);
         });
     }
 
@@ -2320,6 +2565,7 @@ final class ClassSkills implements Listener {
         healBy(p, .35);
         giveAtkBuff(p, Color.fromRGB(176, 110, 255));
         snd(p.getWorld(), p.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_RESONATE, 1f, 1.5f);
+        emblem(p, "focus_grimoire", .8f, 200, true, 0, 0);
         buffBurst(p, Color.fromRGB(176, 110, 255), Particle.ENCHANT);
     }
 
@@ -2340,6 +2586,7 @@ final class ClassSkills implements Listener {
         giveAtkBuff(p, Color.fromRGB(120, 220, 255));
         World w = p.getWorld();
         snd(w, p.getLocation(), Sound.BLOCK_BEACON_DEACTIVATE, 1f, 1.8f);
+        emblem(p, "time_clock", .8f, 60, true, 0, .3f); // the clock runs backwards (counter-clockwise for the caster)
         snd(w, p.getLocation(), Sound.BLOCK_RESPAWN_ANCHOR_CHARGE, .8f, 1.6f);
         run(1, 16, i -> {
             if (!p.isOnline() || p.getWorld() != w) return true;
@@ -2384,7 +2631,7 @@ final class ClassSkills implements Listener {
         p.sendMessage("PIPI_CHARGE:m_cannon:" + ticks);
         Location eye0 = p.getEyeLocation();
         Vector d0 = eye0.getDirection().normalize();
-        ItemDisplay c1 = fx("mana_circle", bowSpot(eye0, d0), facing(d0, 0), vec(.3f), null, ticks + 6);
+        ItemDisplay c1 = fx("hex_cannon", bowSpot(eye0, d0), facing(d0, 0), vec(.1f), null, ticks + 6);
         ItemDisplay c2 = fx("mana_circle", bowSpot(eye0, d0).add(d0.clone().multiply(.5)), facing(d0, 0), vec(.2f), null, ticks + 6);
         run(1, ticks, i -> {
             if (!ready(p, w)) return true;
@@ -2395,8 +2642,9 @@ final class ClassSkills implements Listener {
             Location a = bowSpot(eye, d), b = cannonMuzzle(p.getLocation(), d);
             Location at = a.clone().add(b.clone().subtract(a).toVector().multiply(k));
             float s1 = (float) ((.3 + 2.2 * frac) * (1 - .4 * k));
-            poseFx(c1, at, facing(d, (float) (i * .12 * (1 + frac * 2))), vec(s1), 2);
-            poseFx(c2, at.clone().add(d.clone().multiply(.5 + k * .8)), facing(d, (float) (-i * .2 * (1 + frac * 2))), vec(s1 * .6f), 2);
+            // the barrel assembles low at the side, then swings to the muzzle point; a circle counter-turns in front of it
+            poseFx(c1, at.clone().add(d.clone().multiply(1.5 * k)), facing(d, (float) (i * .06 * (1 + frac * 2))), vec(s1 * .5f), 2);
+            poseFx(c2, at.clone().add(d.clone().multiply(1.2 + k * 1.9)), facing(d, (float) (-i * .2 * (1 + frac * 2))), vec(s1 * .6f), 2);
             if (c1 == null && i % 2 == 0) {
                 Vector side = new Vector(-d.getZ(), 0, d.getX());
                 if (side.lengthSquared() < 1e-6) side = new Vector(1, 0, 0); else side.normalize();
@@ -2422,24 +2670,25 @@ final class ClassSkills implements Listener {
         final Vector dir = p.getEyeLocation().getDirection().normalize();
         final Location tip = cannonMuzzle(p.getLocation(), dir);
         // beam model: 32 px (2 blocks at scale 1) along model Z, centred; stretched to the beam length with scale z = length / 2
-        final Location root = tip.clone().add(dir.clone().multiply(-.45)); // the beam grows out of the circle itself
+        final Location root = tip.clone().add(dir.clone().multiply(2.1)); // the beam grows out of the barrel's mouth
         ItemDisplay beam = fx("mana_beam", root, facing(dir, 0), new Vector3f(1.6f, 1.6f, .05f), null, 110);
-        ItemDisplay c1 = fx("mana_circle", tip, facing(dir, 0), vec(1.5f), null, 110);
-        ItemDisplay c2 = fx("mana_circle", tip.clone().add(dir.clone().multiply(.6)), facing(dir, 0), vec(.9f), null, 110);
+        final Location barrel = tip.clone().add(dir.clone().multiply(1.5)), front = tip.clone().add(dir.clone().multiply(3.1));
+        ItemDisplay c1 = fx("hex_cannon", barrel, facing(dir, 0), vec(.75f), null, 110);
+        ItemDisplay c2 = fx("mana_circle", front, facing(dir, 0), vec(1.3f), null, 110);
         final boolean model = beam != null;
         run(1, 100, i -> {
             if (!ready(p, w)) return true;
-            double len = blockLen(p, tip, dir, 20) + .45;
+            double len = blockLen(p, tip, dir, 20) + .45, shown = Math.max(.1, len - 2.1);
             double grow = Math.min(1, (i + 1) / 4.0), fade = i >= 95 ? Math.max(.04, (99 - i) / 5.0) : 1;
             if (model) {
-                double vis = Math.max(.1, len * grow * fade);
+                double vis = Math.max(.1, shown * grow * fade);
                 float th = (float) (1.6 * (1 + .1 * Math.sin(i * .9)) * (.3 + .7 * fade));
                 poseFx(beam, root.clone().add(dir.clone().multiply(vis / 2)), facing(dir, (float) (i * 1.1)), new Vector3f(th, th, (float) (vis / 2)), 1); // fast spin
                 // three helix strands of raw mana whirl around the beam out of the circle
                 Vector bs = new Vector(-dir.getZ(), 0, dir.getX());
                 if (bs.lengthSquared() < 1e-6) bs = new Vector(1, 0, 0); else bs.normalize();
                 Vector bu = bs.clone().crossProduct(dir).normalize();
-                for (int strand = 0; strand < 3; strand++) for (double s = 0; s <= Math.min(len, 12); s += .6) {
+                for (int strand = 0; strand < 3; strand++) for (double s = 0; s <= Math.min(shown, 12); s += .6) {
                     double a = i * .9 + s * 1.4 + strand * 2.094, rr = .95 + .15 * Math.sin(s + i);
                     w.spawnParticle(Particle.DUST, root.clone().add(dir.clone().multiply(s)).add(bs.clone().multiply(Math.cos(a) * rr)).add(bu.clone().multiply(Math.sin(a) * rr)), 1, 0, 0, 0, 0,
                         new Particle.DustOptions(strand == 0 ? Color.fromRGB(245, 225, 255) : purple, 1.1f));
@@ -2455,8 +2704,9 @@ final class ClassSkills implements Listener {
                 }
             }
             float cs = (float) (Math.min(1, (i + 1) / 6.0) * fade);
-            poseFx(c1, tip, facing(dir, (float) (i * .9)), vec(Math.max(.05f, 1.5f * cs)), 1);
-            poseFx(c2, tip.clone().add(dir.clone().multiply(.6)), facing(dir, (float) (-i * 1.3)), vec(Math.max(.05f, .9f * cs)), 1);
+            float kick = i % 5 == 0 ? .18f : 0; // recoils with every pulse of damage
+            poseFx(c1, barrel.clone().subtract(dir.clone().multiply(kick)), facing(dir, i * .12f), vec(.75f * (float) fade), 1);
+            poseFx(c2, front, facing(dir, (float) (-i * 1.3)), vec(Math.max(.05f, 1.3f * cs)), 1);
             if (i % 2 == 0) w.spawnParticle(Particle.DUST, tip, 2, .3, .3, .3, 0, new Particle.DustOptions(Color.fromRGB(240, 220, 255), 1.6f));
             if (i % 10 == 0) snd(w, tip, Sound.BLOCK_BEACON_AMBIENT, .6f, 1.8f);
             if (i % 5 == 0) {
@@ -2557,20 +2807,24 @@ final class ClassSkills implements Listener {
         Color blue = Color.fromRGB(120, 180, 255), pale = Color.fromRGB(225, 242, 255), deep = Color.fromRGB(70, 110, 230);
         Particle.DustOptions dBlue = new Particle.DustOptions(blue, 1.6f), dPale = new Particle.DustOptions(pale, 1.2f), dDeep = new Particle.DustOptions(deep, 1.8f);
         Location head = p.getLocation().add(0, 3, 0);
-        ItemDisplay orb = fx("moon_blue", head, new Quaternionf(), vec(.1f), null, 120);
-        if (orb == null) orb = fx("full_moon", head, new Quaternionf(), vec(.1f), null, 120);
-        final ItemDisplay moon = orb;
-        if (moon != null) { moon.setGlowing(true); moon.setGlowColorOverride(blue); moon.setTeleportDuration(2); }
-        tween(moon, 1, 10, new Vector3f(), new Quaternionf(), vec(1.1f));
+        // a thin crescent rises over the head, waxes to a half and then a full moon; the face with the dark seas looks back at the caster
+        final ItemDisplay moon = fx("moon_crescent", head, moonFace(p.getEyeLocation().getDirection(), 0), vec(.1f), null, 120);
+        final ItemDisplay halo = fx("moon_halo", head, new Quaternionf(), vec(.1f), null, 120);
+        if (moon != null) moon.setTeleportDuration(2);
+        if (halo != null) { halo.setBillboard(Display.Billboard.CENTER); halo.setTeleportDuration(2); }
+        tween(moon, 1, 10, new Vector3f(), moonFace(p.getEyeLocation().getDirection(), 0), vec(1.1f * MOON));
+        tween(halo, 1, 10, new Vector3f(), new Quaternionf(), vec(1.1f * MOON * MOON_HALO));
         snd(w, head, Sound.BLOCK_BEACON_POWER_SELECT, 1.1f, 1.6f);
         snd(w, head, Sound.BLOCK_AMETHYST_BLOCK_RESONATE, 1.4f, .7f);
         final double base = power(p, Job.MAGE), speed = .42;
         final int gather = 12, maxFly = 50;
         // gather: moonlight spirals in toward the orb that follows the caster's head
         run(1, gather, i -> {
-            if (!p.isOnline()) { kill(moon); return true; }
+            if (!p.isOnline()) { kill(moon); kill(halo); return true; }
             Location h = p.getLocation().add(0, 3, 0);
-            moveFx(moon, h);
+            moveFx(moon, h); moveFx(halo, h);
+            if (i == 5) setFx(moon, "moon_half");
+            if (i == 9) { setFx(moon, "moon_true"); snd(w, h, Sound.BLOCK_AMETHYST_BLOCK_CHIME, 1.4f, .6f); }
             double r = 2.6 * (1 - i / (double) gather) + .6;
             for (int k = 0; k < 3; k++) {
                 double a = i * .55 + k * Math.PI * 2 / 3;
@@ -2579,7 +2833,7 @@ final class ClassSkills implements Listener {
             if (i % 4 == 0) w.spawnParticle(Particle.END_ROD, h, 2, .3, .3, .3, .01);
             return false;
         }, () -> {
-            if (!p.isOnline()) { kill(moon); return; }
+            if (!p.isOnline()) { kill(moon); kill(halo); return; }
             Vector dir = p.getEyeLocation().getDirection().normalize();
             Location pos = p.getLocation().add(0, 3, 0);
             snd(w, pos, Sound.ENTITY_ILLUSIONER_CAST_SPELL, 1.2f, .7f);
@@ -2589,8 +2843,9 @@ final class ClassSkills implements Listener {
                 flew[0] = (i + 1.0) / maxFly;
                 pos.add(dir.clone().multiply(speed));
                 float s = 1.1f + 2.6f * (float) flew[0];
-                moveFx(moon, pos);
-                tween(moon, 1, 2, new Vector3f(), new Quaternionf().rotateY(i * .06f), vec(s));
+                moveFx(moon, pos); moveFx(halo, pos);
+                tween(moon, 1, 2, new Vector3f(), moonFace(dir, i * .012f), vec(s * MOON)); // turns slowly: the seas and craters stay readable
+                tween(halo, 1, 2, new Vector3f(), new Quaternionf(), vec(s * MOON * MOON_HALO));
                 double r = .47 * s;
                 for (int k = 0; k < 2 + (int) (flew[0] * 4); k++) {
                     Vector off = new Vector(Math.random() - .5, Math.random() - .5, Math.random() - .5).normalize().multiply(r * .9);
@@ -2600,18 +2855,29 @@ final class ClassSkills implements Listener {
                 if (i % 6 == 0) snd(w, pos, Sound.BLOCK_AMETHYST_BLOCK_CHIME, .9f, 1.4f - (float) flew[0] * .6f);
                 if (!pos.getBlock().isPassable()) return true;
                 return !near(p, pos, r + .3).isEmpty();
-            }, () -> moonBurst(p, moon, pos, flew[0], base));
+            }, () -> { kill(halo); moonBurst(p, moon, pos, flew[0], base); });
         });
     }
 
-    /** The blue moon bursts: flash, moonlight shards flying out, expanding rings and falling beams; 3 hits in a radius that grew with t. */
+    /** Moon size: the model is 2 blocks across, the old orb was just under one. Halo: its dark centre fits behind the moon's edge. */
+    private static final float MOON = .52f, MOON_HALO = 1.55f;
+    private static Quaternionf moonFace(Vector dir, float turn) { return facing(dir.clone().setY(dir.getY() * .4), 0).rotateY(turn); }
+
+    /** The moon bursts: flash, moonlight shards flying out, expanding rings and falling beams; 3 hits in a radius that grew with t. */
     private void moonBurst(Player p, ItemDisplay moon, Location c, double t, double base) {
         World w = c.getWorld();
         double radius = 2.5 + 4 * t, dmg = base * (1 + .8 * t);
         Color blue = Color.fromRGB(120, 180, 255), pale = Color.fromRGB(225, 242, 255);
         Particle.DustOptions dBlue = new Particle.DustOptions(blue, 2f), dPale = new Particle.DustOptions(pale, 1.5f);
         float s = 1.1f + 2.6f * (float) t;
-        tween(moon, 1, 3, new Vector3f(), new Quaternionf(), vec(s * 1.5f));
+        if (moon != null && moon.isValid()) tween(moon, 1, 3, new Vector3f(), moon.getTransformation().getLeftRotation(), vec(s * MOON * 1.3f));
+        for (int k = 0; k < 5; k++) { // small crescents scatter from the broken moon
+            double a = k * Math.PI * 2 / 5 + .4;
+            Vector out = new Vector(Math.cos(a), .35, Math.sin(a));
+            ItemDisplay piece = fx("moon_crescent", c, moonFace(out, 0), vec(.12f * s), null, 16);
+            flyFx(piece, c.clone().add(out.multiply(radius * .8)), 8);
+            tween(piece, 3, 8, new Vector3f(), moonFace(out, 2.6f), vec(.01f));
+        }
         Bukkit.getScheduler().runTaskLater(plugin, () -> kill(moon), 4);
         snd(w, c, Sound.ENTITY_GENERIC_EXPLODE, 1f, 1.2f);
         snd(w, c, Sound.BLOCK_AMETHYST_BLOCK_BREAK, 1.6f, .6f);
@@ -2656,6 +2922,7 @@ final class ClassSkills implements Listener {
         double len = blockLen(p, eye, dir, 9);
         List<LivingEntity> hits = along(p, eye, dir, len, 1.3);
         phantomAct(p, Job.WARRIOR, true);
+        shotFx("thrust_lance", eye.clone().add(dir.clone().multiply(Math.min(1.5, len))).add(0, -.4, 0), dir, 1f, Math.max(.1, len - 1.5), 3, 1.4f);
         for (double s = .8; s <= len; s += .22) {
             Location c = eye.clone().add(dir.clone().multiply(s)).add(0, -.3, 0);
             w.spawnParticle(Particle.DUST, c, 1, 0, 0, 0, 0, new Particle.DustOptions(s > len - 1.5 ? Color.fromRGB(255, 90, 80) : Color.fromRGB(255, 246, 236), .5f));
@@ -2673,7 +2940,7 @@ final class ClassSkills implements Listener {
         }
     }
 
-    /** 유성우 (w_meteor, boss ult): for 5 s sword-energy meteors rain around the aimed point (radius 6), 70% in radius 2.5 per impact. */
+    /** 유성우 (w_meteor, boss ult): for 5 s burning sword meteorites rain around the aimed point (radius 6), 70% in radius 2.5 per impact. */
     private void meteorShower(Player p) {
         Location c = aimPoint(p, 20);
         World w = c.getWorld();
@@ -2702,11 +2969,11 @@ final class ClassSkills implements Listener {
                 Location land = c.clone().add(Math.cos(a) * r, 0, Math.sin(a) * r);
                 Location from = land.clone().add(-3, 13, -3);
                 Vector fallDir = land.toVector().subtract(from.toVector()).normalize();
-                // 검기 유성: a red sword-aura crescent standing along its fall line, trailing red streaks
-                ItemDisplay sword = fx("slash_red", from, facing(fallDir, (float) (Math.PI / 2)), new Vector3f(.8f, .35f, 1.3f), null, 12);
+                // a sword stuck through a burning meteorite, point first, trailing fire
+                ItemDisplay sword = fx("sword_meteor", from, facing(fallDir, (float) a), vec(.95f), null, 12);
                 fall(sword, from, land, 6, at -> {
                     w.spawnParticle(Particle.DUST, at, 3, .15, .15, .15, 0, new Particle.DustOptions(Color.fromRGB(255, 70, 60), 1.4f));
-                    w.spawnParticle(Particle.DUST, at, 1, .05, .05, .05, 0, new Particle.DustOptions(Color.fromRGB(255, 220, 210), .9f));
+                    w.spawnParticle(Particle.FLAME, at, 2, .2, .2, .2, .01);
                 }, () -> {
                     kill(sword);
                     w.spawnParticle(Particle.EXPLOSION, land.clone().add(0, .4, 0), 1, 0, 0, 0, 0);
@@ -2728,13 +2995,20 @@ final class ClassSkills implements Listener {
         double dmg = power(p, Job.MAGE) * .35;
         ThreadLocalRandom rnd = ThreadLocalRandom.current();
         Color purple = Color.fromRGB(176, 100, 255), pink = Color.fromRGB(230, 160, 255);
+        final double high = skyHeight(c, 8);
         run(2, 30, i -> {
             if (!p.isOnline()) return true;
-            w.spawnParticle(Particle.DUST, c.clone().add(0, 8, 0), 10, 3, .2, 3, 0, new Particle.DustOptions(purple, 2f));
+            w.spawnParticle(Particle.DUST, c.clone().add(0, high, 0), 10, 3, .2, 3, 0, new Particle.DustOptions(purple, 2f));
             for (int k = 0; k < 8; k++) {
                 double a = rnd.nextDouble() * Math.PI * 2, r = Math.sqrt(rnd.nextDouble()) * 4.5;
-                Location top = c.clone().add(Math.cos(a) * r, 8, Math.sin(a) * r);
-                for (double y = 0; y < 8; y += .5) w.spawnParticle(Particle.DUST, top.clone().add(0, -y, 0), 1, 0, 0, 0, 0, new Particle.DustOptions(k % 2 == 0 ? purple : pink, .7f));
+                Location top = c.clone().add(Math.cos(a) * r, high, Math.sin(a) * r);
+                if (k < 3) { // mana drops fall head first and splash into a small ring
+                    shotFx("mana_drop", top, new Vector(0, -1, 0), .5f, high - .6, 5, 1.2f);
+                    Location wet = top.clone(); wet.setY(c.getY() + .15);
+                    Bukkit.getScheduler().runTaskLater(plugin, () -> ring(wet, .55, 8, at -> w.spawnParticle(Particle.DUST, at, 1, 0, 0, 0, 0, new Particle.DustOptions(pink, .9f))), 6);
+                    continue;
+                }
+                for (double y = 0; y < high; y += 1) w.spawnParticle(Particle.DUST, top.clone().add(0, -y, 0), 1, 0, 0, 0, 0, new Particle.DustOptions(k % 2 == 0 ? purple : pink, .7f));
             }
             if (i % 4 == 0) {
                 snd(w, c, Sound.BLOCK_AMETHYST_BLOCK_STEP, .7f, 1.5f);
@@ -2745,7 +3019,7 @@ final class ClassSkills implements Listener {
     }
 
     /**
-     * 마력창 (m_spear, boss): purple mana lances (fx_mana_lance) burst out of the ground one after another along a 24 block line
+     * 마력창 (m_spear, boss): amethyst spears (fx_crystal_spear) burst out of the ground one after another along a 24 block line
      * (90% each, knocks up). The line homes: every next lance steps toward the enemy nearest the crosshair (turning up to 35 degrees).
      */
     private void manaSpear(Player p) {
@@ -2775,9 +3049,12 @@ final class ClassSkills implements Listener {
             at0[0] = at.clone();
             at.setY(w.getHighestBlockYAt(at) + 1);
             if (Math.abs(at.getY() - base.getY()) > 4) at.setY(base.getY());
-            ItemDisplay spear = fx("mana_lance", at.clone().add(0, -1, 0), facing(new Vector(0, 1, 0), 0), vec(1.4f), new ItemStack(Material.AMETHYST_SHARD), 14);
-            tween(spear, 1, 3, new Vector3f(0, 1.8f, 0), facing(new Vector(0, 1, 0), 0), vec(1.6f));
-            tween(spear, 10, 3, new Vector3f(0, -.5f, 0), facing(new Vector(0, 1, 0), 0), vec(.2f));
+            // thrusts up leaning a little forward, quivers, then sinks back
+            Quaternionf q = facing(dv[0], 0).rotateX(.22f);
+            ItemDisplay spear = fx("crystal_spear", at, q, new Vector3f(.8f, .2f, .8f), new ItemStack(Material.AMETHYST_SHARD), 18);
+            tween(spear, 1, 2, new Vector3f(0, 2.1f, 0), q, new Vector3f(1.5f, 1.75f, 1.5f));
+            tween(spear, 3, 2, new Vector3f(0, 1.85f, 0), q, vec(1.5f));
+            tween(spear, 11, 4, new Vector3f(0, -.6f, 0), q, new Vector3f(.9f, .2f, .9f));
             w.spawnParticle(Particle.DUST, at.clone().add(0, .8, 0), 16, .3, .8, .3, 0, new Particle.DustOptions(Color.fromRGB(176, 100, 255), 1.4f));
             w.spawnParticle(Particle.BLOCK, at, 10, .4, .1, .4, 0, Material.AMETHYST_BLOCK.createBlockData());
             snd(w, at, Sound.BLOCK_AMETHYST_CLUSTER_BREAK, .9f, .8f);
@@ -2797,6 +3074,19 @@ final class ClassSkills implements Listener {
         World w = p.getWorld();
         snd(w, p.getLocation(), Sound.ENTITY_POLAR_BEAR_WARNING, 1.2f, .7f); // 어흥: a deep growl (the ravager roar sounded like a villager)
         snd(w, p.getLocation(), Sound.ENTITY_WARDEN_ROAR, .25f, 1.6f);
+        // the white tiger leaps over the archer's shoulder and bounds off ahead
+        Vector f0 = flatLook(p) == null ? new Vector(0, 0, 1) : flatLook(p), s0 = new Vector(-f0.getZ(), 0, f0.getX());
+        Location t0 = p.getLocation().subtract(f0.clone().multiply(2.5)).add(s0.clone().multiply(1.7));
+        ItemDisplay beast = fx("white_tiger", t0.clone().add(0, 1, 0), facing(f0, 0), vec(.2f), null, 34);
+        run(1, 24, i -> {
+            double k = i / 24.0, up = Math.sin(Math.min(1, k * 1.5) * Math.PI) * 2.2;
+            Location at = t0.clone().add(f0.clone().multiply(k * 10)).add(0, 1.2 + up, 0);
+            double slope = k < .66 ? Math.cos(k * 1.5 * Math.PI) * .7 : 0;
+            poseFx(beast, at, facing(f0.clone().setY(slope), 0), vec(i < 4 ? .35f * (i + 1) : i > 20 ? .35f * (24 - i) : 1.4f), 1);
+            w.spawnParticle(Particle.CLOUD, at.clone().add(0, -.8, 0), 2, .4, .2, .4, .01);
+            return p.getWorld() != w;
+        }, () -> kill(beast));
+        emblem(p, "white_tiger", .6f, 250, false, 0, 0);
         buffBurst(p, Color.fromRGB(235, 245, 255), Particle.END_ROD);
         run(10, 30, i -> {
             if (!p.isOnline() || p.isDead() || tigerUntil.getOrDefault(p.getUniqueId(), 0L) != until) return true;
@@ -2815,6 +3105,7 @@ final class ClassSkills implements Listener {
             for (double s = 0; s <= Math.min(beamLen, 50); s += .5)
                 w.spawnParticle(Particle.DUST, from.clone().add(toward(from, eye, d, beamLen).multiply(s)), 1, .04, .04, .04, 0, new Particle.DustOptions(Color.fromRGB(255, 255, 255), .9f));
             w.spawnParticle(Particle.END_ROD, from, 6, .15, .15, .15, .05);
+            shotFx("white_tiger", from, toward(from, eye, d, beamLen), .55f, Math.max(.1, beamLen - .4), flightTicks(beamLen, 6), 0); // a small tiger charges along
             snd(w, eye, Sound.ENTITY_POLAR_BEAR_WARNING, .45f, .85f); // 어흥 (growl)
             for (LivingEntity t : hits) burst(p, t, power(p, Job.ARCHER) * .6, 2);
         }, 3);
@@ -2830,6 +3121,8 @@ final class ClassSkills implements Listener {
         p.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION, ticks, 0, false, true));
         World w = p.getWorld();
         snd(w, p.getLocation(), Sound.ITEM_ARMOR_EQUIP_TURTLE, 1f, .8f);
+        emblem(p, "black_tortoise", .9f, 250, false, 0, 0);
+        for (int k = 0; k < 2; k++) trailRing("water_ring", p.getLocation().add(0, .2 + k * .5, 0), new Vector(0, 1, 0), 2.2f - k * .6f, 1.6f);
         snd(w, p.getLocation(), Sound.BLOCK_BEACON_ACTIVATE, .6f, 1.3f);
         buffBurst(p, Color.fromRGB(40, 90, 70), Particle.HAPPY_VILLAGER);
         Color shell = Color.fromRGB(60, 120, 90);
@@ -3032,7 +3325,9 @@ final class ClassSkills implements Listener {
         if (d.lengthSquared() < 1e-6) d = look.clone(); else d.normalize();
         phantomAct(p, Job.ARCHER, false);
         List<LivingEntity> hits = beam(p, from, d, 51, .5, 1, Particle.HAPPY_VILLAGER, Color.fromRGB(90, 230, 110));
-        bigArrow(from.clone().add(d.clone().multiply(.5)), d, .3f, beamLen, 4);
+        shotFx("leaf_arrow", from.clone().add(d.clone().multiply(.5)), d, .45f, Math.max(.1, beamLen - .5), flightTicks(beamLen, 8), 3f);
+        Location tipAt = from.clone().add(d.clone().multiply(beamLen));
+        if (!hits.isEmpty()) w.spawnParticle(Particle.DUST, tipAt, 10, .25, .3, .25, 0, new Particle.DustOptions(Color.fromRGB(150, 240, 110), 1.1f));
         snd(w, from, Sound.ENTITY_ARROW_SHOOT, .7f, 1.3f);
         double dmg = power(p, Job.ARCHER) * BASIC_ARCHER;
         for (LivingEntity t : hits) burst(p, t, dmg, 2);
@@ -3052,12 +3347,12 @@ final class ClassSkills implements Listener {
         w.spawnParticle(Particle.WITCH, from, 5, .1, .1, .1, 0);
         snd(w, from, Sound.BLOCK_AMETHYST_BLOCK_CHIME, .6f, 1.6f);
         snd(w, from, Sound.ENTITY_EVOKER_CAST_SPELL, .3f, 1.7f);
-        orb(p, from.clone().add(d.clone().multiply(.5)), d, 1.5, 28, power(p, Job.MAGE) * BASIC_MAGE, null, null, .7f);   // 42 blocks (x2)
+        orb(p, from.clone().add(d.clone().multiply(.5)), d, 1.5, 28, power(p, Job.MAGE) * BASIC_MAGE, null, null, "mana_comet", .5f);   // 42 blocks (x2)
     }
 
     /**
      * 청룡의 진노 (a_dragon, archer boss ult): after the 3 s charge, blue lightning bolts (fx_blue_bolt: glowing orb, jagged bolt,
-     * spark splash) strike all around the archer for 5 s - 2 bolts every 0.2 s within 9 blocks, aimed at enemies when there are any
+     * spark splash) strike out of an azure dragon circling overhead, all around the archer for 5 s - 2 bolts every 0.2 s within 9 blocks, aimed at enemies when there are any
      * (45% in radius 1.8 per bolt).
      */
     private void blueThunder(Player p) {
@@ -3067,6 +3362,18 @@ final class ClassSkills implements Listener {
         Color cyan = Color.fromRGB(98, 214, 255), pale = Color.fromRGB(200, 246, 255);
         snd(w, p.getLocation(), Sound.ITEM_TRIDENT_THUNDER, .7f, 1.4f);
         snd(w, p.getLocation(), Sound.ENTITY_ENDER_DRAGON_GROWL, .3f, 1.8f);
+        final double high = Math.max(3.4, skyHeight(p.getLocation(), 8) - 1.5);
+        ItemDisplay azure = fx("azure_dragon", p.getLocation().add(0, high, 0), new Quaternionf(), vec(.2f), null, 112);
+        run(2, 51, i -> {
+            if (!p.isOnline() || p.isDead() || p.getWorld() != w) return true;
+            double a = i * .13, r = 4.6;
+            Location at = p.getLocation().add(Math.cos(a) * r, high + Math.sin(i * .3) * .5, Math.sin(a) * r);
+            Vector go = new Vector(-Math.sin(a), Math.cos(i * .3) * .3, Math.cos(a));
+            poseFx(azure, at, facing(go, (float) Math.sin(i * .2) * .2f), vec(2.1f * (i < 5 ? (i + 1) / 5f : i > 46 ? (51 - i) / 5f : 1)), 2);
+            w.spawnParticle(Particle.ELECTRIC_SPARK, at, 4, 1, .5, 1, .05);
+            w.spawnParticle(Particle.CLOUD, at.clone().subtract(go.clone().multiply(2)), 2, .5, .3, .5, .01);
+            return false;
+        }, () -> kill(azure));
         run(4, 25, i -> {
             if (!ready(p, w)) return true;
             Location c = p.getLocation();
@@ -3127,6 +3434,14 @@ final class ClassSkills implements Listener {
         World w = origin.getWorld();
         w.spawnParticle(Particle.CLOUD, origin.clone().add(0, .3, 0), 18, .35, .15, .35, .05);
         snd(w, origin, Sound.ENTITY_BAT_TAKEOFF, .8f, 1.4f);
+        // wings open under the feet, beat once and stay behind as the caster shoots off
+        final Vector go = p.getVelocity().setY(0).lengthSquared() < 1e-6 ? look.clone() : p.getVelocity().setY(0).normalize();
+        ItemDisplay wings = fx("dash_wings", origin.clone().add(0, .3, 0), facing(go, 0), new Vector3f(.3f, .5f, .5f), null, 18);
+        run(1, 9, i -> {
+            if (!p.isOnline() || p.getWorld() != w) return true;
+            poseFx(wings, p.getLocation().add(0, .35, 0).subtract(go.clone().multiply(.5)), facing(go, 0), i < 3 ? new Vector3f(1.1f, .9f, .9f) : i < 6 ? new Vector3f(.8f, 1.1f, .9f) : new Vector3f(1.2f, .6f, .9f), 2);
+            return false;
+        }, () -> popOut(wings, .1f));
         snd(w, origin, Sound.ITEM_TRIDENT_RIPTIDE_1, .5f, 1.5f);
         run(1, 5, i -> {
             w.spawnParticle(Particle.CLOUD, p.getLocation().add(0, .5, 0), 5, .25, .25, .25, .02);
@@ -3520,31 +3835,6 @@ final class ClassSkills implements Listener {
         tween(d, 3, 2, new Vector3f(), new Quaternionf(base).rotateY(sweep), new Vector3f(scale * 1.05f, scale * .02f, scale * 1.3f));
     }
 
-    /**
-     * Razor-thin red claw wound: ~9 blocks long, almost no thickness (thin axes are absolute values, not tied to the length),
-     * stretches out in 2 ticks, gone within 5. Crimson dust and a few bright sparks along the line, no particle clouds.
-     */
-    private void clawSlash(Location at, Vector dir, Vector right, float tilt) {
-        World w = at.getWorld();
-        Quaternionf base = facing(dir, tilt);
-        // slash_red spans ~3 blocks at scale 1 along its width axis: x 4.5 -> ~13 blocks (맹호참: 1.5x longer and 1.5x thicker than before)
-        ItemDisplay d = fx("slash_red", at, new Quaternionf(base).rotateY(-.35f), new Vector3f(1.95f, .3f, .15f), null, 5);
-        tween(d, 1, 2, new Vector3f(), new Quaternionf(base).rotateY(.1f), new Vector3f(4.5f, .38f, .24f));
-        tween(d, 3, 2, new Vector3f(), new Quaternionf(base).rotateY(.35f), new Vector3f(4.65f, .09f, .12f));
-        Vector up = new Vector(0, 1, 0);
-        Particle.DustOptions dark = new Particle.DustOptions(Color.fromRGB(120, 8, 14), 1.35f);
-        Particle.DustOptions red = new Particle.DustOptions(Color.fromRGB(220, 25, 30), 1.05f);
-        double ct = Math.cos(tilt), st = Math.sin(tilt);
-        for (int k = -13; k <= 13; k++) {
-            double t = k / 13.0;
-            Location pt = at.clone().add(right.clone().multiply(t * 6.75 * ct)).add(up.clone().multiply(t * 6.75 * st * .6)).add(dir.clone().multiply((1 - t * t) * .9));
-            w.spawnParticle(Particle.DUST, pt, 1, 0, 0, 0, 0, dark);
-            w.spawnParticle(Particle.DUST, pt.clone().add(0, .05, 0), 1, 0, 0, 0, 0, red);
-            if (k % 4 == 0) w.spawnParticle(Particle.CRIT, pt, 1, .02, .02, .02, .02);
-            if (k % 6 == 0) w.spawnParticle(Particle.DUST, pt, 1, 0, 0, 0, 0, new Particle.DustOptions(Color.fromRGB(255, 235, 235), .9f));
-        }
-    }
-
     /** Big arrow flying from the start along dir for dist blocks over the given ticks, then gone. */
     private void bigArrow(Location from, Vector dir, float scale, double dist, int ticks) {
         projectileFx("arrow_big", from, dir, scale, dist, ticks);
@@ -3556,6 +3846,65 @@ final class ClassSkills implements Listener {
         if (a == null) return;
         flyFx(a, from.clone().add(dir.clone().normalize().multiply(dist)), ticks);
         tween(a, ticks, 2, new Vector3f(), facing(dir, 0), vec(scale * .1f));
+    }
+
+    /**
+     * A concept model thrown along dir: pops out of the muzzle, turns {@code spin} radians on the way (in steps slerp can follow),
+     * and swells and vanishes where it arrives. Model front = its -Z.
+     */
+    private ItemDisplay shotFx(String id, Location from, Vector dir, float scale, double dist, int ticks, float spin) {
+        ItemDisplay d = fx(id, from, facing(dir, 0), vec(scale * .3f), new ItemStack(Material.ARROW), ticks + 6);
+        if (d == null) return null;
+        flyFx(d, from.clone().add(dir.clone().normalize().multiply(dist)), ticks);
+        int legs = Math.max(1, Math.min(ticks, (int) Math.ceil(Math.abs(spin) / 1.5)));
+        for (int k = 0; k < legs; k++) {
+            int at = 1 + ticks * k / legs, end = 1 + ticks * (k + 1) / legs;
+            tween(d, at, Math.max(1, end - at), new Vector3f(), facing(dir, spin * (k + 1) / legs), vec(scale));
+        }
+        Bukkit.getScheduler().runTaskLater(plugin, () -> popOut(d, 1.5f), ticks + 1L);
+        return d;
+    }
+
+    /** Last moment of a model: swells (grow > 1) or shrinks (grow < 1) for 2 ticks, then gone. */
+    private void popOut(ItemDisplay d, float grow) {
+        if (d == null || !d.isValid()) { kill(d); return; }
+        Transformation t = d.getTransformation();
+        Vector3f sc = new Vector3f(t.getScale()).mul(grow);
+        d.setInterpolationDelay(0);
+        d.setInterpolationDuration(2);
+        d.setTransformation(new Transformation(t.getTranslation(), t.getLeftRotation(), sc, t.getRightRotation()));
+        Bukkit.getScheduler().runTaskLater(plugin, () -> kill(d), 2);
+    }
+
+    /**
+     * Emblem of a buff: springs up in front of the caster at the top edge of the view, then shrinks and settles above the head
+     * until {@code life} ticks are over (at most 250). faceMe = its front looks at the caster, else it looks where the caster looks.
+     * roll = turn around its own front axis per step, spin = turn around the upright axis per step.
+     */
+    private void emblem(Player p, String id, float scale, int life, boolean faceMe, float spin, float roll) {
+        final World w = p.getWorld();
+        final int steps = Math.max(13, Math.min(125, life / 2));
+        final Vector first = flatLook(p) == null ? new Vector(0, 0, 1) : flatLook(p);
+        final Vector[] look = {first};
+        ItemDisplay d = fx(id, p.getLocation().add(first.clone().multiply(2.6)).add(0, 2.2, 0), facing(faceMe ? first.clone().multiply(-1) : first, 0), vec(scale * .1f), null, steps * 2 + 8);
+        if (d == null) return;
+        run(2, steps, i -> {
+            if (!d.isValid() || !p.isOnline() || p.isDead() || p.getWorld() != w) return true;
+            Vector f = flatLook(p);
+            if (f != null) look[0] = f;
+            double k = Math.max(0, Math.min(1, (i - 10) / 6.0));
+            k = k * k * (3 - 2 * k); // front -> above the head
+            Location at = p.getLocation().add(look[0].clone().multiply(2.6 * (1 - k))).add(0, 2.85 + k * .25 + Math.sin(i * .25) * .07, 0);
+            float pop = i == 0 ? .7f : i == 1 ? 1.15f : 1f, s = (float) (scale * pop * (1 - .45 * k)) * (i >= steps - 2 ? .3f : 1f);
+            poseFx(d, at, facing(faceMe ? look[0].clone().multiply(-1) : look[0], roll * i).rotateY(spin * i), vec(s), 2);
+            return false;
+        }, () -> kill(d));
+    }
+
+    /** Free height above c, at most max: overhead effects stay under the ceiling. */
+    private static double skyHeight(Location c, double max) {
+        var up = c.getWorld().rayTraceBlocks(c.clone().add(0, 1, 0), new Vector(0, 1, 0), max, FluidCollisionMode.NEVER, true);
+        return up == null ? max : Math.max(2.5, Math.min(max, up.getHitPosition().getY() - c.getY() - .4));
     }
 
     /** Ground spike row perpendicular to heading: thrusts up and sinks away again. */

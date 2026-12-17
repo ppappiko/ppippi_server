@@ -26,6 +26,7 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.player.PlayerFishEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.inventory.EquipmentSlot;
@@ -124,6 +125,45 @@ final class QuestSystem implements Listener {
             str(m, "giver", "촌장"), str(m, "desc", ""), objs, gold, steel, vouchers, items, outro);
     }
 
+    /** 처음 하는 사람도 따라 할 수 있는 순서 안내 (퀘스트 창 설명 아래와 새 퀘스트 채팅에 보인다). */
+    static String howTo(Obj o) {
+        return switch (o.type) {
+            case "talk" -> switch (o.arg) {
+                case "chief" -> "M 키로 지도를 열어 마을 탭에서 촌장의 집(광장 북쪽)을 찾고, 촌장을 우클릭하세요.";
+                case "npc" -> "마을 광장 남서쪽 대장간으로 가서 대장장이를 우클릭하세요.";
+                case "alchemist" -> "마을 광장 서쪽 탑으로 가서 연금술사를 우클릭하세요.";
+                case "merchant" -> "마을 광장 동쪽 상점으로 가서 떠돌이 상인을 우클릭하세요.";
+                case "armory" -> "마을 광장 남쪽 무기고로 가서 무기 관리인을 우클릭하세요.";
+                default -> "해당 인물을 찾아가 우클릭하세요.";
+            };
+            case "tutorial" -> "화면 왼쪽 목표 패널의 단계를 위에서부터 따라 하세요. 패널이 안 보이면 ` 키를 누르세요.";
+            case "plot" -> "거주지의 빈 부지로 가서 땅 문서를 들고 우클릭하세요.";
+            case "capture" -> "① 작업대에서 몽둥이와 포획틀 만들기 ② 야생에서 펫을 몽둥이로 때려 체력 깎기 ③ 포획틀을 들고 우클릭을 길게 눌러 조준한 뒤 놓기. 체력이 낮을수록 잘 잡힙니다.";
+            case "assign", "worker" -> "① 내 부지의 작업대나 생산 시설 우클릭 ② 왼쪽 목록에서 적성이 맞는 펫 고르기 ③ 빈 칸에 놓기. 식량 저장소에 짚이나 당근을 넣어 두면 알아서 먹습니다.";
+            case "research" -> "내 부지의 연구소를 우클릭해 항목을 고르고 연구 시작을 누르세요. 골드가 모자라면 상점에서 재료를 파세요.";
+            case "wild" -> "마을 선착장의 배를 이용하거나 M 키 지도에서 워프석을 골라 야생으로 나가세요.";
+            case "mine" -> "야생 동굴에서 철·석탄·다이아몬드 같은 광석을 곡괭이로 캐세요. 종류는 상관없습니다.";
+            case "fish" -> "대장간에서 낚시대를 만들고, 물가에서 우클릭으로 던진 뒤 찌가 가라앉으면 다시 우클릭하세요.";
+            case "kill" -> o.classOnly ? "직업 무기(검·활·지팡이)를 든 채로 야생의 몬스터를 처치하세요." : "야생에서 좀비·스켈레톤·거미 같은 몬스터를 처치하세요. 동물과 펫은 세지 않습니다.";
+            case "blueprint" -> "① 상점에서 하급 도면 사기 ② 기본 작업대를 열고 시설 청사진 고르기 ③ 제작이 끝나면 수령해 가방에 넣기.";
+            case "upgrade" -> "내 부지에서 그 시설을 우클릭하고 업그레이드 버튼을 누르세요. 필요한 재료는 확인 창에 나옵니다.";
+            case "weapon" -> "광장 남서쪽 대장장이를 우클릭하고 장비 제작에서 " + o.arg + "티어 무기를 만드세요.";
+            case "gold" -> "작업장에서 나온 물건을 상점에 팔면 골드가 모입니다. 일일 퀘스트 보상도 챙기세요.";
+            case "itemlevel" -> "무기와 방어구 4부위의 평균입니다. 대장간에서 빈 부위를 먼저 채우고, 골고루 강화하세요.";
+            case "power" -> "대장간에서 무기를 강화하고 연금술사에게 인챈트를 받으면 오릅니다.";
+            case "petstorage" -> "펫 창고를 우클릭하고 레벨업을 누르세요.";
+            case "boss" -> "심층 나침반으로 딥 다크 시티를 찾아 봉인된 비석을 우클릭하세요. 파티와 함께 가는 것이 좋습니다.";
+            case "sorrow" -> "통곡의 비석을 찾아 파티장이 우클릭하고, 파티원이 모두 찬성하면 입장합니다.";
+            default -> "";
+        };
+    }
+    /** Distinct how-to lines of a quest's unfinished kinds of objectives. */
+    private static List<String> howTo(Quest q) {
+        List<String> out = new ArrayList<>();
+        for (Obj o : q.objs) { String h = howTo(o); if (!h.isEmpty() && !out.contains(h)) out.add(h); }
+        return out;
+    }
+
     private static String str(Map<?, ?> m, String k, String def) { Object v = m.get(k); return v == null ? def : String.valueOf(v); }
     private static int parseInt(String s, int def) { try { return Integer.parseInt(s.trim()); } catch (RuntimeException e) { return def; } }
 
@@ -181,6 +221,7 @@ final class QuestSystem implements Listener {
             case "boss" -> plugin.bossCleared(p.getUniqueId(), o.arg);
             case "sorrow" -> plugin.data().contains("sorrow." + p.getUniqueId() + ".g" + o.arg);
             case "blueprint" -> hasBlueprint(p);
+            case "itemlevel" -> CombatStats.stats(p).ilvl() >= parseInt(o.arg, 0);   // 상태창 아이템 레벨 (장비 평균)
             case "power" -> CombatStats.stats(p).attackBonus() >= parseInt(o.arg, 0);   // 상태창 ◇ 전투력
             case "upgrade" -> { try { yield plugin.facilityLevelOf(p, Facility.valueOf(o.arg.toUpperCase(java.util.Locale.ROOT))) >= 2; } catch (IllegalArgumentException ex) { yield false; } }
             default -> false;
@@ -312,6 +353,7 @@ final class QuestSystem implements Listener {
         for (int i = 0; i < q.outro.size(); i++) { String line = q.outro.get(i); Bukkit.getScheduler().runTaskLater(plugin, () -> { if (p.isOnline()) p.sendMessage("§6[촌장] §f" + line); }, 30L + i * 50L); }
         Quest next = current(p, q.line);
         if (next != null && !q.line.equals("daily")) p.sendMessage("§e[새 퀘스트] §f" + next.title + " §7— " + next.objs.stream().map(Obj::text).reduce((a, b) -> a + ", " + b).orElse(""));
+        if (next != null && !q.line.equals("daily")) for (String h : howTo(next)) p.sendMessage("§b  ▶ §7" + h);
         pushLog(p);
         return true;
     }
@@ -335,6 +377,7 @@ final class QuestSystem implements Listener {
         if (q == null) return false;
         p.sendMessage("§6[촌장] §f지금은 §e" + q.title + "§f에 힘써 보게.");
         if (!q.desc.isEmpty()) p.sendMessage("§7" + q.desc);
+        for (String h : howTo(q)) p.sendMessage("§b  ▶ §7" + h);
         return true;
     }
 
@@ -345,9 +388,25 @@ final class QuestSystem implements Listener {
         for (String role : List.of("npc", "merchant", "alchemist", "armory")) if (town.npcs().matches(t, role)) { talked(e.getPlayer(), role); return; }
     }
 
+    /** 마지막으로 때린 플레이어 (화살·마법 투사체·펫 주인 포함): 스킬 피해로 죽으면 바닐라 처치자가 비어 있을 수 있다. */
+    private record Hit(UUID player, long at) {}
+    private final Map<UUID, Hit> lastHit = new HashMap<>();
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void hit(EntityDamageByEntityEvent e) {
+        if (!(e.getEntity() instanceof org.bukkit.entity.LivingEntity) || e.getEntity() instanceof Player) return;
+        Entity d = e.getDamager();
+        if (d instanceof org.bukkit.entity.Projectile pr && pr.getShooter() instanceof Entity sh) d = sh;
+        if (!(d instanceof Player) && d instanceof org.bukkit.entity.Tameable t && t.getOwner() instanceof Player o) d = o;
+        if (!(d instanceof Player p)) return;
+        if (lastHit.size() > 4000) { long cut = System.currentTimeMillis() - 15000; lastHit.values().removeIf(x -> x.at < cut); }
+        lastHit.put(e.getEntity().getUniqueId(), new Hit(p.getUniqueId(), System.currentTimeMillis()));
+    }
+
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void kill(EntityDeathEvent e) {
         Player k = e.getEntity().getKiller();
+        Hit h = lastHit.remove(e.getEntity().getUniqueId());
+        if (k == null && h != null && System.currentTimeMillis() - h.at < 15000) k = Bukkit.getPlayer(h.player);
         if (k != null && e.getEntity() instanceof Monster || k != null && e.getEntity() instanceof org.bukkit.entity.Enemy) count(k, "kill", 1);
     }
 
@@ -411,6 +470,7 @@ final class QuestSystem implements Listener {
         o.addProperty("title", q.title);
         o.addProperty("giver", q.giver);
         o.addProperty("desc", state.equals("locked") ? "" : q.desc);
+        if (state.equals("active")) { JsonArray how = new JsonArray(); howTo(q).forEach(how::add); o.add("how", how); }
         o.addProperty("state", state);
         JsonArray objs = new JsonArray();
         for (int i = 0; i < q.objs.size(); i++) {

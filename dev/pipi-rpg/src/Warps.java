@@ -206,6 +206,7 @@ final class Warps implements Listener {
         String plot = plugin.plotAt(ground.getLocation());
         if (!plugin.owns(p, plot)) { p.sendMessage("내 거주지 안에서만 설치할 수 있습니다."); return; }
         String id = "home_" + plot;
+        if (has(id) && staleHome(id, m)) { cfg.set("warps." + id, null); save(); plugin.getLogger().info("워프석 기록 정리(블록 없음): " + id); }
         if (has(id)) { p.sendMessage("이 거주지에는 이미 워프석이 있습니다."); return; }
         Block target = ground.getRelative(BlockFace.UP);
         if (!Objects.equals(plot, plugin.plotAt(target.getLocation())) || !(target.getType().isAir() || target.isPassable() && !target.isLiquid())
@@ -231,6 +232,15 @@ final class Warps implements Listener {
         }
         p.playSound(p.getLocation(), Sound.BLOCK_BEACON_ACTIVATE, .6f, 1.4f);
         p.sendMessage("거주지 워프석을 설치했습니다. 건설망치로 우클릭하면 철거할 수 있습니다.");
+    }
+
+    /** 기록만 남고 실제 워프석 블록이 없는 거주지 워프 (다른 서버에서 옮겨 온 데이터, 부지 초기화 등). */
+    private boolean staleHome(String id, Material stone) {
+        String path = "warps." + id;
+        org.bukkit.World w = org.bukkit.Bukkit.getWorld(cfg.getString(path + ".world", ""));
+        if (w == null) return true;
+        Block b = w.getBlockAt(cfg.getInt(path + ".x"), cfg.getInt(path + ".y"), cfg.getInt(path + ".z"));
+        return b.getType() != stone;
     }
 
     private void applyFacing(Block b, float yaw) {

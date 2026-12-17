@@ -1,0 +1,1 @@
+{"required":false,"minVersion":"0.8","package":"dev.pipi.facilities.mixin","compatibilityLevel":"JAVA_21","mixins":["TrashGuardMixin"],"client":["TrashHideMixin"],"injectors":{"defaultRequire":1}}

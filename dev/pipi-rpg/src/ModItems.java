@@ -26,9 +26,11 @@ final class ModItems {
         Map.entry("raw_salmon", "raw_salmon"), Map.entry("straw", "straw"), Map.entry("pet_carrot", "pet_carrot"),
         Map.entry("warden_soul_stone", "warden_soul_stone"), Map.entry("sorrow_soul_stone", "sorrow_soul_stone"), Map.entry("vitality_crystal", "vitality_crystal"),
         Map.entry("amber_ingot", "amber_ingot"), Map.entry("amber_core", "amber_core"), Map.entry("redwood_plank", "redwood_plank"), Map.entry("amber_club", "amber_club"), Map.entry("cabbage_seed", "cabbage_seed"),
+        Map.entry("red_jade_ingot", "red_jade_ingot"), Map.entry("courage_crystal", "courage_crystal"), Map.entry("redwood_reinforced_plank", "redwood_reinforced_plank"),
+        Map.entry("red_jade_club", "red_jade_club"), Map.entry("ahamkara_soul_stone", "ahamkara_soul_stone"),
         Map.entry("advanced_blueprint_paper", "advanced_blueprint_paper"),
         Map.entry("salt", "salt"), Map.entry("sugar", "sugar"), Map.entry("pepper", "pepper"), Map.entry("soy_sauce", "soy_sauce"));
-    private static final String[] TRAP_IDS = {"basic_trap", "iron_trap", "diamond_trap", "amber_trap"};
+    private static final String[] TRAP_IDS = {"basic_trap", "iron_trap", "diamond_trap", "amber_trap", "red_jade_trap"};
 
     /** Resolves a mod item by id; logs and throws a clear error when the mod is missing. */
     static Material byId(String id) {
@@ -63,7 +65,7 @@ final class ModItems {
     }
 
     static Material repairKit() { return byId("repair_kit"); }
-    static Material trap(int tier) { return byId(TRAP_IDS[Math.clamp(tier, 0, 3)]); }
+    static Material trap(int tier) { return byId(TRAP_IDS[Math.clamp(tier, 0, TRAP_IDS.length - 1)]); }
 
     /** The replacement for an old vanilla-based custom stack, or null when the stack needs no conversion. */
     static ItemStack convert(ItemStack old, NamespacedKey processed, NamespacedKey repairKey, NamespacedKey trapKey) {

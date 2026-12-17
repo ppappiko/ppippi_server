@@ -59,6 +59,15 @@ public final class PetModels {
    if(anim==null&&action>=4)anim=anims.get(action==5?"ride":"ride_idle");
    if(anim==null)anim=anims.get(switch(action){case 1,5->"walk";case 2->"work";case 3->"eat";default->"idle";});
    if(anim==null)anim=anims.get("idle");
+   draw(key,timeSeconds,anim,action,pose,vc,overlay,light);
+  }
+
+  /** Plays the animation of that name (idle when the model has none). */
+  public void draw(Object key,float timeSeconds,String name,PoseStack pose,VertexConsumer vc,int overlay,int light){
+   draw(key,timeSeconds,anims.getOrDefault(name,anims.get("idle")),0,pose,vc,overlay,light);
+  }
+
+  private void draw(Object key,float timeSeconds,Anim anim,int action,PoseStack pose,VertexConsumer vc,int overlay,int light){
    State st=states.computeIfAbsent(key,k->new State());
    float now=timeSeconds;
    if(st.cur!=anim){

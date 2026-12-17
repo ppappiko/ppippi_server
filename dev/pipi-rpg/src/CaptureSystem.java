@@ -77,9 +77,9 @@ final class CaptureSystem implements Listener {
         if(item==null||!item.hasItemMeta())return -1;
         String key=item.getItemMeta().getPersistentDataContainer().get(NamespacedKey.fromString("pipilife:processed_product"),PersistentDataType.STRING);
         if(key==null)return -1;
-        return switch(key){case "club"->item.getType()==ModItems.byId("club")?0:-1;case "ironclub"->item.getType()==ModItems.byId("iron_club")?1:-1;case "diamondclub"->item.getType()==ModItems.byId("diamond_club")?2:-1;case "amber_club"->{Material m=ModItems.byIdOrNull("amber_club");yield m!=null&&item.getType()==m?3:-1;}default->-1;};
+        return switch(key){case "club"->item.getType()==ModItems.byId("club")?0:-1;case "ironclub"->item.getType()==ModItems.byId("iron_club")?1:-1;case "diamondclub"->item.getType()==ModItems.byId("diamond_club")?2:-1;case "amber_club"->{Material m=ModItems.byIdOrNull("amber_club");yield m!=null&&item.getType()==m?3:-1;}case "red_jade_club"->{Material m=ModItems.byIdOrNull("red_jade_club");yield m!=null&&item.getType()==m?4:-1;}default->-1;};
     }
-    static final int[] CLUB_DURABILITY={30,30,30,30};
+    static final int[] CLUB_DURABILITY={30,30,30,30,30};
     /** Applies the tier's max durability to an existing club (clamping damage); returns true if changed. */
     static boolean refreshClub(ItemStack item){
         int tier=clubTier(item);
@@ -286,7 +286,7 @@ final class CaptureSystem implements Listener {
                 later(()->{cage.remove();},4);later(()->{ui.remove();},30);
                 LivingEntity pet=a.target;
                 String fleeLabel=pet.isValid()?plugin.captureFleeLabel(pet):null;
-                if(fleeLabel!=null&&ThreadLocalRandom.current().nextDouble()<0.05){
+                if(fleeLabel!=null&&ThreadLocalRandom.current().nextDouble()<plugin.captureFleeChance(pet)){
                     Location at=pet.getLocation().add(0,pet.getHeight()*.5,0);
                     w.spawnParticle(Particle.CLOUD,at,30,.4,.4,.4,.05);
                     w.spawnParticle(Particle.LARGE_SMOKE,at,15,.3,.3,.3,.02);

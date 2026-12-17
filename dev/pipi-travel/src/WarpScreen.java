@@ -173,6 +173,8 @@ final class WarpScreen extends ContainerScreen {
     }
 
     private static boolean isResidenceWorld(String w) { return RESIDENCE_WORLDS.contains(w); }
+    /** A world that is neither the wild overworld nor a residence world (the End, ...): its stones are listed under their own category. */
+    private static boolean otherWorld(String w) { return w != null && !w.isEmpty() && !WILD.equals(w) && !isResidenceWorld(w); }
 
     /** Wild-world categories the player has at least one OPEN stone in, other than 야생: one dropdown area each. */
     private List<String> regionAreas(List<Wp> all) {
@@ -194,7 +196,7 @@ final class WarpScreen extends ContainerScreen {
     private List<Wp> listStones(List<Wp> all) {
         List<Wp> out = new ArrayList<>();
         if (RESIDENCE.equals(area)) {
-            for (Wp w : all) if (isResidenceWorld(w.world) || (WILD.equals(w.world) && CAT_WILD.equals(w.cat))) out.add(w);
+            for (Wp w : all) if (isResidenceWorld(w.world) || (WILD.equals(w.world) && CAT_WILD.equals(w.cat)) || otherWorld(w.world)) out.add(w);   // + 엔드 등 다른 월드 (공허의 탑 입구)
         } else {
             for (Wp w : all) if (WILD.equals(w.world) && w.cat.equals(area)) out.add(w);
         }

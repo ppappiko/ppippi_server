@@ -56,7 +56,7 @@ public final class PipiArmor {
     private static final int B_HEAD = 0, B_BODY = 1, B_RARM = 2, B_LARM = 3, B_RLEG = 4, B_LLEG = 5;
     private static final float[][] PIVOT = {{0, 0, 0}, {0, 0, 0}, {-5, 2, 0}, {5, 2, 0}, {-1.9f, 12, 0}, {1.9f, 12, 0}};
 
-    private record Group(ResourceLocation texture, int bone, float[] data, boolean cape) {}
+    private record Group(ResourceLocation texture, int bone, float[] data, boolean cape, boolean glow) {}
     private static final Map<String, List<Group>[]> BAKED = new HashMap<>();
     private static final Map<String, ResourceLocation> LAYERS = new HashMap<>();
     /** set -Dpipi.armor.parts=false to draw only the layer textures (debug) */
@@ -140,10 +140,11 @@ public final class PipiArmor {
                 ps.translate(0, 0.6f / 16f, -4.2f / 16f);
             }
             PoseStack.Pose pose = ps.last();
+            int lum = g.glow() ? 0xF000F0 : light; // "glow" 조각(장신구 보석 등)은 어두운 곳에서도 밝게
             float[] d = g.data();
             for (int i = 0; i < d.length; i += 8)
                 vc.addVertex(pose, d[i], d[i + 1], d[i + 2]).setColor(-1).setUv(d[i + 3], d[i + 4])
-                    .setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(pose, d[i + 5], d[i + 6], d[i + 7]);
+                    .setOverlay(OverlayTexture.NO_OVERLAY).setLight(lum).setNormal(pose, d[i + 5], d[i + 6], d[i + 7]);
             ps.popPose();
         }
     }
@@ -167,7 +168,7 @@ public final class PipiArmor {
         ResourceLocation tex = ResourceLocation.fromNamespaceAndPath("pipitravel", "textures/models/armor/parts/" + name + ".png");
         boolean hat = name.startsWith("hat_"), cape = name.startsWith("cape_"), accessory = name.startsWith("acc_");
         float yoff = hat ? 24f : 0f;
-        Map<Integer, List<Float>> acc = new HashMap<>(); // slot*8+bone -> interleaved vertex data
+        Map<Integer, List<Float>> acc = new HashMap<>(); // slot*16 + (glow ? 8 : 0) + bone -> interleaved vertex data
         for (JsonElement je : elements) {
             JsonObject e = je.getAsJsonObject();
             String en = e.get("name").getAsString();
@@ -196,7 +197,7 @@ public final class PipiArmor {
             float[][] du = {{sx, 0, 0}, {-sx, 0, 0}, {0, 0, sz}, {0, 0, -sz}, {sx, 0, 0}, {sx, 0, 0}};
             float[][] dv = {{0, -sy, 0}, {0, -sy, 0}, {0, -sy, 0}, {0, -sy, 0}, {0, 0, sz}, {0, 0, -sz}};
             float[][] nrm = {{0, 0, 1}, {0, 0, -1}, {-1, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, -1, 0}};
-            List<Float> list = acc.computeIfAbsent(slot * 8 + bone, k -> new ArrayList<>());
+            List<Float> list = acc.computeIfAbsent(slot * 16 + (accessory && en.contains("glow") ? 8 : 0) + bone, k -> new ArrayList<>());
             for (int fi = 0; fi < 6; fi++) {
                 if (!faces.has(FACES[fi])) continue;
                 JsonArray uvA = faces.getAsJsonObject(FACES[fi]).getAsJsonArray("uv");
@@ -223,7 +224,7 @@ public final class PipiArmor {
         for (var en : acc.entrySet()) {
             float[] arr = new float[en.getValue().size()];
             for (int i = 0; i < arr.length; i++) arr[i] = en.getValue().get(i);
-            out[en.getKey() / 8].add(new Group(tex, en.getKey() % 8, arr, cape));
+            out[en.getKey() / 16].add(new Group(tex, en.getKey() % 8, arr, cape, (en.getKey() & 8) != 0));
         }
         return out;
     }

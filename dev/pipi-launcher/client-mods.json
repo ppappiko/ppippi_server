@@ -1,0 +1,44 @@
+[
+  {
+    "file": "journeymap-neoforge-1.21.1-6.0.9.jar",
+    "url": "https://cdn.modrinth.com/data/lfHFW1mp/versions/CtFE7hwT/journeymap-neoforge-1.21.1-6.0.9.jar",
+    "sha1": "3a5c86e620a7d5aa53b6e42ca4a1577bbba1d332",
+    "size": 4320499
+  },
+  {
+    "file": "iris-neoforge-1.8.12+mc1.21.1.jar",
+    "url": "https://cdn.modrinth.com/data/YL57xq9U/versions/t3ruzodq/iris-neoforge-1.8.12%2Bmc1.21.1.jar",
+    "sha1": "a3e6355915c7d3b2bc392724795113e51d289378",
+    "size": 2438548
+  },
+  {
+    "file": "sodium-neoforge-0.6.13+mc1.21.1.jar",
+    "url": "https://cdn.modrinth.com/data/AANobbMI/versions/Pb3OXVqC/sodium-neoforge-0.6.13%2Bmc1.21.1.jar",
+    "sha1": "38af70fa4dc4b2aaac636e92fdba3bedd5a025e1",
+    "size": 1162994
+  },
+  {
+    "file": "MouseTweaks-neoforge-mc1.21-2.26.1.jar",
+    "url": "https://cdn.modrinth.com/data/aC3cM3Vq/versions/9I21YYxf/MouseTweaks-neoforge-mc1.21-2.26.1.jar",
+    "sha1": "6dae57f4f50f7808d2ed9a18f6cd1c0d4640c6bc",
+    "size": 73938
+  },
+  {
+    "file": "trashslot-neoforge-1.21.1-21.1.11.jar",
+    "url": "https://cdn.modrinth.com/data/vRYk0bv7/versions/HY8Ybozd/trashslot-neoforge-1.21.1-21.1.11.jar",
+    "sha1": "ce09d0128e6a7d225e731e1307f9c1deddac209a",
+    "size": 77535
+  },
+  {
+    "file": "balm-neoforge-1.21.1-21.0.68.jar",
+    "url": "https://cdn.modrinth.com/data/MBAkmtvl/versions/b9HO7oBA/balm-neoforge-1.21.1-21.0.68.jar",
+    "sha1": "be8a1146d9d551edb115096c3045711360775fb0",
+    "size": 786009
+  },
+  {
+    "file": "inventorysorter-1.21.1-1.0.0.jar",
+    "url": "https://cdn.modrinth.com/data/xo8nwlx4/versions/Uz31qV9J/inventorysorter-1.21.1-1.0.0.jar",
+    "sha1": "b8f2d6bcb8ae33442af9e49e6029844d608f05a3",
+    "size": 9044
+  }
+]

@@ -1,0 +1,750 @@
+// 모드 전용 아이템을 바닐라 마인크래프트 아이템처럼 16x16 도트로 다시 그리기
+//
+//   node dev/art/make-vanilla-icons.mjs --apply         게임 리소스(PipiFacilities + PipiTravel)에 바로 쓰기
+//   node dev/art/make-vanilla-icons.mjs [출력 폴더]      기본: dev/art/vanilla-preview (게임에는 안 들어감)
+//
+// 규칙: 16x16, 테두리는 검정이 아니라 같은 색의 어두운 톤, 4~5단계 명암, 빛은 왼쪽 위.
+// 글자: . 투명 / o 테두리 / 1(어두움)~5(밝음) 주재료 / a~e 둘째 재료 / 나머지는 아이템별 색
+import fs from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const { Canvas, encodePNG } = await import(pathToFileURL(join(here, '..', 'pipi-pets', 'lib', 'bbmodel.mjs')));
+const APPLY = process.argv[2] === '--apply';
+const FAC = join(here, '..', 'pipi-facilities/assets/pipifacilities/textures/item');
+const TRAVEL = join(here, '..', 'pipi-travel/assets/pipitravel/textures/item');
+const OUT = (APPLY ? null : process.argv[2]) ?? join(here, 'vanilla-preview');
+fs.mkdirSync(OUT, { recursive: true });
+
+const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+/** 테두리 + 1~5 */
+const R = {
+  oak: ['#3f2a14', '#6b4a26', '#87643a', '#a5804b', '#bd975c', '#d2ae72'],
+  redwood: ['#3d0f12', '#6b1f22', '#8c2f30', '#ab4340', '#c45a52', '#dc7a6b'],
+  steel: ['#23272e', '#454c57', '#69727f', '#8f99a6', '#b6bfc9', '#e4eaf0'],
+  iron: ['#353535', '#5e5e5e', '#828282', '#a8a8a8', '#d8d8d8', '#ffffff'],
+  stone: ['#26262a', '#45454b', '#5d5d64', '#77777e', '#93939a', '#b0b0b6'],
+  gold: ['#5c2f06', '#a15a0c', '#d08a17', '#f0b92c', '#fddc55', '#fff8b4'],
+  diamond: ['#0d3f42', '#14797b', '#1fa8a4', '#33d6cc', '#7cf0e6', '#dcfffa'],
+  blue: ['#0b1a4a', '#16358f', '#2152c4', '#3a7be8', '#75aef8', '#d6ecff'],
+  amber: ['#5a2405', '#a04a08', '#cf700f', '#ee9a22', '#fdc24b', '#ffeb9f'],
+  jade: ['#4a0a0c', '#8a1714', '#ba2a1f', '#e0472f', '#f7764f', '#ffc09a'],
+  pink: ['#4a0722', '#8c0f3d', '#c01c55', '#e83e74', '#fb7a9c', '#ffd0dc'],
+  straw: ['#4d3a0d', '#86671a', '#ab8726', '#cca93a', '#e3c659', '#f5e28c'],
+  hide: ['#3a1d0e', '#6a3a1c', '#8a5029', '#a8683a', '#c08150', '#d69d6e'],
+  wool: ['#6b6660', '#a29b92', '#c2bcb2', '#dcd8cf', '#efece5', '#ffffff'],
+  red: ['#3f0a0a', '#7a1616', '#a32020', '#c83030', '#e25548', '#f58a76'],
+  green: ['#17320c', '#2f5e18', '#458226', '#62a637', '#8cc858', '#c3e88e'],
+  glass: ['#37525a', '#6d929c', '#8fb5be', '#b4d6dc', '#d8eef1', '#ffffff'],
+  soy: ['#1a0a05', '#2f140a', '#472012', '#62301b', '#86492c', '#b5754d'],
+  fish: ['#22303f', '#3d5468', '#567289', '#7593a8', '#a3bccb', '#dbe8ee'],
+  salmon: ['#5a1c14', '#9c3d2c', '#c65a41', '#e27a5b', '#f29d7f', '#ffd2bd'],
+  carrot: ['#5a2203', '#a34607', '#cf660e', '#f0861c', '#ffab42', '#ffd98a'],
+  paper: ['#5a4a2c', '#9a8458', '#bda877', '#d8c898', '#ebdfb8', '#fbf5dc'],
+  purple: ['#230a3d', '#43177a', '#5f27a8', '#8040d0', '#a76cec', '#dcbcff'],
+  sky: ['#0c3352', '#1b639b', '#2b86c4', '#45abe6', '#86d0f8', '#e0f7ff'],
+  teal: ['#04161c', '#0a2a33', '#0f3d49', '#175562', '#24707d', '#38919b'],
+  bone: ['#3a3440', '#7d7683', '#a8a2ab', '#cdc9cd', '#e8e5e4', '#ffffff'],
+  burnt: ['#15110f', '#2a2320', '#3d3430', '#554944', '#74655e', '#988880'],
+  dark: ['#08090d', '#22232e', '#343542', '#4a4b5a', '#666879', '#8a8ca0'],
+  deepgem: ['#04292e', '#0b525a', '#117580', '#1c9ca6', '#3fd0d2', '#b4fbf4'],
+  silver: ['#2c2b45', '#5d5c80', '#8786a8', '#b1b1cc', '#d9d9ec', '#ffffff'],
+  tear: ['#1f1c58', '#5a3cae', '#6d62d4', '#6f92ee', '#9cc4fb', '#eaf4ff'],
+  brown: ['#2c1606', '#4b2a10', '#68401c', '#84562a', '#a0703c', '#bb8c54'],
+};
+const D = 'o12345', L = 'Oabcde';
+/** p(주재료, 둘째 재료, 추가 색) */
+const p = (main, second = 'iron', extra = {}) => {
+  const m = {};
+  [...D].forEach((c, i) => { m[c] = R[main][i]; });
+  [...L].forEach((c, i) => { m[c] = R[second][i]; });
+  return Object.assign(m, extra);
+};
+const grid = (rows, top = 0) => {
+  const g = Array.from({ length: 16 }, () => Array(16).fill('.'));
+  rows.forEach((r, y) => {
+    if (r.length > 16 || y + top > 15) throw new Error(`칸 초과: "${r}" (${r.length})`);
+    [...r].forEach((c, x) => { g[y + top][x] = c; });
+  });
+  return g;
+};
+/** 바깥에 테두리를 한 칸 두르기 */
+const outline = (g, ch = 'o') => {
+  const r = g.map((a) => [...a]);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    if (g[y][x] !== '.') continue;
+    if ([[0, 1], [0, -1], [1, 0], [-1, 0]].some(([a, b]) => (g[y + b]?.[x + a] ?? '.') !== '.')) r[y][x] = ch;
+  }
+  return r;
+};
+/** 왼쪽 절반(8칸)을 좌우 대칭으로, 오른쪽은 한 단계 어둡게 */
+const mirror = (rows, top) => grid(rows.map((h) => {
+  h = h.padEnd(8, '.');
+  if (h.length !== 8) throw new Error(`절반은 8칸: "${h}"`);
+  const right = [...h].reverse().map((c, i) => (i >= 3 && '2345'.includes(c) ? String(+c - 1) : c)).join('');
+  return h + right;
+}), top);
+const put = (g, list) => { const r = g.map((a) => [...a]); for (const [x, y, c] of list) r[y][x] = c; return r; };
+const stamp = (g, rows, x0, y0) => put(g, rows.flatMap((r, y) => [...r].map((c, x) => [x0 + x, y0 + y, c]).filter((t) => t[2] !== '.')));
+
+const items = {};
+const add = (id, g, pal) => { items[id] = [g, pal]; };
+
+// ── 판자: 바닐라 주괴처럼 비스듬히 놓인 두툼한 판
+const BOARD = grid([
+  '...........oo',
+  '.........oo54o',
+  '.......oo55443o',
+  '.....oo5543443o',
+  '...oo5544344221o',
+  '.oo554344422110o'.replace('0', '1'),
+  '.o54434422110o'.replace('0', '1'),
+  '.o344422111oo',
+  '.o2342211oo',
+  '.oo12211oo',
+  '...o11oo',
+  '....oo',
+], 2);
+const bands = (g) => g.map((r, y) => r.map((c, x) => {
+  const t = x * 2 - y;                                   // 판 길이 방향
+  return '12345'.includes(c) && ((t >= 0 && t <= 4) || (t >= 13 && t <= 17)) ? L[+c] : c;
+}));
+const topCoat = (g) => g.map((r) => r.map((c) => ('345'.includes(c) ? L[+c] : c)));
+add('plank', BOARD, p('oak'));
+add('redwood_plank', BOARD, p('redwood'));
+add('reinforced_plank', bands(BOARD), p('oak', 'steel'));
+add('redwood_reinforced_plank', bands(BOARD), p('redwood', 'gold'));
+add('coated_plank', topCoat(BOARD), p('oak', 'diamond'));
+
+// ── 주괴
+const INGOT = grid([
+  '.........ooo',
+  '.......oo554oo',
+  '.....oo5555444o',
+  '...oo555544443o',
+  '..o55554444332o',
+  '..o455444333221o',
+  '.o34444433322211'.slice(0, 15) + 'o',
+  '.o2344333222111o',
+  '.o2233222211oo',
+  '.oo1222211oo',
+  '...oo111oo',
+  '.....ooo',
+], 2);
+add('steel', INGOT, p('steel'));
+add('amber_ingot', INGOT, p('amber'));
+add('red_jade_ingot', INGOT, p('jade'));
+
+// ── 보석
+const GEM = grid([
+  '....oooooooo',
+  '...o54455432o',
+  '..o5445555432o',
+  '.o554555544332o',
+  '.o433222233221o',
+  '..o4443332221o',
+  '...o44333221o',
+  '....o433321o',
+  '.....o4321o',
+  '......o31o',
+  '.......oo',
+], 3);
+add('blue_diamond', GEM, p('blue'));
+add('refined_diamond', grid([
+  '....oooooooo',
+  '...o55555544o',
+  '..o5544444432o',
+  '..o5455555332o',
+  '..o5454444232o',
+  '..o5454443232o',
+  '..o5454433232o',
+  '..o5443332232o',
+  '..o4333222221o',
+  '...o33222211o',
+  '....oooooooo',
+], 3), p('diamond'));
+add('red_jade', grid([
+  '......oooo',
+  '.....o5544o',
+  '....o555443o',
+  '...o55444433o',
+  '...o54555432o',
+  '...o54544332o',
+  '...o54543332o',
+  '...o54443232o',
+  '...o44433232o',
+  '...o43322222o',
+  '...o33222221o',
+  '....o222211o',
+  '.....o2111o',
+  '......oooo',
+], 1), p('jade'));
+add('amber', grid([
+  '.......oo',
+  '......o54o',
+  '.....o5543o',
+  '.....o5443o',
+  '....o554433o',
+  '...o55444332o',
+  '..o5544444332o',
+  '..o5444kk4332o',
+  '..o544k44k332o',
+  '..o4444kk3322o',
+  '..o4443333221o',
+  '...o33333221o',
+  '....oo2221oo',
+  '......oooo',
+], 1), p('amber', 'iron', { k: '#7a3406' }));
+const CLUSTER = grid([
+  '........oo',
+  '.......o54o',
+  '......o5543o',
+  '......o5443o',
+  '..oo..o5443o.oo',
+  '.o54o.o5433oo54o',
+  '.o543oo5433o543o',
+  '.o5443o5433o542o',
+  '..o543o5432o43o',
+  '..o54435432532o',
+  '...o4434432532o',
+  '...o433443322o',
+  '....o3343322o',
+  '.....o32221o',
+  '......oooo',
+]);
+add('vitality_crystal', CLUSTER, p('gold'));
+add('courage_crystal', CLUSTER, p('pink'));
+
+// ── 핵: 돌 테두리 안의 재료 구슬
+const CORE = grid([
+  '......OOOO',
+  '....OOdddcOO',
+  '...OdcooooccO',
+  '..OdooO554oobO'.replace('O5', '55'),
+  '..Ocoo554433oobO'.replace('oo5', 'o5').replace('oob', 'ob'),
+  '.Odo55544433oobO'.replace('oob', 'ob'),
+  '.Oco55444332obO',
+  '.Oco54444332obO',
+  '.Oco44443322oaO',
+  '..Obo443322obO',
+  '..OcoO3222oOaO'.replace('oO3', 'oo3').replace('oOa', 'ooa'),
+  '...ObbooooaaO',
+  '....OObbaaOO',
+  '......OOOO',
+], 1);
+add('iron_core', CORE, p('iron', 'stone'));
+add('gold_core', CORE, p('gold', 'stone'));
+add('diamond_core', CORE, p('diamond', 'stone'));
+add('amber_core', CORE, p('amber', 'stone'));
+
+// ── 재료
+add('straw', outline(grid([
+  '...4..5..5..4',
+  '..454.54.45.43',
+  '..343454445443',
+  '...34454454432',
+  '...2445454432',
+  '....24454432',
+  '.....344432',
+  '.....cddcb',
+  '.....bccba',
+  '....3444332',
+  '...344343332',
+  '...343343232',
+  '..343.343.232',
+  '..32..32...21',
+], 1)), p('straw', 'hide'));
+add('hide', outline(grid([
+  '..44.......33',
+  '..554.....343',
+  '...5544444443',
+  '...5444444432',
+  '....54444433',
+  '....54434433',
+  '....54444333',
+  '....44443332',
+  '...5444433332',
+  '...5443333332',
+  '..5443.2.3322',
+  '..43......322',
+], 2)), p('hide'));
+add('wool', outline(grid([
+  '.....5554',
+  '...55555444',
+  '..5554455443',
+  '..5545555443',
+  '.55555445433',
+  '.555445554433',
+  '.554555544433',
+  '.544554444333',
+  '..444444334 2'.replace(' ', '3'),
+  '..34443333322',
+  '...333322222',
+  '.....22222',
+], 2)), p('wool'));
+add('repair_kit', grid([
+  '.....OOOOOO',
+  '....OeddccbO',
+  '....OdOOOOaO',
+  '..ooooooooooo',
+  '.o55555544443o',
+  '.o54444444332o',
+  '.o44444444332o',
+  '.oOOOOeeOOOOOo',
+  '.o4443dc33322o',
+  '.o4433cb33222o',
+  '.o4333322221 o'.replace(' ', '1'),
+  '.o3322222111o',
+  '..ooooooooooo',
+], 2), p('red', 'iron'));
+add('fish_feed', grid([
+  '.....oo.oo',
+  '....o54o43o',
+  '....oo5443o',
+  '.....oddco',
+  '....o54443o',
+  '...o5444433o',
+  '..o544444432o',
+  '..o5a44aa432o',
+  '..o5aaaaea32o',
+  '..o5aaaaaa32o',
+  '..o4a44aa322o',
+  '..o4443333 2o'.replace(' ', '2'),
+  '..oo33322 2oo'.replace(' ', '2'),
+  '....ooooooo',
+], 1), p('paper', 'fish', { a: '#3f6f9a', e: '#dbe8ee', c: '#a8683a', d: '#c08150' }));
+
+// ── 음식 재료
+const BOTTLE = [
+  '......OccO',
+  '......OdcO',
+  '.....OoooO'.replace('Oooo', 'oooo').replace('O', 'o'),
+  '......o53o',
+  '......o53o',
+  '.....o5543o',
+  '....o555443o',
+  '...o5ssssss3o'.replace('sssssss', 'ssssss'),
+  '...o5Ssssss3o'.slice(0, 12) + 'o',
+  '...o5Ssssst3o'.slice(0, 12) + 'o',
+  '...o4Ssssst3o'.slice(0, 12) + 'o',
+  '...o4ssssst2o'.slice(0, 12) + 'o',
+  '....o3tttt2o'.slice(0, 11) + 'o',
+  '.....oooooo',
+];
+add('milk', grid(BOTTLE, 1), p('glass', 'sky', { s: '#f4f2ec', S: '#ffffff', t: '#d5d2c8' }));
+add('soy_sauce', grid(BOTTLE, 1), p('glass', 'red', { s: '#3d1a0d', S: '#6b3620', t: '#241006' }));
+const PILE = (top) => grid([...top,
+  '.oooooooooooo'.padEnd(13, 'o') + 'o',
+  '.oddddddccccbo'.replace(/o/g, 'O'),
+  '..OdccccccbbO'.padEnd(13, 'O').slice(0, 13),
+  '..OccccbbbbaO',
+  '...OcbbbbaaO',
+  '....OOOOOOO'.padEnd(12, 'O').slice(0, 11),
+], 10 - top.length + 0);
+add('salt', PILE([
+  '......oo',
+  '.....o54o.oo',
+  '....o5544o43o',
+  '...o554544443o',
+  '..o5545444343o',
+]), p('wool', 'brown', { o: '#8d97a3', 1: '#aab4c0', 2: '#bcc6d0', 3: '#cdd8e2', 4: '#e6eef4', 5: '#ffffff' }));
+add('pepper', PILE([
+  '......oo',
+  '....oo42o',
+  '...o42o32oo',
+  '..o32o43o42o',
+  '..oo43o32o32o',
+]), p('burnt', 'brown'));
+const CUBE = ['.ooooo', 'o55555o', 'o44443o', 'o44443o', 'o33332o', '.ooooo'];
+add('sugar', stamp(stamp(stamp(grid([]), CUBE, 1, 8), CUBE, 8, 8), CUBE, 4, 3), p('wool', 'iron', { o: '#8f8577', 2: '#c9c0b0', 3: '#ddd5c6' }));
+add('cabbage', grid([
+  '.....oooooo',
+  '...oodeeddoo',
+  '..odeedddedco',
+  '.ooeddeddedcoo',
+  'o5odedddeddco4o',
+  'o54oeddedddo43o',
+  'o544oddeddo443o',
+  'o4e44oddcoo4e32o',
+  'o44e44occo44e32o',
+  'o344e44oo44e332o',
+  '.o344e4444e332o',
+  '.o3344e44e3322o',
+  '..o3334ee3322o',
+  '...oo222222oo',
+  '.....oooooo',
+]), p('green', 'green', { e: '#f2f9d2', d: '#cfe8a0', c: '#a3cf6c' }));
+add('cabbage_seed', outline([[3, 3], [9, 2], [6, 7], [12, 7], [3, 11], [9, 12]].reduce((g, [x, y]) => stamp(g, ['54', '32'], x, y), grid([]))), p('brown'));
+add('chili', grid([
+  '...........oo',
+  '..........Odo',
+  '.........Odco',
+  '........OdcbO',
+  '.......oedcco',
+  '......o54cb3o',
+  '.....o554432o',
+  '.....o54432o',
+  '....o55432o',
+  '....o54432o',
+  '...o54432o',
+  '...o5432o',
+  '..o5432o',
+  '.o432oo',
+  '.ooo',
+]), p('red', 'green', { e: '#62a637' }));
+
+// ── 생선
+const FISH = grid([
+  '.........ooooo',
+  '.......oo44443oo',
+  '......o4443k333o',
+  '.....o444333355o',
+  '.oo.o4443333355o',
+  '.o2oo44333 3555o'.replace(' ', '3'),
+  '.o33o433333555o',
+  '..o33333335555o',
+  '..o2333355555o',
+  '.o23o335555oo',
+  'o233ooo555o',
+  'o22o..oooo',
+  '.oo',
+], 2);
+add('river_fish', FISH, p('fish', 'iron', { k: '#10161d' }));
+add('raw_salmon', grid([
+  '.........ooooo',
+  '......ooo5444 3o'.replace(' ', '4'),
+  '....oo555e4443o',
+  '..oo5554e4444e3o',
+  '.o5555e4444e433o',
+  '.o55e4444e4433 o'.replace(' ', '2'),
+  'o55e4444e44332o',
+  'o5e4444e443322o',
+  'o4444e4433322o',
+  'o2ddddd3322oo',
+  '.oddddd2ooo',
+  '..ooooo',
+], 2), p('salmon', 'iron', { e: '#ffe4d6', d: '#8f9aa5' }));
+add('pet_carrot', grid([
+  '...........OO.OO',
+  '........OO.OdOdO',
+  '........OdOdcdcO',
+  '.......oOcdcdcO',
+  '......o54cdccOO',
+  '.....o5544ccddcO',
+  '.....o54h4hcccO',
+  '....o54hhhhhoOO',
+  '....o544hhh2o',
+  '...o54443h2o',
+  '...o544432o',
+  '..o544332o',
+  '..o54332o',
+  '.o5432oo',
+  '.o43oo',
+  '..oo',
+]), p('carrot', 'green', { h: '#fff0a8' }));
+
+// ── 그릇 요리
+const BOWL = [
+  '....oooooooo',
+  '..ooSsttssusoo',
+  '.o4Ssstssusss3o',
+  '.o44sussttss33o',
+  '.o544444433332o',
+  '..o5444433332o',
+  '..o4444333322o',
+  '...o44333322o',
+  '....oo3322oo',
+  '......oooo',
+];
+add('hearty_carrot_soup', grid(BOWL, 4), p('brown', 'iron', { s: '#e8892a', S: '#ffc069', t: '#ffd98a', u: '#5f9c35' }));
+add('hearty_salmon_stew', grid(BOWL, 4), p('brown', 'iron', { s: '#f0dcc0', S: '#fff5e4', t: '#ec7f60', u: '#5f9c35' }));
+add('hearty_veggie_salad', stamp(grid(BOWL, 4), [
+  '..tt.S.u',
+  '.SstuSstt',
+  'tsuStsuSts',
+], 3, 2), p('brown', 'iron', { s: '#5ba034', S: '#a6d867', t: '#e0432f', u: '#f5a12c' }));
+add('failed_dish', stamp(grid(BOWL, 4), [
+  '..f',
+  '.f...f',
+  '..f.f',
+], 5, 1), p('brown', 'iron', { s: '#2e2826', S: '#574c47', t: '#6f8a35', u: '#141110', f: '#8a7f8f' }));
+
+// ── 영혼석
+add('warden_soul_stone', grid([
+  '.O..........O',
+  'OeO........OeO',
+  'OdeO......OedO',
+  '.OddOooooooddO',
+  '..OOo444433oO',
+  '...o54443332o',
+  '...o5Oee3Oe2o'.replace('Oee', 'oee').replace('Oe2', 'ee2'),
+  '...o44443332o',
+  '...o4hhhhhh2o',
+  '...o4ohohoh1o',
+  '...o4443332 o'.replace(' ', '1'),
+  '..o44o3ee2o1o',
+  '..o43eedde31o',
+  '..o4333de2211o'.slice(0, 13) + 'o',
+  '...o332222 1o'.replace(' ', '1'),
+  '....oooooooo',
+].map((r) => '.' + r).map((r) => r.slice(0, 16))), p('teal', 'diamond', { h: '#d9d4b8' }));
+add('sorrow_soul_stone', mirror([
+  '..O..O.O',
+  '..OeOeOe',
+  '..OdddOp'.replace('O', 'O'),
+  '..OccccP',
+  '..o22222',
+  '.o2O4555',
+  '.o2O5555',
+  '.o2Okk55',
+  '.o2Okv55',
+  '.o2O4v5k',
+  '.o22O545',
+  '.o12Ok4k',
+  '.oo2Ok4k',
+  '..o12OOO',
+  '...oo122',
+  '.....ooo',
+]), { ...p('purple', 'gold'), ...{ 4: '#cfc9d6', 5: '#f0edf2', 3: '#a9a2b4', k: '#1b0b2c', v: '#b56cff', p: '#b56cff', P: '#dcbcff' } });
+add('ahamkara_soul_stone', mirror([
+  'O.......',
+  'Od.....O',
+  'OdO...Oe',
+  '.OdOooOd',
+  '.Ocdo4Oc',
+  '..Oco445',
+  '..o54444',
+  '..o4oo44',
+  '..o4yYo4',
+  '..o34oo5',
+  '...o3445',
+  '...o34k4',
+  '...oh4hh',
+  '....ohoh',
+  '....oo22',
+  '......oo',
+]), p('jade', 'gold', { y: '#fff2a0', Y: '#f0a020', h: '#fff4dc', k: '#4a0a0c' }));
+
+// ── 특별 아이템
+add('return_stone', grid([
+  '.....oooooo',
+  '...oo555444oo',
+  '..o5544444433o',
+  '.o554ccccc4332o',
+  '.o54cdeeeec332o',
+  'o554ceOOOOec32 o'.replace(' ', '2'),
+  'o54cdeOdceOc322o'.slice(0, 15) + 'o',
+  'o44cdeOOeeOc322o'.slice(0, 15) + 'o',
+  'o444cdeeeOcc322o'.slice(0, 15) + 'o',
+  'o4443cOOOcc3222o'.slice(0, 15) + 'o',
+  '.o44333cc33222o',
+  '.o333333222221o',
+  '..o2222222211o',
+  '...oo111111oo',
+  '.....oooooo',
+]), p('stone', 'sky', { O: '#1b639b' }));
+add('land_deed', grid([
+  '..oooooooooo',
+  '.o4555544443o',
+  '.oo3222222233o',
+  '..o555555544oo',
+  '..o5kkkkkk4o',
+  '..o555555 4o'.replace(' ', '4'),
+  '..o5kkkk544o',
+  '..o55555544o',
+  '..o5kkkkk4OO',
+  '..o5555 4Oddc O'.replace(' 4', '54').replace(' O', 'O').slice(0, 14),
+  '..o5kkk5OdeccbO'.slice(0, 15),
+  '.oo55444OdccbbO'.slice(0, 15),
+  'o4555444OccbbaO'.slice(0, 15),
+  'o33333333ObbaO'.slice(0, 14),
+  '.ooooooooOcObO'.slice(0, 14),
+  '.........OO.O',
+]), p('paper', 'red', { k: '#8d7950' }));
+add('level_voucher', grid([
+  'oooooooooooooooo',
+  'o55555555555544o',
+  'o54444444444443o',
+  'oo4444.ee.44443o'.replace(/\./g, '4'),
+  '.o444eeeeee443o',
+  '.o4444eeee4443o',
+  'oo4444eeee44433o'.slice(0, 15) + 'o',
+  'o54444e44e44433o'.slice(0, 15) + 'o',
+  'o54444444444333o'.slice(0, 15) + 'o',
+  'o43333333333332o',
+  'oooooooooooooooo',
+], 3), p('gold', 'iron', { e: '#b04a10' }));
+add('bracelet', grid([
+  '.....oooooo',
+  '...oo444433oo',
+  '..o44oooooo33o',
+  '.o44o......o32o',
+  '.o4o........o2o',
+  'o44o........o32o',
+  'o54o........o32o',
+  'o54o........o22o',
+  '.o54o......o32o',
+  '.o554oOOOOo332o',
+  '..o555OedO4332o'.slice(0, 13) + 'o',
+  '...oo4OdcO33oo',
+  '.....oOOOOoo'.slice(0, 11),
+], 1), p('iron', 'purple'));
+add('earring', grid([
+  '......oooo',
+  '.....o5443o',
+  '....o4oo3o',
+  '....oo..o3o',
+  '........o3o',
+  '.......o3o',
+  '......o43o',
+  '......o4o',
+  '.....OOoOO',
+  '....OeedccO',
+  '....OedddcO'.replace('ddd', 'ddc'),
+  '....OddccbO',
+  '.....OccbO',
+  '......ObO',
+  '.......O',
+]), p('gold', 'purple'));
+add('necklace', mirror([
+  '..oo....',
+  '.o43o...',
+  '.o4o....',
+  '.o4o....',
+  '.o4o....',
+  '.o4o....',
+  '..o4o...',
+  '..o44o..',
+  '...o44oo',
+  '....oo44',
+  '......oo',
+  '.....Oed',
+  '.....Odd',
+  '.....Odc',
+  '......Oc',
+  '.......O',
+]), p('gold', 'amber'));
+add('hammer', grid([
+  '........OO',
+  '.......OedOO',
+  '......OeeddcO',
+  '.....OeedddccO',
+  '......OdddccgbO',
+  '.......OdccgGcbO',
+  '......o4OccgcbbO',
+  '.....o432Occbba O'.replace(' ', '').slice(0, 16),
+  '....o432o.Obba O'.replace(' ', ''),
+  '...o432o...OaO',
+  '..o432o.....O',
+  '.o432o',
+  'OdcOo',
+  'OcbO',
+  '.OO',
+], 0), p('brown', 'steel', { g: '#fddc55', G: '#d08a17' }));
+
+// ── 스킬북: 직업별 표지 + 스킬 문양
+const BOOK = grid([
+  '..ooooooooooo',
+  '.o254444444443o',
+  '.o2444444444 3o'.replace(' ', '4'),
+  '.o244444444443o',
+  '.o244444444443o',
+  '.o244444444443o',
+  '.o244444444443o',
+  '.o244444444433o',
+  '.o244444444433o',
+  '.o244444444333o',
+  '.o233333333333o',
+  '.o2ooooooooooo',
+  '.o1PPPPPPPPPpo',
+  '.o1ppppppppppo',
+  '.o2222222222 2o'.replace(' ', '2'),
+  '..oooooooooooo',
+]);
+const BOOKS = {
+  w: p('red', 'iron', { 4: '#b82a2a', 5: '#e25548', 3: '#952020' }),
+  a: p('green', 'iron', { 4: '#4b8c2a', 5: '#8cc858', 3: '#397020' }),
+  m: p('purple', 'iron', { 4: '#6a30b8', 5: '#a76cec', 3: '#52219a' }),
+  r: p('blue', 'iron', { 4: '#2a5ac0', 5: '#75aef8', 3: '#1f46a0' }),
+};
+const EMBLEM = {
+  w_heavy: ['...w', '...w', '...w', '...w', '.vvvvv', '...v', '...v'],
+  a_shotgun: ['w..w..w', '.w.w.w', '..www', '...w', '..vvv', '.v.v.v', 'v..v..v'],
+  m_hammer: ['.wwwww', 'wwwwwww', 'wwwwwww', '.vvvvv', '...v', '...v', '...v'],
+  w_iai: ['......w', '.....ww', '....ww', '...ww', '..ww', '.vw', 'vv'],
+  a_gale: ['.www', '....w', 'wwwww', '', 'vvvvvv', '......v', '...vvv'],
+  m_bow: ['www', '..vw', '..v.w', 'vvvvwww', '..v.w', '..vw', 'www'],
+  w_thrust: ['', '....w', '....ww', 'vvvvwww', '....ww', '....w', ''],
+  w_fort: ['wwwwwww', 'wvvwvvw', 'wvvwvvw', 'wwwwwww', '.wvwvw', '..www', '...w'],
+  w_meteor: ['w.w', '.w.w', 'w.www', '.wwvvw', '..wvvvw', '..wvvvw', '...www'],
+  a_tiger: ['w..w..w', 'w..w..w', 'ww.ww.w', '.w..w.w', '.w..w', '..v..v', '..v..v'],
+  a_turtle: ['..www', '.wvwvw', 'wvwwwvw', 'wwvvvww', '.wwwww', '.v...v', ''],
+  a_dragon: ['w.....w', 'ww...ww', '.wwwww', '.wvwvw', '.wwwww', '..www', '..v.v'],
+  m_mrain: ['w..w..w', 'v..v..v', '', '.w..w', '.v..v', '...w..w', '...v..v'],
+  m_spear: ['....www', '.....ww', '....w.w', '...v', '..v', '.v', 'v'],
+  m_reset: ['..www.w', '.w...ww', 'w...www', 'w', 'v.....v', '.v...v', '..vvv'],
+  random: ['..www', '.w...w', '.....w', '...ww', '...w', '', '...w'],
+};
+for (const [id, e] of Object.entries(EMBLEM))
+  add('skillbook_' + id, stamp(BOOK, e, 5, 2), { ...(id === 'random' ? BOOKS.r : BOOKS[id[0]]), w: '#ffe9a0', v: '#e0a83a', P: '#f2ead2', p: '#cfc3a0' });
+
+// ── 방어구: 직업별 모양 x 티어별 색 (모양은 바닐라 방어구 아이콘처럼 단순한 덩어리)
+const ARMOR = {
+  warrior: {
+    helmet: mirror(['......rr', '.....rRR', '....oooo', '...o4554', '..o45544', '..o44444', '.ocbbbbc', '.okkkkkb', '.o4kkkkb', '.o3444kb', '.o3344kk', '.o2334k.', '..oooo..'], 1),
+    chest: mirror(['.ooo....', 'o454o..o', 'o4454ooo', 'o3445554', '.ocb4445', '..oo4444', '...o4444', '...o344c', '...o34cb', '...o334c', '...obbbb', '...o2333', '...ooooo'], 2),
+    legs: mirror(['..oooooo', '..obbbcb', '..o45444', '..o44443', '..o4443o', '..o443o.', '..ocbbo.', '..ob44o.', '..o443o.', '..o433o.', '..o332o.', '..ooooo.'], 2),
+    boots: mirror(['.oooooo.', '.obccbo.', '.o4554o.', '.o4444o.', '.o4443o.', 'oo4443o.', 'o44443o.', 'obb333o.', 'ooooooo.'], 4),
+  },
+  archer: {
+    helmet: grid(['...........ww', '..........wWw', '....ooooo.wWw', '...o45544owW', '...o55444oww', '...o54444ww', '...o44443wo', '...obcbbbbo', '.ooo444433ooo', 'o555444443333 o'.replace(' ', '2'), '.oo3333222221o', '...ooooooooo'], 2),
+    chest: put(mirror(['..ooo...', '.o454o.o', '.o4454oo', '.o344454', '..oo4444', '...o4444', '...o4444', '...obbbb', '...o4444', '...o3444', '..o33344', '..oooooo'], 2),
+      [[5, 4, 'c'], [6, 5, 'c'], [7, 6, 'b'], [8, 7, 'b'], [9, 8, 'b'], [5, 5, 'a'], [6, 6, 'a'], [7, 7, 'a'], [8, 8, 'a']]),
+    legs: mirror(['..oooooo', '..oabbcb', '..o45444', '..o44443', '..o4443o', '..o4433o', '..o443o.', '..o444o.', '..o443o.', '..o333o.', '..obbbo.', '..ooooo.'], 2),
+    boots: mirror(['ooooooo.', 'obccbbo.', '.o4544o.', '.o4443o.', '.obbbbo.', '.o4443o.', 'oo4433o.', 'o44433o.', 'ooooooo.'], 3),
+  },
+  mage: {
+    helmet: grid(['.........ooo', '.......oo443oo', '......o5544333o', '.....o55444ooo', '.....o54443o', '....o554443o', '....o5444433o', '...o54444433o', '...oabbcbbbao', '.ooo44444433ooo', 'o55544444433332o', '.oo3333322222oo', '...oooooooooo'], 1),
+    chest: mirror(['...oo...', '..o45oo.', '.o444cbo', '.o4445cb', 'o44444bc', 'o4434444', 'o44o4444', 'obbo4443', '.oo44443', '..o44443', '..o44433', '..obbbbb', '..oooooo'], 2),
+    legs: mirror(['..oooooo', '..obbbbc', '..o45444', '..o44443', '..o44433', '.o44443o', '.o4444o.', '.o4443o.', 'o44443o.', 'o44433o.', 'obbbbo..', 'oooooo..'], 2),
+    boots: mirror(['.oooooo.', '.obccbo.', '.o4554o.', '.o4444o.', 'bo4443o.', 'oo4443o.', 'o44443o.', 'o44333o.', '.oooooo.'], 4),
+  },
+};
+const TIER = [
+  ['hide', { a: '#8a4a1c', b: '#d08838', c: '#f0b060' }, '#c9b48a', '#efe3c4'],
+  ['iron', { a: '#6b4a26', b: '#8a6436', c: '#c09458' }, '#b02a2a', '#e25548'],
+  ['blue', { a: '#a15a0c', b: '#f0b92c', c: '#fff0a0' }, '#d8dfe8', '#ffffff'],
+  ['sky', { a: '#8fb2c4', b: '#e4f2f8', c: '#ffffff' }, '#33d6cc', '#b8fff8'],
+  ['jade', { a: '#a15a0c', b: '#f0b92c', c: '#fff0a0' }, '#ee9a22', '#ffeb9f'],
+  ['purple', { a: '#a15a0c', b: '#f0b92c', c: '#8ffff0' }, '#e8d8ff', '#ffffff'],
+];
+TIER.forEach(([ramp, trim, w, W], t) => {
+  for (const [cls, parts] of Object.entries(ARMOR)) for (const [part, g] of Object.entries(parts))
+    add(`armor_${cls}_t${t}_${part}`, g, p(ramp, 'iron', { ...trim, w, W, r: w, R: W, k: '#1d1a20' }));
+});
+
+// ── 등급별 악세서리: 실제 착용·인벤토리에서는 PipiTravel 의 accessory/<부위>_<세트> 그림이 보임
+for (const a of ['bracelet', 'earring', 'necklace']) {
+  add(`accessory_${a}_basic`, ...items[a]);
+  add(`accessory_${a}_deep`, items[a][0], p('dark', 'deepgem'));
+  add(`accessory_${a}_lord`, items[a][0], p('gold', 'red'));
+  add(`accessory_${a}_sorrow`, items[a][0], p('silver', 'tear'));
+}
+
+// ── 저장
+for (const [id, [g, pal]] of Object.entries(items)) {
+  const c = new Canvas(16, 16);
+  g.forEach((row, y) => row.forEach((ch, x) => {
+    if (ch === '.') return;
+    if (!pal[ch]) throw new Error(`${id}: 색 없는 글자 '${ch}' (${x},${y})`);
+    c.pixel(x, y, [...hex(pal[ch]), 255]);
+  }));
+  const png = encodePNG(c), accessory = id.match(/^accessory_(.+)$/), armor = id.match(/^armor_(.+)$/);
+  if (!APPLY) { fs.writeFileSync(join(OUT, id + '.png'), png); continue; }
+  if (!accessory) fs.writeFileSync(join(FAC, id + '.png'), png);
+  if (accessory) fs.writeFileSync(join(TRAVEL, 'accessory', accessory[1] + '.png'), png);
+  if (armor) fs.writeFileSync(join(TRAVEL, 'armor', armor[1] + '.png'), png);
+  if (id === 'return_stone') fs.writeFileSync(join(TRAVEL, id + '.png'), png);
+}
+console.log(`${Object.keys(items).length}개 -> ${APPLY ? '게임 리소스' : OUT}`);

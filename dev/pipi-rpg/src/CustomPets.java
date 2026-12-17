@@ -26,16 +26,35 @@ final class CustomPets implements Listener {
  /** /pipilife petpreview <skin|all> [shiny]: OP only. Non-persistent named pets (not capturable, not culled) to look at new models in game. */
  boolean preview(Player p,String[] args){
   if(!p.isOp()){p.sendMessage("관리자 전용 명령어입니다.");return true;}
+  if(args.length>1&&args[1].equalsIgnoreCase("clear"))return clearPreview(p,args);
   boolean shiny=args.length>2&&args[2].equalsIgnoreCase("shiny");
   List<String> skins=args.length>1&&args[1].equalsIgnoreCase("all")?new ArrayList<>(PREVIEW.keySet()):args.length>1&&PREVIEW.containsKey(args[1])?List.of(args[1]):List.of();
-  if(skins.isEmpty()){p.sendMessage("§e/pipilife petpreview <"+String.join("|",PREVIEW.keySet())+"|all> [shiny]");return true;}
+  if(skins.isEmpty()){p.sendMessage("§e/pipilife petpreview <"+String.join("|",PREVIEW.keySet())+"|all> [shiny]  §7· 지우기: /pipilife petpreview clear [반경]");return true;}
   Location base=p.getLocation().add(p.getLocation().getDirection().setY(0).normalize().multiply(3));int i=0;
-  for(String skin:skins){LivingEntity e=createEntity(base.clone().add((i%5)*2.2,0,(i/5)*2.6),skin);i++;if(e==null)continue;e.setCustomName("§7[미리보기] §f"+PREVIEW.get(skin)+(shiny?" §e✦":""));e.setCustomNameVisible(true);e.setPersistent(false);if(shiny)setShiny(e,true);}
-  p.sendMessage("§a신규 펫 "+skins.size()+"마리 미리보기 소환"+(shiny?" (빛나는 개체)":"")+". 청크가 언로드되면 사라집니다.");return true;
+  for(String skin:skins){LivingEntity e=createEntity(base.clone().add((i%5)*2.2,0,(i/5)*2.6),skin);i++;if(e==null)continue;e.setCustomName("§7[미리보기] §f"+PREVIEW.get(skin)+(shiny?" §e✦":""));e.setCustomNameVisible(true);e.setPersistent(false);e.addScoreboardTag(PREVIEW_TAG);if(shiny)setShiny(e,true);}
+  p.sendMessage("§a신규 펫 "+skins.size()+"마리 미리보기 소환"+(shiny?" (빛나는 개체)":"")+". 지우려면 /pipilife petpreview clear");return true;
+ }
+ static final String PREVIEW_TAG="pipi_pet_preview";
+ /** /pipilife petpreview clear [반경]: 미리보기 펫 제거. 모드 엔티티는 setPersistent(false)가 안 먹혀서 재시작해도 남는다. 예전 것은 태그가 없으니 이름표 "[미리보기]"로도 찾는다. */
+ private boolean clearPreview(Player p,String[] args){
+  double r=-1;if(args.length>2)try{r=Double.parseDouble(args[2]);}catch(NumberFormatException ignored){}
+  int n=0;
+  for(World w:Bukkit.getWorlds())for(LivingEntity e:w.getLivingEntities()){
+   if(e instanceof Player)continue;
+   String name=e.getCustomName()==null?"":ChatColor.stripColor(e.getCustomName());
+   if(!e.getScoreboardTags().contains(PREVIEW_TAG)&&!name.contains("[미리보기]"))continue;
+   if(r>=0&&(e.getWorld()!=p.getWorld()||e.getLocation().distanceSquared(p.getLocation())>r*r))continue;
+   for(Entity rider:e.getPassengers())if(!(rider instanceof Player))rider.remove();
+   e.remove();n++;
+  }
+  p.sendMessage("§a미리보기 펫 "+n+"마리를 지웠습니다."+(r>=0?" §7(반경 "+(int)r+"칸)":" §7(불러와진 모든 월드)"));
+  return true;
  }
  private static class Worker { LivingEntity entity;int food=100;long mealUntil,visitAfter;boolean visiting;TextDisplay label;String shown;Location wander,look;long arrivedAt;int wanderAction;boolean still; Worker(LivingEntity e){entity=e;} }
- /** Ranch grazing (scene task 5): just walk around between random spots inside the ranch (short pause at each, no work or eat motion); not working (no food, full) = stand still where it is. */
+ /** Ranch grazing (scene task 5): just walk around between random spots inside the ranch (short pause at each, no work or eat motion); not working (returning from a meal, no food, full) = walk back inside the ranch first, then stand still. */
  private static final int RANCH_TASK=5;
+ /** Farther than this from the ranch centre = outside the fence ring (radius 6). */
+ private static final double RANCH_INSIDE=5.5;
  private Location ranchSpot(Location center,ThreadLocalRandom rnd){
   // center = anchor + (7, 0, 7) of the 15x15 ranch; graze on open ground inside the fence ring (radius 6): within 4.5 cells of the centre
   for(int i=0;i<20;i++){int dx=rnd.nextInt(-4,5),dz=rnd.nextInt(-4,5);if(dx*dx+dz*dz>20)continue;var b=center.clone().add(dx,0,dz).getBlock();if(b.isPassable()&&!b.isLiquid()&&b.getRelative(0,1,0).isPassable()&&b.getRelative(0,-1,0).getType().isSolid())return center.clone().add(dx+.5,0,dz+.5);}
@@ -44,6 +63,11 @@ final class CustomPets implements Listener {
  private void ranchTarget(Worker w,PipiLife.PetScene scene,long now){
   LivingEntity e=w.entity;ThreadLocalRandom rnd=ThreadLocalRandom.current();
   if(!scene.working()){
+   // 밥을 먹고 나온 펫은 쉬는 상태(복귀 중·보관함 가득 참·식량 없음)라도 먼저 목장 안으로 돌아간다
+   Location at0=e.getLocation(),home=scene.station().clone().add(.5,0,.5);double hx=at0.getX()-home.getX(),hz=at0.getZ()-home.getZ();
+   boolean heading=!w.still&&w.wander!=null;
+   if(hx*hx+hz*hz>RANCH_INSIDE*RANCH_INSIDE&&!heading){w.wander=ranchSpot(scene.station(),rnd);w.arrivedAt=0;w.look=null;w.still=false;w.wanderAction=0;return;}
+   if(heading&&!arrived(e,w.wander)){w.wanderAction=0;return;}   // 가던 자리까지는 마저 걷는다
    if(!w.still||w.wander==null){Location at=e.getLocation();w.wander=new Location(at.getWorld(),at.getBlockX()+.5,scene.station().getY(),at.getBlockZ()+.5);w.look=null;w.still=true;}
    w.wanderAction=0;return;
   }

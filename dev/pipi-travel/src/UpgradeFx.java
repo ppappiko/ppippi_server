@@ -22,7 +22,7 @@ final class UpgradeFx {
     private static final String PREFIX = "PIPI_UPGRADE:";
     private static final ResourceLocation RAYS = tex("upgrade_rays"), RING = tex("upgrade_ring"), SPARK = tex("upgrade_sparkle"), CRACK = tex("upgrade_crack"),
         FRAME = tex("upgrade_frame"), RUNES = tex("upgrade_runes"), GLOW = tex("upgrade_glow");
-    static final int CHARGE_MS = 1100, FLASH_MS = 300, FAIL_MS = 700;
+    static final int CHARGE_MS = 2000, FLASH_MS = 650, FAIL_MS = 800;   // 영상 기준: 불꽃 튐 → 흰 마법진 충전 → 결과 (약 2초)
 
     // ---- screen-driven state
     private static boolean active, known, success, revealed, popup;
@@ -32,7 +32,7 @@ final class UpgradeFx {
     private static long failUntil, gaugeAt;
     private static int gaugeFrom = -1;
     private static long lastSeen;
-    private static final long[] CHARGE_AT = {0, 260, 560, 860};
+    private static final long[] CHARGE_AT = {0, 520, 1020, 1520};
 
     // ---- HUD fallback state
     private static long hudStart;
@@ -113,7 +113,7 @@ final class UpgradeFx {
         long now = System.currentTimeMillis();
         if (!active) return;
         long ms = now - start;
-        if (!known && ms > 2500) { cancel(); return; }   // no answer: never stay frozen
+        if (!known && ms > 4000) { cancel(); return; }   // no answer: never stay frozen
         while (step < CHARGE_AT.length && ms >= CHARGE_AT[step] && !revealed) {
             if (step == 0) ui(SoundEvents.BEACON_POWER_SELECT, 1.3f, .55f);
             else ui(SoundEvents.AMETHYST_BLOCK_CHIME, .6f + .3f * step, .7f);
@@ -133,7 +133,7 @@ final class UpgradeFx {
 
     static boolean frozen() { return (active || popup) && snap != null; }
     static boolean blocking() { return active; }
-    static boolean popupShowing() { return popup && System.currentTimeMillis() - popupAt > 120; }
+    static boolean popupShowing() { return popup && System.currentTimeMillis() - popupAt > 450; }
     static ItemStack frozenItem(int slot) { return snap != null && slot < snap.length ? snap[slot] : ItemStack.EMPTY; }
     static void closePopup() { popup = false; snap = null; gaugeFrom = -1; }
     static boolean failShown() { return System.currentTimeMillis() < failUntil; }
@@ -213,10 +213,14 @@ final class UpgradeFx {
             blit(g, RUNES, cx, cy, 128f, -r * .05f, 128, .6f, .08f, .08f, a * .45f * (1f - clamp(r / 300f)));
             blit(g, GLOW, cx, cy, 150f, 0f, 64, 1f, .85f, .5f, (1f - clamp(r / 150f)) * .6f);
         } else {
-            float pulse = .85f + .15f * (float) Math.sin(ms * .02f);
-            blit(g, GLOW, cx, cy, 90f + 120f * p, 0f, 64, 1f, .82f, .42f, (.22f + .6f * p) * pulse * (revealed ? 1f - clamp(r / (float) FLASH_MS) : 1f));
-            blit(g, RUNES, cx, cy, 128f + 22f * p, ms * .06f, 128, 1f, .88f, .55f, .3f + .6f * p);
-            blit(g, RUNES, cx, cy, 98f + 14f * p, -ms * .035f, 128, .55f, .85f, 1f, .5f * p);
+            // 영상처럼: 처음엔 금빛 불씨, 이어서 테두리가 흰 마법진으로 바뀌며 점점 밝아짐
+            float fade = revealed ? 1f - clamp(r / (float) FLASH_MS) : 1f;
+            float pulse = .88f + .12f * (float) Math.sin(ms * .018f);
+            float charge = clamp((ms - 350f) / (CHARGE_MS - 350f));
+            blit(g, GLOW, cx, cy, 110f + 110f * charge, 0f, 64, 1f, .9f - .1f * (1f - charge), .55f + .4f * charge, (.25f + .7f * charge) * pulse * fade);
+            blit(g, RING, cx, cy, 104f + 6f * pulse, 0f, 128, 1f, .97f, .9f, (.25f + .65f * charge) * fade);
+            blit(g, RUNES, cx, cy, 124f + 16f * charge, ms * .05f, 128, 1f, .95f, .8f, (.25f + .6f * charge) * fade);
+            blit(g, RUNES, cx, cy, 96f, -ms * .03f, 128, .8f, .92f, 1f, .55f * charge * fade);
         }
         pose.popPose();
         g.setColor(1f, 1f, 1f, 1f);
@@ -233,14 +237,29 @@ final class UpgradeFx {
         long ms = System.currentTimeMillis() - start;
         long r = revealMs();
         float p = clamp(ms / (float) CHARGE_MS);
+        // 1) 확인 직후: 장비에서 금빛 불씨가 사방으로 튀어 나감 (0-900ms)
+        for (int i = 0; i < 46; i++) {
+            float delay = rnd(i, 8) * 260f;
+            float u = clamp((ms - delay) / (520f + rnd(i, 9) * 380f));
+            if (u <= 0f || u >= 1f) continue;
+            float ang = rnd(i, 2) * 6.2832f;
+            float dist = 12f + (110f + rnd(i, 1) * 190f) * ease(u);
+            float drop = 40f * u * u;   // 살짝 떨어지는 불똥
+            float size = (3f + rnd(i, 3) * 5f) * (1f - .5f * u);
+            blit(g, SPARK, cx + (float) Math.cos(ang) * dist, cy + (float) Math.sin(ang) * dist * .8f + drop, size, 0f, 32,
+                1f, .62f + .3f * rnd(i, 4), .2f + .2f * rnd(i, 5), (1f - u) * (.7f + .3f * (float) Math.sin(ms * .05f + i)));
+        }
         if (!(revealed && !success)) {
             float fade = revealed ? 1f - clamp(r / (float) FLASH_MS) : 1f;
-            for (int i = 0; i < 20; i++) {
-                float u = ((ms / 760f) + rnd(i, 1)) % 1f;
-                float ang = rnd(i, 2) * 6.2832f + ms * .0012f;
-                float rad = 96f * (1f - u) + 6f;
-                float size = 7f + rnd(i, 3) * 7f;
-                blit(g, SPARK, cx + (float) Math.cos(ang) * rad, cy + (float) Math.sin(ang) * rad, size, 0f, 32, 1f, .92f, .6f, (float) Math.sin(u * Math.PI) * (.35f + .65f * p) * fade);
+            float charge = clamp((ms - 350f) / (CHARGE_MS - 350f));
+            // 2) 테두리 안쪽이 흰빛으로 가득 차며 반짝이는 별무늬
+            blit(g, GLOW, cx, cy, 70f + 30f * charge, 0f, 64, 1f, 1f, .97f, charge * charge * .95f * fade);
+            blit(g, SPARK, cx, cy, 30f + 40f * charge, ms * .08f, 32, 1f, 1f, 1f, charge * .9f * fade);
+            for (int i = 0; i < 14; i++) {   // 작은 빛 알갱이가 원 둘레를 돎
+                float ang = rnd(i, 2) * 6.2832f + ms * .0016f * (i % 2 == 0 ? 1f : -1f);
+                float rad = 44f + rnd(i, 1) * 14f;
+                float tw = .5f + .5f * (float) Math.sin(ms * .02f + i * 1.3f);
+                blit(g, SPARK, cx + (float) Math.cos(ang) * rad, cy + (float) Math.sin(ang) * rad, 5f + rnd(i, 3) * 5f, 0f, 32, 1f, .97f, .85f, charge * tw * fade);
             }
         }
         if (revealed && success) {
@@ -248,7 +267,11 @@ final class UpgradeFx {
             blit(g, RING, cx, cy, 90f + 560f * ease(u), 0f, 128, 1f, .97f, .85f, 1f - u * u);
             if (u > .1f) blit(g, RING, cx, cy, 60f + 380f * ease((u - .1f) / .9f), 0f, 128, 1f, 1f, .95f, (1f - u) * .8f);
             blit(g, GLOW, cx, cy, 120f + 480f * ease(u), 0f, 64, 1f, .96f, .8f, 1f - u);
-            float flash = (r < 60 ? r / 60f : 1f - (r - 60) / 240f) * .95f;
+            for (int i = 0; i < 30; i++) {   // 흰 폭발과 함께 흩날리는 금빛 입자
+                float a = rnd(i, 11) * 6.2832f, d = 30f + (90f + rnd(i, 12) * 220f) * ease(u);
+                blit(g, SPARK, cx + (float) Math.cos(a) * d, cy + (float) Math.sin(a) * d, 4f + rnd(i, 13) * 7f, 0f, 32, 1f, .9f, .5f, (1f - u) * .95f);
+            }
+            float flash = (r < 80 ? r / 80f : 1f - (r - 80) / 420f) * .95f;
             if (flash > .04f) g.fill(-6000, -6000, 6000, 6000, argb(flash, 255, 245, 210));
         }
         pose.popPose();
@@ -269,16 +292,25 @@ final class UpgradeFx {
         if (!popup) return;
         long now = System.currentTimeMillis();
         long pt = now - popupAt;
-        float a = clamp(pt / 220f);
-        if (a < .1f) return;
+        // 영상처럼: 어두운 창이 가로로 펼쳐지며 가운데서 빛 조각이 터지고, 그 뒤에 내용이 나타남
+        float open = ease(pt / 260f);
+        float a = clamp((pt - 230) / 260f);
         int w = 400, h = 232, x = Math.round(cx - w / 2f), y = Math.round(cy - h / 2f);
         var pose = g.pose();
         pose.pushPose();
         pose.translate(0, 0, 400);
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
-        g.fill(x - 1, y - 1, x + w + 1, y + h + 1, argb(a * .9f, 90, 78, 52));
-        g.fillGradient(x, y, x + w, y + h, argb(a * .96f, 20, 31, 46), argb(a * .96f, 8, 14, 22));
+        int ow = Math.round(w * (.3f + .7f * open)), ox = Math.round(cx - ow / 2f);
+        g.fill(ox - 1, y - 1, ox + ow + 1, y + h + 1, argb(.9f * open, 90, 78, 52));
+        g.fillGradient(ox, y, ox + ow, y + h, argb(.96f * open, 20, 31, 46), argb(.96f * open, 8, 14, 22));
+        if (pt < 700) for (int i = 0; i < 28; i++) {
+            float u = clamp((pt - 60f - rnd(i, 14) * 90f) / 520f);
+            if (u <= 0f || u >= 1f) continue;
+            float ang = rnd(i, 15) * 6.2832f, d = 6f + (40f + rnd(i, 16) * 70f) * ease(u);
+            blit(g, SPARK, cx + (float) Math.cos(ang) * d, y + 118 + (float) Math.sin(ang) * d, 4f + rnd(i, 17) * 6f, 0f, 32, 1f, .88f, .45f, 1f - u);
+        }
+        if (a < .05f) { pose.popPose(); g.setColor(1f, 1f, 1f, 1f); return; }
         float gcx = cx, gcy = y + 118;
         float pulse = .85f + .15f * (float) Math.sin(pt * .004f);
         blit(g, RAYS, gcx, gcy, 210f, pt * .012f, 128, 1f, .85f, .38f, a * .28f);
@@ -298,9 +330,14 @@ final class UpgradeFx {
             float tw = .55f + .45f * (float) Math.sin(pt * .01f + i * 1.7f);
             blit(g, SPARK, px, py, 4f + rnd(i, 7) * 8f, 0f, 32, 1f, .86f, .42f, (float) Math.sin(u * Math.PI) * tw * a);
         }
-        scaled(g, font, "+" + level, cx, y + 172, 1.6f, 0xffe6c588);
-        if (itemName != null && !itemName.isEmpty()) scaled(g, font, itemName, cx, y + 196, 1f, nameColor);
-        if (pt > 400) scaled(g, font, "클릭하여 닫기", cx, y + h - 13, 1f, now / 500 % 2 == 0 ? 0xff9fb4ca : 0xff7b8fa6);
+        scaled(g, font, "+" + level, cx, y + 166, 1.6f, 0xffe6c588);
+        if (itemName != null && !itemName.isEmpty()) scaled(g, font, itemName, cx, y + 184, 1f, nameColor);
+        if (pt > 450) {   // 확인 버튼 (아무 곳이나 눌러도 닫힘)
+            int bx = Math.round(cx) - 44, by = y + h - 32;
+            g.fill(bx, by, bx + 88, by + 22, argb(a, 167, 140, 89));
+            g.fillGradient(bx + 1, by + 1, bx + 87, by + 21, argb(a, 42, 58, 78), argb(a, 18, 30, 44));
+            scaled(g, font, "확인", cx, by + 7, 1f, 0xffe6eef6);
+        }
         pose.popPose();
         g.setColor(1f, 1f, 1f, 1f);
     }

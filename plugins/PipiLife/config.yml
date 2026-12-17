@@ -1,6 +1,9 @@
 village-world: village
 raid:
   sorrow:
+    reset-hours:
+    - 6
+    - 18
     barriers: false
     auction:
       start: 55
@@ -302,8 +305,9 @@ combat:
   # 티어별 차이는 1티어 이후 수치가 정해지면 per-tier로 넣으세요.
   item-level:
     base: 100
-    per-tier: 0
+    per-tier: 50
     per-upgrade: 10
+    tier-step-set: true
   difference-slope: 0.25
   # 방어력 1당 받는 피해 감소율(%). 0.02 = 방어력 1000이면 20% 감소, 2500이면 50% 감소
   defense-percent-per-point: 0.02
@@ -381,7 +385,7 @@ pet-food:
 # 신규 플레이어 튜토리얼
 tutorial:
   # 튜토리얼에서 주는 기본 펫(레시)의 처음 포만감 (0~100). 몽둥이·포획틀은 1개 만들 때 1씩 씁니다.
-  starter-pet-food: 20
+  starter-pet-food: 100
   # 레시와 함께 주는 참나무 원목 개수. 몽둥이(4) + 기본 포획틀(5) = 9
   starter-logs: 9
   # 튜토리얼 맵 시작 위치 (신규 플레이어·튜토리얼 리셋 시 이동하는 곳). 맵을 새로 만들어도, 서버를 켤 때마다 이 값으로 맞춥니다.
