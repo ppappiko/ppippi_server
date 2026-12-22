@@ -138,13 +138,40 @@ namespace PipiLauncher
             if (string.IsNullOrWhiteSpace(cfg.MsClientId))
                 SetStatus("⚠ 로그인 앱 ID(msClientId)가 설정되지 않았습니다 - 운영자 설정 필요");
             var newsTask = LoadNewsAsync();
-            try
+            if (TokenStore.Load() != null)
             {
-                session = await Auth.TryRestoreAsync(cfg.MsClientId, life.Token);
+                // 저장된 로그인이 있으면 복원이 끝날 때까지 '로그인 필요'를 보여주지 않고 플레이도 잠근다
+                accountName.Text = string.IsNullOrEmpty(settings.LastUser) ? "자동 로그인 중…" : settings.LastUser;
+                accountLink.Text = "자동 로그인 중…";
+                SetBusy(true, "로그인 확인 중…");
+                SetStatus("저장된 계정으로 자동 로그인하는 중…");
+                session = await RestoreWithRetryAsync();
+                SetBusy(false);
+                SetStatus(session != null ? "로그인됨: " + session.Name : "자동 로그인에 실패했어요. 플레이를 누르면 다시 시도합니다");
             }
-            catch (Exception ex) { Log.Warn("자동 로그인 실패: " + ex.Message); }
             UpdateAccount();
             await newsTask;
+        }
+
+        /// <summary>
+        /// 저장된 토큰으로 복원. 부팅 직후엔 인터넷이 늦게 잡히는 경우가 있어 몇 번 다시 시도한다.
+        /// (실패해도 저장된 토큰은 지우지 않는다 - 로그아웃할 때만 지움)
+        /// </summary>
+        async Task<Session> RestoreWithRetryAsync()
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                try
+                {
+                    var s = await Auth.TryRestoreAsync(cfg.MsClientId, life.Token);
+                    if (s != null) return s;
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex) { Log.Warn("자동 로그인 실패: " + ex.Message); }
+                if (TokenStore.Load() == null) return null;
+                await Task.Delay(2500, life.Token);
+            }
+            return null;
         }
 
         async Task LoadNewsAsync()
@@ -271,6 +298,15 @@ namespace PipiLauncher
         async Task PlayClicked()
         {
             if (busy) return;
+            if (session == null && TokenStore.Load() != null)
+            {
+                // 시작할 때 자동 로그인이 실패했어도(인터넷 지연 등) 저장된 계정으로 한 번 더
+                SetBusy(true, "로그인 확인 중…");
+                SetStatus("저장된 계정으로 다시 로그인하는 중…");
+                session = await RestoreWithRetryAsync();
+                SetBusy(false);
+                UpdateAccount();
+            }
             if (session == null && !await LoginAsync()) return;
 
             SetBusy(true, "준비 중…");
@@ -321,9 +357,14 @@ namespace PipiLauncher
                 await Task.Run(() => proc.WaitForExit());
                 int code = proc.ExitCode;
                 Log.Info("게임 종료 (exit " + code + ")");
+                // 최소화된 창을 확실히 앞으로 (Windows 포커스 제한 우회: 잠깐 TopMost)
+                Show();
                 WindowState = FormWindowState.Normal;
+                TopMost = true;
                 Activate();
-                SetStatus("게임이 종료되었습니다");
+                BringToFront();
+                TopMost = false;
+                SetStatus("게임이 종료되었습니다 · 다시 하려면 플레이를 누르세요");
                 if (code != 0)
                 {
                     string when = (DateTime.Now - started).TotalSeconds < 30 ? "실행 직후 " : "";

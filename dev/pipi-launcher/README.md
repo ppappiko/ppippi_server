@@ -55,11 +55,17 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 
 - 목록에 있는 jar는 sha1로 검증합니다. 없거나 다르면 새로 받습니다.
 - 목록에 없는 jar는 **삭제**합니다. 서버 전용 클라이언트라서 엄격하게 관리합니다.
-- `news` 항목은 런처의 소식 칸에 표시됩니다.
+- `news` 항목은 런처의 소식 칸에 표시됩니다. 저장소 맨 위의 `업데이트 소식.txt`에 `[2026-12-16] 제목`과 내용을 적어 두면 위에서부터 5개가 들어갑니다(파일이 없으면 모드 목록). 모드는 그대로고 소식만 바꿔도 `모드팩 업데이트.bat`으로 올릴 수 있습니다.
 - `server` 항목(선택)이 있으면 exe를 다시 배포하지 않고도 접속 주소를 바꿀 수 있습니다.
 - `config` 항목(선택)으로 설정 파일도 배포할 수 있습니다. `overwrite:false`이면 처음 한 번만 받습니다.
 
 ### 추천: GitHub 릴리스 `modpack-latest`
+
+> **간단한 방법:** 저장소 맨 위의 `모드팩 업데이트.bat`을 더블클릭하면 아래 2~3단계가 자동으로 진행돼요.
+> manifest를 만들고, 릴리스와 비교해서 바뀐 jar만 올리고, 빠진 jar는 지우고, 마지막에 다시 받아서 sha1을 확인해요.
+> 올리기 전에 목록을 보여 주고 Y를 눌러야 진행해요. GitHub 로그인은 이 PC의 git 로그인을 빌려 써요.
+> 미리보기만 하려면 `node tools/publish-modpack.mjs --dry-run`을 실행하세요.
+> (`tools/publish-modpack.mjs`, 대상: `ppappiko/ppippi_server` 릴리스 `modpack-latest`)
 
 1. 모드를 빌드해 서버 `mods/`에 넣습니다(지금 하던 대로).
 2. manifest를 만듭니다.
@@ -69,6 +75,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
    ```
 
    서버 `mods/`의 `*.jar`를 해시해서 `dist\manifest.json`을 만듭니다. `.bak` 파일은 제외됩니다.
+   서버에는 없고 클라이언트만 쓰는 모드(예: JourneyMap)는 `client-mods.json`에 Modrinth 주소·sha1·크기를 적어 두면 자동으로 함께 들어갑니다. 이런 모드는 jar를 릴리스에 올릴 필요가 없습니다.
 3. GitHub 저장소에 `modpack-latest` 릴리스를 만들고 **jar 3개와 `manifest.json`**을 올립니다. 이미 있으면 같은 이름 파일을 교체합니다.
 4. `server-config.json`의 `manifestUrl`을 `https://github.com/OWNER/REPO/releases/download/modpack-latest/manifest.json`으로 설정합니다. 처음 한 번만 하면 됩니다.
 5. 다음부터는 2~3번만 반복하면 됩니다. 친구들이 런처에서 **플레이**를 누를 때마다 자동으로 업데이트됩니다.

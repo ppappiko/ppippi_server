@@ -1,3 +1,4 @@
+// SUPERSEDED (2026-12-11): the pet models now come from make-pets.mjs + pets/*.mjs. Running this overwrites them with the old look.
 // Creature-collector ("팰월드 느낌") restyle of the pets — original designs, not copies of any game's characters.
 // Style rules: oversized head (~45% of height), big 2x2 eyes with a highlight, chunky round body, stubby limbs,
 // ONE strong signature feature per species (element / prop / silhouette), warm saturated palette with a light belly.

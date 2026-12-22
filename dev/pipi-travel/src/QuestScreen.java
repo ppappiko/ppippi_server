@@ -34,7 +34,7 @@ final class QuestScreen extends Screen {
     private static final int ROW_H = 18, HEAD_H = 16;
 
     private record Obj(String text, int cur, int need) {}
-    private record Q(String id, String chapter, String title, String giver, String desc, String state, List<Obj> objs, List<String> rewards) {}
+    private record Q(String id, String chapter, String title, String giver, String desc, String state, List<Obj> objs, List<String> rewards, List<String> how) {}
     private static final Map<String, List<Q>> DATA = new LinkedHashMap<>();
     private static String track = "";
     private static int tab = 0;
@@ -68,8 +68,10 @@ final class QuestScreen extends Screen {
                     for (JsonElement oe : o.getAsJsonArray("objs")) { JsonObject j = oe.getAsJsonObject(); objs.add(new Obj(j.get("t").getAsString(), j.get("c").getAsInt(), j.get("n").getAsInt())); }
                     List<String> rew = new ArrayList<>();
                     for (JsonElement r : o.getAsJsonArray("rew")) rew.add(r.getAsString());
+                    List<String> how = new ArrayList<>();
+                    if (o.has("how")) for (JsonElement h : o.getAsJsonArray("how")) how.add(h.getAsString());
                     list.add(new Q(o.get("id").getAsString(), o.get("chapter").getAsString(), o.get("title").getAsString(), o.get("giver").getAsString(),
-                        o.get("desc").getAsString(), o.get("state").getAsString(), objs, rew));
+                        o.get("desc").getAsString(), o.get("state").getAsString(), objs, rew, how));
                 }
                 DATA.put(k, list);
             }
@@ -205,6 +207,19 @@ final class QuestScreen extends Screen {
                 panel(g, rx, y, tw, 15, 0xFF0C1723, 0xFF4B6C87);
                 g.drawString(font, r, rx + 5, y + 4, TEXT, false);
                 rx += tw + 4;
+            }
+            y += 18;
+        }
+        // 이렇게 하세요: 남는 자리에 80% 크기로, 버튼 위까지만
+        if (!q.how.isEmpty() && y + 24 < LIST_Y + LIST_H - 34) {
+            y += 5;
+            g.drawString(font, "이렇게 하세요", x, y, BLUE, false); y += 12;
+            for (String h : q.how) for (var line : font.split(Component.literal(h), (int) (w / .8f))) {
+                if (y + 8 > LIST_Y + LIST_H - 32) break;
+                g.pose().pushPose(); g.pose().translate(x, y, 0); g.pose().scale(.8f, .8f, 1);
+                g.drawString(font, line, 0, 0, TEXT, false);
+                g.pose().popPose();
+                y += 9;
             }
         }
         int by = LIST_Y + LIST_H - 30, bw = (w - 6) / 2;

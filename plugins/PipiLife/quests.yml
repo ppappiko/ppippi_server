@@ -1,4 +1,4 @@
-version: 3   # 번들 파일이 서버의 quests.yml보다 새 버전이면 서버 파일을 .bak으로 남기고 교체합니다
+version: 4   # 번들 파일이 서버의 quests.yml보다 새 버전이면 서버 파일을 .bak으로 남기고 교체합니다
 # 삐삐서버 퀘스트 (PipiLife QuestSystem). 서버 폴더 plugins/PipiLife/quests.yml 로 복사되어 쓰이므로 거기서 고치고 /pipilife quest reload.
 #
 # lines: 퀘스트 라인(탭)마다 순서대로 진행. main / class / life 는 앞 퀘스트를 끝내야 다음이 열린다.
@@ -15,6 +15,8 @@ version: 3   # 번들 파일이 서버의 quests.yml보다 새 버전이면 서�
 #   gold <골드>                                   골드 보유
 #   weapon <티어>                                 대장간에서 만든 그 티어 이상의 무기 보유
 #   boss <ender_dragon|warden>                    보스 처치 기록
+#   power <전투력>                                 전투력(상태창 ◇ 전투력)이 이 값 이상
+# 보상(rewards): gold / steel / vouchers, items: [deepdark_finder] (심층 나침반)
 #   sorrow <관문>                                 통곡의 왕좌 관문 돌파 기록
 #   blueprint                                     시설 청사진을 가방에 가지고 있기 (도면으로 제작)
 #   upgrade <FARM|LUMBER|MINE|PET_STORAGE|...>    그 시설을 한 번 이상 업그레이드 (Lv.2 이상)
@@ -39,20 +41,15 @@ chapters:
     intro:
       - "살림이 자리를 잡았으니 이제 마을 사람들과 인사를 나눌 차례로군."
       - "대장장이, 연금술사, 상인, 무기 관리인… 모두 자네 모험에 든든한 힘이 되어 줄 걸세."
-  c4:
-    name: "4장 · 야생의 부름"
-    intro:
-      - "요즘 야생에 괴물들이 부쩍 늘었다네. 섬을 지키던 봉인이 약해지고 있다는 증거지."
-      - "선착장에서 배를 타고 숲과 평원과 사막으로 나가 보게. 이 섬의 진짜 모습은 바다 건너에 있다네."
   c6:
-    name: "5장 · 깊은 어둠의 울음"
+    name: "4장 · 깊은 어둠의 울음"
     intro:
       - "이제 들려줄 때가 되었군. 이 섬에는 오래전 두 개의 봉인이 있었다네."
       - "그 첫 번째, 소리를 삼키는 어둠의 봉인이 깨어나 땅이 울리기 시작했네."
       - "그곳의 파수꾼은 눈이 없지만 발소리 하나 놓치지 않지. 꼭 동료들과 함께 가게."
       - "파수꾼을 잠재우면 그 힘으로 대장장이가 한층 강한 장비를 벼려 줄 걸세."
   c7:
-    name: "6장 · 통곡의 왕좌"
+    name: "5장 · 통곡의 왕좌"
     intro:
       - "마지막 봉인… 통곡의 왕좌일세. 슬픔을 왕관 삼아 쓴 망령 군주가 그 안에서 울고 있다네."
       - "통곡의 비석을 찾아 관문을 하나씩 넘어 가게. 이 섬의 운명이 자네 손에 달렸네."
@@ -103,6 +100,20 @@ lines:
       desc: "부지의 연구소를 우클릭해 연구를 진행하자. 연구를 하면 새 제작법과 시설 청사진이 하나씩 열린다."
       objectives: ["research 1 | 연구 1번 하기"]
       rewards: { gold: 3000 }
+    - id: m_wild
+      chapter: c2
+      title: "바다 건너로"
+      giver: "촌장"
+      desc: "마을의 선착장에서 배를 타고 야생으로 나가 보자."
+      objectives: ["wild | 야생으로 나가기"]
+      rewards: { gold: 3000 }
+    - id: m_mine
+      chapter: c2
+      title: "깊은 광맥"
+      giver: "대장장이"
+      desc: "더 좋은 장비에는 더 좋은 광석이 필요하다. 동굴로 내려가 광맥을 찾자."
+      objectives: ["mine 40 | 광석 40개 캐기"]
+      rewards: { steel: 5 }
     - id: m_blueprint
       chapter: c2
       title: "도면에서 청사진으로"
@@ -115,7 +126,7 @@ lines:
       title: "작업장 손보기"
       giver: "촌장"
       desc: "시설을 우클릭해 업그레이드하면 더 빨리, 더 많이 만든다. 밀 농장·벌목장·철광석 채석장·펫 창고를 한 번씩 업그레이드하자. 아직 없는 시설은 청사진부터 만들어 세우면 된다."
-      objectives: ["upgrade FARM | 밀 농장 업그레이드", "upgrade LUMBER | 벌목장 업그레이드", "upgrade MINE | 철광석 채석장 업그레이드", "upgrade PET_STORAGE | 펫 창고 업그레이드"]
+      objectives: ["upgrade FARM | 밀 농장 Lv.2로 업그레이드"]
       rewards: { gold: 8000, vouchers: 1 }
     # ---- 3장: 마을 사람들
     - id: m_smith
@@ -146,43 +157,14 @@ lines:
       desc: "광장 남쪽 무기고의 관리인은 쓰지 않는 장비를 맡아 주고 꺼내 준다."
       objectives: ["talk armory | 무기 관리인과 이야기하기"]
       rewards: { gold: 2000 }
-    # ---- 4장: 야생
-    - id: m_wild
-      chapter: c4
-      title: "바다 건너로"
+    # ---- 4장: 워든 (1티어 해금) — 엔더 드래곤 장 · 야생 장은 삭제됨
+    - id: m_power
+      chapter: c6
+      title: "파수꾼을 마주할 힘"
       giver: "촌장"
-      desc: "마을의 선착장에서 배를 타고 야생으로 나가 보자."
-      objectives: ["wild | 야생으로 나가기"]
-      rewards: { gold: 3000 }
-    - id: m_capture
-      chapter: c4
-      title: "낯선 발자국"
-      giver: "촌장"
-      desc: "야생에는 길들일 수 있는 동물들이 더 많이 산다. 새 친구들을 데려오자."
-      objectives: ["capture 3 | 펫 3마리 포획하기"]
-      rewards: { steel: 4 }
-    - id: m_hunt
-      chapter: c4
-      title: "밤을 지키는 자"
-      giver: "무기 관리인"
-      desc: "밤마다 몰려드는 괴물들을 물리쳐 마을로 가는 길을 지키자."
-      objectives: ["kill 30 | 몬스터 30마리 처치하기"]
-      rewards: { gold: 8000 }
-    - id: m_mine
-      chapter: c4
-      title: "깊은 광맥"
-      giver: "대장장이"
-      desc: "더 좋은 장비에는 더 좋은 광석이 필요하다. 동굴로 내려가 광맥을 찾자."
-      objectives: ["mine 40 | 광석 40개 캐기"]
-      rewards: { steel: 5 }
-    - id: m_storage
-      chapter: c4
-      title: "북적이는 펫 창고"
-      giver: "촌장"
-      desc: "펫이 늘어나면 창고도 넓혀야 한다. 펫 창고를 3레벨까지 키우자."
-      objectives: ["petstorage 3 | 펫 창고 Lv.3 만들기"]
-      rewards: { vouchers: 1 }
-    # ---- 5장: 워든 (1티어 해금) — 엔더 드래곤 장은 삭제됨
+      desc: "깊은 어둠의 파수꾼은 어설픈 힘으로는 상대할 수 없다. 장비를 아이템 레벨 200까지 끌어올리면 딥 다크 시티로 가는 길을 알려 주겠네."
+      objectives: ["itemlevel 200 | 아이템 레벨 200 달성하기"]
+      rewards: { items: [deepdark_finder] }
     - id: m_warden
       chapter: c6
       title: "소리를 삼키는 자"
@@ -197,7 +179,7 @@ lines:
       desc: "워든을 쓰러뜨린 힘으로 대장장이가 1티어 장비를 만들 수 있게 되었다. 새 무기를 맞추자."
       objectives: ["weapon 1 | 1티어 무기 만들기"]
       rewards: { steel: 10 }
-    # ---- 6장: 통곡의 왕좌
+    # ---- 5장: 통곡의 왕좌
     - id: m_sorrow1
       chapter: c7
       title: "군체 저지"
@@ -223,51 +205,8 @@ lines:
         - "해냈군… 두 봉인의 주인이 모두 잠들었네."
         - "섬은 다시 평온을 되찾을 걸세. 고맙네, 삐삐섬의 영웅이여."
 
-  class:
-    - id: j_basic
-      title: "기본기"
-      giver: "무기 관리인"
-      desc: "직업 무기(검·활·지팡이)를 들고 싸우며 손에 익히자. 스킬은 1~5번 키로 쓴다."
-      objectives: ["kill 20 class | 직업 무기로 몬스터 20마리 처치"]
-      rewards: { gold: 3000 }
-    - id: j_skilled
-      title: "숙련"
-      giver: "무기 관리인"
-      desc: "실전에서 더 많은 적을 상대해 보자."
-      objectives: ["kill 100 class | 직업 무기로 몬스터 100마리 처치"]
-      rewards: { steel: 5 }
-    - id: j_master
-      title: "달인의 무기"
-      giver: "대장장이"
-      desc: "솜씨에 걸맞은 무기를 손에 넣자."
-      objectives: ["weapon 1 | 1티어 무기 갖기"]
-      rewards: { vouchers: 1 }
-
-  life:
-    - id: l_fish
-      title: "한가로운 낚시"
-      giver: "상인"
-      desc: "낚싯대를 들고 물가에서 쉬어 가자."
-      objectives: ["fish 10 | 물고기 10마리 낚기"]
-      rewards: { gold: 3000 }
-    - id: l_ore
-      title: "광맥 탐사"
-      giver: "대장장이"
-      desc: "곳곳의 광맥을 더 깊이 파 보자."
-      objectives: ["mine 100 | 광석 100개 캐기"]
-      rewards: { steel: 6 }
-    - id: l_pets
-      title: "펫 수집가"
-      giver: "촌장"
-      desc: "다양한 펫을 모아 섬을 북적이게 하자."
-      objectives: ["capture 10 | 펫 10마리 포획하기"]
-      rewards: { vouchers: 1 }
-    - id: l_rich
-      title: "삐삐섬 갑부"
-      giver: "상인"
-      desc: "장사와 모험으로 큰돈을 모아 보자."
-      objectives: ["gold 100000 | 골드 100,000 모으기"]
-      rewards: { vouchers: 2 }
+  class: []
+  life: []
 
 daily:
   - id: d_hunt
@@ -275,28 +214,16 @@ daily:
     giver: "무기 관리인"
     desc: "오늘도 마을 길을 지켜 주게."
     objectives: ["kill 25 | 몬스터 25마리 처치"]
-    rewards: { gold: 3000 }
-  - id: d_hunt2
-    title: "괴물 소탕"
-    giver: "무기 관리인"
-    desc: "괴물이 유난히 많은 날이다."
-    objectives: ["kill 50 | 몬스터 50마리 처치"]
-    rewards: { steel: 3 }
+    rewards: { vouchers: 5 }
   - id: d_fish
     title: "오늘의 낚시"
     giver: "상인"
     desc: "신선한 생선을 찾는 손님이 있다."
     objectives: ["fish 8 | 물고기 8마리 낚기"]
-    rewards: { gold: 2500 }
+    rewards: { vouchers: 5 }
   - id: d_mine
     title: "오늘의 광석"
     giver: "대장장이"
     desc: "대장간에 광석이 모자라다."
     objectives: ["mine 30 | 광석 30개 캐기"]
-    rewards: { gold: 2500 }
-  - id: d_capture
-    title: "오늘의 포획"
-    giver: "촌장"
-    desc: "새로운 펫 소식을 기다리고 있다네."
-    objectives: ["capture 2 | 펫 2마리 포획"]
-    rewards: { gold: 3000 }
+    rewards: { vouchers: 5 }

@@ -8,7 +8,7 @@ import org.bukkit.Material;
 
 /**
  * Gear as PipiFacilities mod items (PipiGear): t&lt;n&gt;_sword / _bow / _staff, t&lt;n&gt;_&lt;melee|ranged|magic&gt;_&lt;helmet|chestplate|leggings|boots&gt;,
- * pipi_iron_pickaxe, pipi_diamond_pickaxe, pipi_fishing_rod.
+ * pipi_iron_pickaxe, pipi_diamond_pickaxe, pipi_amber_pickaxe, pipi_red_jade_pickaxe, pipi_fishing_rod.
  * {@link #base} maps a mod gear type back to the vanilla type it replaces so all existing gear logic (job, family, slot, rank,
  * enchant target, 계승 kind) keeps working unchanged; {@link #mod} picks the mod type for a recipe's vanilla type + label.
  */
@@ -46,6 +46,7 @@ final class ModGear {
         return switch (id) {
             case "PIPI_IRON_PICKAXE" -> Material.IRON_PICKAXE;
             case "PIPI_DIAMOND_PICKAXE" -> Material.DIAMOND_PICKAXE;
+            case "PIPI_AMBER_PICKAXE", "PIPI_RED_JADE_PICKAXE" -> Material.NETHERITE_PICKAXE;
             case "PIPI_FISHING_ROD" -> Material.FISHING_ROD;
             default -> m;
         };
@@ -61,6 +62,8 @@ final class ModGear {
         if (name.endsWith("_SWORD")) return "t" + tier + "_sword";
         if (vanilla == Material.BOW) return "t" + tier + "_bow";
         if (vanilla == Material.BLAZE_ROD) return "t" + tier + "_staff";
+        if (name.endsWith("_PICKAXE") && plain.startsWith("호박석")) return "pipi_amber_pickaxe";
+        if (name.endsWith("_PICKAXE") && plain.startsWith("홍옥석")) return "pipi_red_jade_pickaxe";
         if (vanilla == Material.IRON_PICKAXE) return "pipi_iron_pickaxe";
         if (vanilla == Material.DIAMOND_PICKAXE) return "pipi_diamond_pickaxe";
         if (vanilla == Material.FISHING_ROD) return "pipi_fishing_rod";

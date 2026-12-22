@@ -1011,6 +1011,6 @@ for (const [skin, make] of Object.entries(SPECS)) {
   }
   if (GLUE[skin]) glue(specs, boneOrigins(m), GLUE[skin]);
   m.animations = specs.map(s => build(s, bones, skin));
-  fs.writeFileSync(file, JSON.stringify(m));
+  for (let n = 0; ; n++) try { fs.writeFileSync(file, JSON.stringify(m)); break; } catch (e) { if (n > 20) throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 150); }   // a virus scanner may hold the file for a moment
   console.log(skin.padEnd(13), specs.map(s => `${s.name}(${s.length}s,${Object.keys(s.bones).length}b)`).join(" "));
 }

@@ -1,0 +1,1 @@
+{"textures":{"0":"pipifacilities:item/fx_rush_cut","particle":"pipifacilities:item/fx_rush_cut"},"elements":[{"from":[-5,8,-16],"to":[21,8,32],"shade":false,"faces":{"up":{"uv":[0,0,8,14.75],"texture":"#0"},"down":{"uv":[0,14.75,8,0],"texture":"#0"}}}]}

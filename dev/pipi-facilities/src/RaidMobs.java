@@ -27,26 +27,30 @@ public final class RaidMobs {
  /** 비탄의 거인 (ogre): modelled at half size, the plugin sets its scale to 2 (about 5.4 blocks). */
  static final DeferredHolder<EntityType<?>,EntityType<Ghoul>> OGRE=register("hive_ogre",1.3f,2.7f);
 
+ /** 공허의 엔더 드래곤 (공허의 탑 보스, pets/void_dragon.bbmodel): no AI of its own; PipiLife VoidTower places it every tick and names its animation. */
+ static final DeferredHolder<EntityType<?>,EntityType<Ghoul>> VOID_DRAGON=PipiPets.TYPES.register("void_dragon",()->EntityType.Builder.of(Ghoul::new,MobCategory.MONSTER).sized(6f,4.5f).fireImmune().clientTrackingRange(12).updateInterval(1).build("pipifacilities:void_dragon"));
+
  static DeferredHolder<EntityType<?>,EntityType<Ghoul>> register(String id,float w,float h){
   return PipiPets.TYPES.register(id,()->EntityType.Builder.of(Ghoul::new,MobCategory.MONSTER).sized(w,h).fireImmune().clientTrackingRange(10).build("pipifacilities:"+id));
  }
  static void init(IEventBus bus){bus.addListener(RaidMobs::attributes);}
  static void attributes(EntityAttributeCreationEvent e){
-  put(e,RUNNER.get(),.33);put(e,BOMBER.get(),.2);put(e,ACOLYTE.get(),.25);put(e,KNIGHT.get(),.21);put(e,WIZARD.get(),.23);put(e,KEEPER.get(),.22);put(e,TENTACLE.get(),0);put(e,OGRE.get(),.24);
+  put(e,RUNNER.get(),.33);put(e,BOMBER.get(),.2);put(e,ACOLYTE.get(),.25);put(e,KNIGHT.get(),.21);put(e,WIZARD.get(),.23);put(e,KEEPER.get(),.22);put(e,TENTACLE.get(),0);put(e,OGRE.get(),.24);put(e,VOID_DRAGON.get(),0);
  }
  private static void put(EntityAttributeCreationEvent e,EntityType<Ghoul> t,double speed){
   e.put(t,Monster.createMonsterAttributes().add(Attributes.MAX_HEALTH,100).add(Attributes.MOVEMENT_SPEED,speed).add(Attributes.ATTACK_DAMAGE,1)
-   .add(Attributes.FOLLOW_RANGE,48).add(Attributes.KNOCKBACK_RESISTANCE,t==KNIGHT.get()||t==KEEPER.get()||t==TENTACLE.get()||t==OGRE.get()?1:.5).build());
+   .add(Attributes.FOLLOW_RANGE,48).add(Attributes.KNOCKBACK_RESISTANCE,t==KNIGHT.get()||t==KEEPER.get()||t==TENTACLE.get()||t==OGRE.get()||t==VOID_DRAGON.get()?1:.5).build());
  }
 
  // ---------------------------------------------------------------- plugin bridge (PipiLife, by reflection)
  /** kind: runner, bomber, acolyte, knight, wizard, keeper. Returns the new NMS entity (already added to the level). */
  public static Object spawn(Object level,String kind,double x,double y,double z,float yaw){
   ServerLevel world=(ServerLevel)level;
-  EntityType<Ghoul> type=switch(kind){case "bomber"->BOMBER.get();case "acolyte"->ACOLYTE.get();case "knight"->KNIGHT.get();case "wizard"->WIZARD.get();case "keeper"->KEEPER.get();case "tentacle"->TENTACLE.get();case "ogre"->OGRE.get();default->RUNNER.get();};
+  EntityType<Ghoul> type=switch(kind){case "bomber"->BOMBER.get();case "acolyte"->ACOLYTE.get();case "knight"->KNIGHT.get();case "wizard"->WIZARD.get();case "keeper"->KEEPER.get();case "tentacle"->TENTACLE.get();case "ogre"->OGRE.get();case "void_dragon"->VOID_DRAGON.get();default->RUNNER.get();};
   Ghoul g=type.create(world);
   if(g==null)throw new IllegalStateException("cannot create "+kind);
   g.moveTo(x,y,z,yaw,0);g.yBodyRot=yaw;g.yHeadRot=yaw;g.setPersistenceRequired();
+  if(g.dragon()){g.setNoAi(true);g.setNoGravity(true);}
   world.addFreshEntity(g);
   return g;
  }
@@ -54,6 +58,8 @@ public final class RaidMobs {
  public static void target(Object entity,Object target){if(entity instanceof Ghoul g)g.setTarget(target instanceof LivingEntity t?t:null);}
  /** Plays an animation for ticks (2 = attack, 3 = second attack; while attacking, everything but the runner stands still). */
  public static void act(Object entity,int action,int ticks){if(entity instanceof Ghoul g){g.getEntityData().set(Ghoul.ACTION,action);g.actUntil=g.tickCount+Math.max(1,ticks);}}
+ /** Puts the mob exactly there (the 공허의 드래곤 is moved by the plugin only); clients glide between the steps. */
+ public static void place(Object entity,double x,double y,double z,float yaw,float pitch){if(entity instanceof Ghoul g){g.moveTo(x,y,z,yaw,pitch);g.yBodyRot=yaw;g.yHeadRot=yaw;g.setDeltaMovement(0,0,0);}}
  public static boolean isGhoul(Object entity){return entity instanceof Ghoul;}
 
  public static final class Ghoul extends Monster {
@@ -65,9 +71,13 @@ public final class RaidMobs {
   public String skin(){return EntityType.getKey(getType()).getPath();}
   /** Distance it likes to keep from its target (0 = melee). */
   double range(){var t=getType();return t==KNIGHT.get()?9:t==ACOLYTE.get()?10:t==WIZARD.get()?12:0;}
-  @Override protected void registerGoals(){goalSelector.addGoal(0,new FloatGoal(this));goalSelector.addGoal(1,new Chase(this));goalSelector.addGoal(6,new RandomLookAroundGoal(this));}
-  @Override public boolean isPushable(){return getType()!=TENTACLE.get()&&super.isPushable();}
+  boolean dragon(){return getType()==VOID_DRAGON.get();}
+  @Override protected void registerGoals(){if(dragon())return;goalSelector.addGoal(0,new FloatGoal(this));goalSelector.addGoal(1,new Chase(this));goalSelector.addGoal(6,new RandomLookAroundGoal(this));}
+  @Override public boolean isPushable(){return getType()!=TENTACLE.get()&&!dragon()&&super.isPushable();}
   @Override public void tick(){super.tick();if(!level().isClientSide&&actUntil>0&&tickCount>=actUntil){actUntil=0;entityData.set(ACTION,0);}}
+  @Override protected void pushEntities(){if(!dragon())super.pushEntities();}
+  /** the wings, neck and tail reach far out of the hitbox: do not cull them at the edge of the screen */
+  @Override public net.minecraft.world.phys.AABB getBoundingBoxForCulling(){return dragon()?getBoundingBox().inflate(10,6,10):super.getBoundingBoxForCulling();}
   @Override public boolean doHurtTarget(Entity target){return false;}
   @Override public boolean removeWhenFarAway(double d){return false;}
   @Override public void checkDespawn(){}

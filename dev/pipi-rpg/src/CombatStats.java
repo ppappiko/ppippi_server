@@ -21,7 +21,7 @@ final class CombatStats implements Listener {
     CombatStats(PipiLife plugin,TownSystems town) {
         this.plugin=plugin;this.town=town;
         var c=plugin.getConfig();
-        c.addDefault("combat.item-level.base",100);c.addDefault("combat.item-level.per-tier",0);c.addDefault("combat.item-level.per-upgrade",10);
+        c.addDefault("combat.item-level.base",100);c.addDefault("combat.item-level.per-tier",50);c.addDefault("combat.item-level.per-upgrade",10);
         c.addDefault("combat.difference-slope",.25);
         c.addDefault("combat.pvp",false);
         // 체력 급락 진단 로그(HP진단): 피격 없이 체력이 25% 넘게 떨어지면 logs/latest.log 에 경고를 남깁니다. 원인 파악 후 false 로 끄세요.
@@ -29,6 +29,7 @@ final class CombatStats implements Listener {
         c.addDefault("combat.regen.out-of-combat-seconds",6);c.addDefault("combat.regen.percent-per-second",2.0);c.addDefault("combat.regen.village-percent-per-second",5.0);
         c.addDefault("combat.defense-percent-per-point",.02);c.addDefault("combat.defense-max-reduction",80);
         for(int floor=1;floor<=10;floor++)c.addDefault("combat.dungeons.tower_%02d.item-level".formatted(floor),100+(floor-1)*50);
+        if(!c.getBoolean("combat.item-level.tier-step-set",false)){if(c.getInt("combat.item-level.per-tier")==0)c.set("combat.item-level.per-tier",50);c.set("combat.item-level.tier-step-set",true);}   // 예전 설정(티어 무관 0)을 한 번만 50으로
         c.options().copyDefaults(true);plugin.saveConfig();
         baseLevel=Math.max(1,c.getInt("combat.item-level.base"));tierStep=Math.max(0,c.getInt("combat.item-level.per-tier"));upgradeStep=Math.max(0,c.getInt("combat.item-level.per-upgrade"));
         levelSlope=Math.clamp(c.getDouble("combat.difference-slope"),0,1);
@@ -67,6 +68,9 @@ final class CombatStats implements Listener {
                 var attr=p.getAttribute(Attribute.GENERIC_MAX_HEALTH);if(attr==null)continue;
                 double max=attr.getValue(),hp=p.getHealth();if(hp>=max)continue;
                 double rate=plugin.isResidenceWorld(p.getWorld().getName())?town:normal;
+                // 초반 보정: 장비 레벨 0이면 +early-bonus-percent%, early-until-item-level에 가까워질수록 줄어 0이 된다
+                double until=c.getDouble("combat.regen.early-until-item-level",100),bonus=c.getDouble("combat.regen.early-bonus-percent",150);
+                if(until>0&&bonus>0){double il=stats(p).ilvl();if(il<until)rate*=1+bonus/100*(1-il/until);}
                 double gain=rate>0?raidRegenAllow(p,max*rate/100):0;
                 if(gain>0)p.setHealth(Math.min(max,hp+gain));
             }
@@ -178,7 +182,7 @@ final class CombatStats implements Listener {
         String n=item.getType().name();
         return n.endsWith("_HELMET")?0:n.endsWith("_CHESTPLATE")?1:n.endsWith("_LEGGINGS")?2:3;
     }
-    // ---- base stat tables (index = tier; tiers above 0 are not designed yet, so every tier uses tier 0) ----
+    // ---- base stat tables (tier 0; higher tiers add TIER_STEPS upgrade steps per tier) ----
     /** armor tier-0 rows: [family][slot head/chest/legs/boots] = {방어력, 체력, 주스탯, 부스탯}. */
     private static final int[][][] ARMOR_T0={
         {{111,43,9,6},{332,129,26,14},{221,86,18,10},{111,43,9,6}},   // 검사: 힘/민첩
@@ -186,12 +190,22 @@ final class CombatStats implements Listener {
         {{111,43,9,5},{332,129,26,13},{221,86,18,9},{111,43,9,5}}};   // 마법사: 지능/행운
     /** weapon tier-0 rows: [family] = {공격력, 주스탯, 부스탯}. */
     private static final int[][] WEAPON_T0={{120,60,31},{120,60,32},{120,60,30}};
-    private static int tierRow(int tier){return 0;}
+    /** 티어가 하나 오를 때마다 기본 스탯에 0티어 강화 몇 단계분을 더 얹는지: 1티어 +0강 = 0티어 +5강, 2티어 = 0티어 +10강 ... */
+    private static final int TIER_STEPS=5;
     /** armor enhancement gain per step n1-5 by slot: {방어력, 체력, 주, 부}. */
     private static final int[][] ARMOR_UP={{6,12,2,1},{19,36,6,3},{13,24,4,2},{6,12,2,1}};
     private static final int[] ARMOR_UP_HEAD_6_10={6,0,2,1};
-    /** weapon enhancement gain per step: {공격력, 주, 부} for n1-5 / n6-10 / n11+. */
-    private static int[] weaponUp(int step){return step<=5?new int[]{10,8,4}:step<=10?new int[]{21,12,6}:new int[]{40,16,8};}
+    /** weapon enhancement gain per step: {공격력, 주, 부} for n1-5 / n6-10 / n11-15 / n16-20.
+     *  16~20: 구간 증가 비율을 이어감 (공격력 x2.1, x1.9 -> x1.73 = 69 / 주·부 x3/2, x4/3 -> x5/4 = 20, 10), 2026-12-12. */
+    private static int[] weaponUp(int step){return step<=5?new int[]{10,8,4}:step<=10?new int[]{21,12,6}:step<=15?new int[]{40,16,8}:new int[]{69,20,10};}
+    /** 강화로 오르는 양은 티어마다 20%씩 더 큼 (0티어 x1, 1티어 x1.2, 2티어 x1.44 ...), 2026-12-12. 티어 기본치(lift 단계)는 그대로. */
+    private static final double TIER_GAIN=1.2;
+    private static int[] tierGain(int[] u,int tier){
+        if(tier<=0)return u;
+        double m=Math.pow(TIER_GAIN,tier);int[] out=new int[u.length];
+        for(int i=0;i<u.length;i++)out[i]=(int)Math.round(u[i]*m);
+        return out;
+    }
     private static void addMainSub(double[] a,int family,double main,double sub){
         switch(family){case 0->{a[3]+=main;a[4]+=sub;}case 1->{a[4]+=main;a[3]+=sub;}default->{a[5]+=main;a[6]+=sub;}}
     }
@@ -199,18 +213,19 @@ final class CombatStats implements Listener {
     static double[] baseStats(ItemStack item) {
         double[] a=new double[7];
         if(!eligible(item))return a;
-        int family=family(item),level=Math.clamp(value(item,"level",0),0,20),t=tierRow(tier(item));
+        int family=family(item),level=Math.clamp(value(item,"level",0),0,20),lift=tier(item)*TIER_STEPS;
         if(armor(item)) {
             int slot=slotIndex(item);int[] b=ARMOR_T0[family][slot];
             a[1]+=b[0];a[2]+=b[1];addMainSub(a,family,b[2],b[3]);
-            for(int n=1;n<=level;n++) {
-                int[] u=slot==0&&n>=6&&n<=10?ARMOR_UP_HEAD_6_10:ARMOR_UP[slot];
+            for(int k=1;k<=lift+level;k++) {
+                int n=k<=lift?k:k-lift;
+                int[] u=tierGain(slot==0&&n>=6&&n<=10?ARMOR_UP_HEAD_6_10:ARMOR_UP[slot],k<=lift?0:tier(item));
                 a[1]+=u[0];a[2]+=u[1];addMainSub(a,family,u[2],u[3]);
             }
         } else {
             int[] b=WEAPON_T0[family];
             a[0]+=b[0];addMainSub(a,family,b[1],b[2]);
-            for(int n=1;n<=level;n++){int[] u=weaponUp(n);a[0]+=u[0];addMainSub(a,family,u[1],u[2]);}
+            for(int k=1;k<=lift+level;k++){int[] u=tierGain(weaponUp(k<=lift?k:k-lift),k<=lift?0:tier(item));a[0]+=u[0];addMainSub(a,family,u[1],u[2]);}
         }
         return a;
     }

@@ -179,7 +179,18 @@ const ACTION = { idle: 0, walk: 1, work: 2, eat: 3, hurt: 0 };
 const skins = fs.readdirSync(petDir).filter(f => f.endsWith(".bbmodel")).map(f => f.slice(0, -8));
 
 const [skinArg, animArg = "idle", framesArg = "6"] = process.argv.slice(2);
-if (skinArg) {
+if (skinArg === "sheet") {   // sheet <skin,skin,...> <file.png> [anim] [frames]: a grid, one pet per cell (or one pet per row with its frames), each fitted to its cell
+  const list = process.argv[3].split(","), file = process.argv[4], an = process.argv[5] || "idle", fr = +(process.argv[6] || 1), CW = +(process.env.CW ?? 330), PX = +(process.env.PX ?? 10);
+  const cols = fr > 1 ? fr : Math.min(list.length, +(process.env.COLS ?? 5)), rows = Math.ceil(list.length * fr / cols), out = canvas(cols * CW, rows * CW, [236, 238, 242, 255]);
+  list.forEach((name, n) => {
+    const model = load(name), anim = model.anims[an] || model.anims.idle, cvs = [];
+    for (let k = 0; k < fr; k++) { const cv = canvas(900, 900); drawModel(cv, model, an, (anim?.length || 0) * k / fr, viewMatrix(PX, 450, 620, 1), ACTION[an] ?? 0); cvs.push(cv); }
+    const bx = cvs.map(c => crop(c, 4)), B = [Math.min(...bx.map(b => b[0])), Math.min(...bx.map(b => b[1])), Math.max(...bx.map(b => b[2])), Math.max(...bx.map(b => b[3]))], q = Math.max((B[2] - B[0]) / CW, (B[3] - B[1]) / CW, .35);
+    cvs.forEach((cv, k) => { const c = (n * fr + k) % cols, r = Math.floor((n * fr + k) / cols), mx = (B[0] + B[2]) / 2, my = (B[1] + B[3]) / 2;
+      for (let y = 0; y < CW; y++) for (let x = 0; x < CW; x++) { const sx = Math.round(mx + (x - CW / 2) * q), sy = Math.round(my + (y - CW / 2) * q); if (sx < 0 || sy < 0 || sx >= 900 || sy >= 900 || cv.zb[sy * 900 + sx] >= 1e9) continue; const i = (sy * 900 + sx) * 4; out.px.set([cv.px[i], cv.px[i + 1], cv.px[i + 2], 255], ((r * CW + y) * out.w + c * CW + x) * 4); } });
+  });
+  save(out, file); console.log(file, cols + "x" + rows);
+} else if (skinArg) {
   const model = load(skinArg), anim = model.anims[animArg], frames = +framesArg, PX = 8, cell = +(process.env.CELL ?? 46) * PX * (SIZE[skinArg] ?? 1);
   const cv = canvas(Math.ceil(cell * frames), Math.ceil(cell), [236, 238, 242, 255]);
   for (let f = 0; f < frames; f++) {

@@ -1,6 +1,1 @@
-{
-  "textures": {
-    "layer0": "pipifacilities:item/bp_cooking_table"
-  },
-  "parent": "minecraft:item/generated"
-}
+{"parent":"minecraft:item/generated","textures":{"layer0":"pipifacilities:item/bp_cooking_table"}}

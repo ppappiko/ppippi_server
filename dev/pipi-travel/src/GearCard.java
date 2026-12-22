@@ -69,7 +69,7 @@ final class GearCard {
     }
 
     private static final java.util.Set<String> PET_FOOD = java.util.Set.of("straw", "pet_carrot", "raw_salmon", "fish_feed", "river_fish");
-    private static final java.util.Set<String> TOOLS = java.util.Set.of("club", "iron_club", "diamond_club", "amber_club", "hammer");
+    private static final java.util.Set<String> TOOLS = java.util.Set.of("club", "iron_club", "diamond_club", "amber_club", "red_jade_club", "hammer");
 
     /** Category line of a non-gear server item, from its PipiFacilities id. */
     static String category(ItemStack stack) {
