@@ -36,7 +36,9 @@ public final class ArmorIcons {
     private static final String[] ACCESSORIES = {"necklace_basic", "earring_basic", "bracelet_basic",
         "necklace_deep", "earring_deep", "bracelet_deep",          // 1단계 장신구 (깊은 어둠)
         "necklace_sorrow", "earring_sorrow", "bracelet_sorrow",    // 2단계 장신구 (통곡의 왕좌)
-        "necklace_lord", "earring_lord", "bracelet_lord"};         // 보스 전용 장신구 (비탄의 군주)
+        "necklace_lord", "earring_lord", "bracelet_lord",          // 2티어 보스 장신구 (비탄의 군주)
+        "necklace_ahamkara", "earring_ahamkara", "bracelet_ahamkara",   // 3티어 장신구 (아함카라)
+        "earring_warden", "bracelet_ahamkara_boss"};               // 1티어 보스 (워든의 귀걸이) · 3티어 보스 (아함카라의 팔찌)
 
     private static ModelResourceLocation accessory(String name) {
         return standalone(ResourceLocation.fromNamespaceAndPath("pipitravel", "item/accessory/" + name));

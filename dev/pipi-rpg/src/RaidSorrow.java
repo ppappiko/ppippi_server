@@ -164,11 +164,18 @@ final class RaidSorrow implements Listener {
         c.addDefault(P + "g1.wave-seconds", 2);             // 몬스터 소환 간격 (초)
         c.addDefault(P + "g1.wave-count", 1);               // 한 번에 소환되는 몬스터 수
         c.addDefault(P + "g1.crystal-count", 2);            // 한 번에 나오는 통곡 수정 수 (보석 자리 5곳 중 랜덤)
-        c.addDefault(P + "g1.crystal-delay-seconds", 10);   // 거인이 나오고 수정까지
+        c.addDefault(P + "g1.crystal-delay-seconds", 10);
+        c.addDefault(P + "g1.swap-seconds", 20);            // 가호 돌리기: 성배에서 안 바꿔도 이 시간 뒤 수정
+        c.addDefault(P + "g1.crystal-max", 3);              // 수정 수 = 인원 / 2 (최대, 왼쪽·가운데·오른쪽)   // 거인이 나오고 수정까지
         c.addDefault(P + "g2.time-limit-minutes", 25);
         c.addDefault(P + "g2.hp.decoy-per-player", 30000);  // 비탄의 허상 체력 = 이 값 x 인원
         c.addDefault(P + "g2.decoy.vulnerable-seconds", 8); // 보호막이 벗겨진 뒤 공격할 수 있는 시간
         c.addDefault(P + "g2.decoy.sync-ticks", 60);        // 허상 보호막: 가호자 + 일반 인원이 3초 안에 함께
+        c.addDefault(P + "g2.wave.runners", 2);             // 마법사 / 오우거와 함께 나오는 졸개 (방마다)
+        c.addDefault(P + "g2.wave.acolytes", 1);            // 함께 나오는 시종 (두 번째 마법사 때 +1)
+        c.addDefault(P + "g2.wave.ogre-knights", 1);        // 오우거와 함께 나오는 기사
+        c.addDefault(P + "g2.decoy.groggy-seconds", 10);    // 보호막을 벗기면 허상이 움직이지 못하는 시간
+        c.addDefault(P + "g2.decoy.shield-back-seconds", 15); // 보호막을 벗긴 뒤 보호막이 돌아오기까지
         c.addDefault(P + "g2.ogre-after-seconds", 25);      // 가호방의 빛나는 거인이 나오기까지
         c.addDefault(P + "g2.room-ogre-seconds", 15);       // 첫 구체 뒤 방마다 거인이 나오기까지
         c.addDefault(P + "g2.trickle-max", 3);              // 방마다 동시에 있는 잡몹 = 이 값 + 방 인원 (1.5초마다 보충)
@@ -205,6 +212,24 @@ final class RaidSorrow implements Listener {
         c.addDefault(P + "g3.pillar.dps-mid", 15);            // 50%
         c.addDefault(P + "g3.pillar.dps-slow", 10);           // 90% 이상
         c.addDefault(P + "g3.crystal.interval-seconds", 30);
+        c.addDefault(P + "g3.decoy.first-seconds", 40);      // 시작 후 첫 기만까지 (기만은 맵에 한 마리씩)
+        c.addDefault(P + "g3.decoy.next-seconds", 10);       // 기만이 죽은 뒤 다음 구역 기만까지
+        c.addDefault(P + "g3.vessel-cooldown-seconds", 30);  // 마녀의 그릇 재사용 대기
+        c.addDefault(P + "g3.mask.raise-seconds", 25);       // 가면 페이지: 손이 가면에 닿기까지
+        c.addDefault(P + "g3.damage.mask", 400);             // 손이 가면에 닿아 있으면 5초마다 모두에게
+        c.addDefault(P + "g3.deal.seconds", 45);             // 딜 페이지 최대 길이
+        c.addDefault(P + "g3.deal.raise-every-seconds", 10); // 딜 중 손을 올리기 시작하는 간격
+        c.addDefault(P + "g3.deal.raise-seconds", 6);        // 손이 가면에 닿기까지 (닿으면 딜 끝)
+        c.addDefault(P + "g3.hp.deal-hand", 12000);
+        c.addDefault(P + "g3.deal.length-seconds", 38);      // 영상: 손 내리고 딜 약 38초
+        c.addDefault(P + "g3.deal.head-mult", 2.0);          // 머리(치명 부위) 피해 배율
+        c.addDefault(P + "g3.blast.seconds", 6);             // 딜이 끝난 뒤 통곡 폭발까지 (보라 구체로 숨는 시간)
+        c.addDefault(P + "g3.blast.dome-radius", 6);
+        c.addDefault(P + "g3.damage.blast", 1500);           // 구체 밖에서 맞는 통곡 폭발
+        c.addDefault(P + "g3.mobs.wave-seconds", 15);        // 영상: 구역마다 무리로 (간격)
+        c.addDefault(P + "g3.mobs.wave-runners", 2);         // 무리마다 졸개
+        c.addDefault(P + "g3.mobs.wave-acolytes", 1);        // 무리마다 시종 (+ 빛나는 마법사 1, 세 번째마다 빛나는 기사)
+        c.addDefault(P + "g3.mobs.cap", 8);                  // 구역에 동시에 있을 수 있는 몬스터 (구역 인원 보정)          // 딜 중 올라오는 손 하나 체력 (인원 보정)
         c.addDefault(P + "g3.crystal.seconds", 30);
         c.addDefault(P + "g3.damage.fireball", 220);
         c.addDefault(P + "g3.damage.axe", 500);

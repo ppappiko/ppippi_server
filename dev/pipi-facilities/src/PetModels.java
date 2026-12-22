@@ -59,15 +59,19 @@ public final class PetModels {
    if(anim==null&&action>=4)anim=anims.get(action==5?"ride":"ride_idle");
    if(anim==null)anim=anims.get(switch(action){case 1,5->"walk";case 2->"work";case 3->"eat";default->"idle";});
    if(anim==null)anim=anims.get("idle");
-   draw(key,timeSeconds,anim,action,pose,vc,overlay,light);
+   draw(key,timeSeconds,anim,action,null,pose,vc,overlay,light);
   }
 
   /** Plays the animation of that name (idle when the model has none). */
   public void draw(Object key,float timeSeconds,String name,PoseStack pose,VertexConsumer vc,int overlay,int light){
-   draw(key,timeSeconds,anims.getOrDefault(name,anims.get("idle")),0,pose,vc,overlay,light);
+   draw(key,timeSeconds,anims.getOrDefault(name,anims.get("idle")),0,null,pose,vc,overlay,light);
+  }
+  /** Same, with these bones drawn at this scale whatever the animation says (아함카라's lit eyes). */
+  public void draw(Object key,float timeSeconds,String name,Map<String,Float> scale,PoseStack pose,VertexConsumer vc,int overlay,int light){
+   draw(key,timeSeconds,anims.getOrDefault(name,anims.get("idle")),0,scale,pose,vc,overlay,light);
   }
 
-  private void draw(Object key,float timeSeconds,Anim anim,int action,PoseStack pose,VertexConsumer vc,int overlay,int light){
+  private void draw(Object key,float timeSeconds,Anim anim,int action,Map<String,Float> scale,PoseStack pose,VertexConsumer vc,int overlay,int light){
    State st=states.computeIfAbsent(key,k->new State());
    float now=timeSeconds;
    if(st.cur!=anim){
@@ -83,8 +87,12 @@ public final class PetModels {
     else for(int i=0;i<n;i++)for(int k=0;k<9;k++)pose9[i][k]=st.prev[i][k]+(pose9[i][k]-st.prev[i][k])*f;
    }
    st.last=copy(pose9);
+   if(scale!=null&&!scale.isEmpty())for(int i=0;i<n;i++){Float v=scale.get(bones.get(i).name);if(v!=null){pose9[i][6]=v;pose9[i][7]=v;pose9[i][8]=v;}}
    for(Bone b:roots)drawBone(b,pose9,action,pose,vc,overlay,light);
   }
+
+  /** The next draw starts its animation from the beginning, even when it is the one already playing. */
+  public void restart(Object key){State s=states.get(key);if(s!=null)s.cur=null;}
 
   /** Last drawn pose of a bone for this entity (rot / pos / scale, see evalBone), or null before it was drawn. RideCamera uses "body". */
   public float[] lastPose(Object key,String bone){State st=states.get(key);if(st==null||st.last==null)return null;for(int i=0;i<bones.size()&&i<st.last.length;i++)if(bone.equals(bones.get(i).name))return st.last[i];return null;}

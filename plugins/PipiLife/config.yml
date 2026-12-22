@@ -48,6 +48,21 @@ raid:
         ogre-beam: 40
       knight-front-armor-pct: 60
     g3:
+      decoy:
+        first-seconds: 40
+        next-seconds: 10
+      vessel-cooldown-seconds: 30
+      mask:
+        raise-seconds: 25
+      deal:
+        seconds: 45
+        raise-every-seconds: 10
+        raise-seconds: 6
+        length-seconds: 38
+        head-mult: 2.0
+      blast:
+        seconds: 6
+        dome-radius: 6
       time-limit-minutes: 30
       blessing-seconds: 60
       enrage-blessing-seconds: 45
@@ -55,6 +70,7 @@ raid:
       curse-seconds: 5
       sync-window-ticks: 20
       hp:
+        deal-hand: 12000
         lord: 36000
         gem: 2000
         hand: 2000
@@ -62,6 +78,10 @@ raid:
         per-extra-player-pct: 35
         pillar: 2000
       mobs:
+        wave-seconds: 15
+        wave-runners: 2
+        wave-acolytes: 1
+        cap: 8
         seconds: 60
         max: 3
       shield:
@@ -86,6 +106,8 @@ raid:
         interval-seconds: 30
         seconds: 30
       damage:
+        mask: 400
+        blast: 1500
         fireball: 220
         axe: 500
       lord-scale: 4.0
@@ -104,6 +126,8 @@ raid:
     vote-seconds: 15
     recommended-item-level: 170
     g1:
+      swap-seconds: 20
+      crystal-max: 3
       wave-seconds: 2
       wave-count: 1
       crystal-count: 2
@@ -134,7 +158,13 @@ raid:
         steel: 25
         level-vouchers: 2
     g2:
+      wave:
+        runners: 2
+        acolytes: 1
+        ogre-knights: 1
       decoy:
+        groggy-seconds: 10
+        shield-back-seconds: 15
         vulnerable-seconds: 8
         sync-ticks: 60
       ogre-after-seconds: 25

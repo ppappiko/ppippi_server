@@ -233,8 +233,10 @@ final class Accessories implements Listener {
 
     /** 보스 장신구 이름에 쓰는 보스 (티어별): 1 워든, 2 비탄의 군주, 3 아함카라. */
     static final String[] BOSS_NAMES = {"", "워든", "비탄의 군주", "아함카라"};
-    /** 일반 장신구 모델 (티어별 아이콘·외형). 3티어 아이콘이 아직 없으면 클라이언트가 basic 으로 그린다. */
+    /** 일반 장신구 모델 (티어별 아이콘·외형, PipiTravel 이 그린다). */
     private static final String[] MODELS = {"basic", "deep", "sorrow", "ahamkara"};
+    /** 보스 장신구 모델 (티어별): 워든의 귀걸이, 비탄의 군주의 목걸이, 아함카라의 팔찌. */
+    private static final String[] BOSS_MODELS = {"lord", "warden", "lord", "ahamkara_boss"};
 
     /** 장신구 옵션 풀 (클리어 보상·인챈트 공통): 방어구 옵션 201~214 + 올스탯 222·223 (= Enchants.ARMOR_IDS). */
     private static final int[] OPTS = {201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 222, 223};
@@ -274,7 +276,7 @@ final class Accessories implements Listener {
         if (a == null) return null;
         tier = Math.clamp(tier, 1, 3);
         Slot slot = tier == 1 ? Slot.EARRING : tier == 2 ? Slot.NECKLACE : Slot.BRACELET;
-        return a.create(slot, "§6" + bossName + "의 " + slot.label, "lord", tier, true,
+        return a.create(slot, "§6" + bossName + "의 " + slot.label, BOSS_MODELS[tier], tier, true,
             rollLines(tier, java.util.concurrent.ThreadLocalRandom.current()), "§8" + source + " 전리품 경매");
     }
 
