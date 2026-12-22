@@ -319,13 +319,6 @@ final class TutorialIsle implements Listener {
             p.playSound(p.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, .8f, .8f);
             return;
         }
-        String have = nick(plugin, p.getUniqueId());
-        if (have != null && !have.isBlank() && !plugin.tutorialComplete(p)) {   // 닉네임은 정했는데 출발이 안 된 경우: 다시 묻지 않고 바로 보낸다
-            naming.remove(p.getUniqueId());
-            p.sendMessage("§d[별의 안내자] §e" + have + "§f님, 공동 마을로 보내 드릴게요!");
-            depart(p);
-            return;
-        }
         naming.add(p.getUniqueId());
         p.sendTitle("§d⑥ 별의 안내자", "§f이 세계에서 불릴 이름을 정해 주세요", 10, 60, 15);
         p.sendMessage("§d[별의 안내자] §f별빛 길을 끝까지 걸어왔군요. 마지막으로, 이 세계에서 불릴 §e닉네임§f을 알려 주세요.");
@@ -398,23 +391,8 @@ final class TutorialIsle implements Listener {
         p.sendTitle("§d" + name + "님", "§f좋은 여행 되세요!", 10, 50, 15);
         p.sendMessage("§d[별의 안내자] §e" + name + "§f님, 별빛이 함께하길. 공동 마을로 보내 드릴게요!");
         p.playSound(p.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 1f, 1.1f);
-        depart(p);
+        Bukkit.getScheduler().runTaskLater(plugin, () -> { if (p.isOnline()) plugin.finishTutorial(p); }, 40L);
         return true;
-    }
-
-    /** 닉네임을 정한 뒤 2초 뒤 공동 마을로. 탄 펫에서 먼저 내리고, 못 가면 이유를 알리고 다시 말을 걸면 바로 출발하게 한다. */
-    private void depart(Player p) {
-        Bukkit.getScheduler().runTaskLater(plugin, () -> {
-            if (!p.isOnline() || plugin.tutorialComplete(p) && !isIsle(p.getWorld())) return;
-            if (p.getVehicle() != null) p.leaveVehicle();
-            p.closeInventory();
-            plugin.finishTutorial(p);
-            if (isIsle(p.getWorld())) {
-                plugin.getLogger().warning("[튜토리얼] " + p.getName() + " 공동 마을 출발 실패 (pet=" + (tutorial != null && tutorial.hasStarterPet(p))
-                    + ", done=" + plugin.tutorialComplete(p) + ", vehicle=" + p.getVehicle() + ")");
-                p.sendMessage("§d[별의 안내자] §f출발하지 못했어요. §e다시 말을 걸면§f 바로 보내 드릴게요.");
-            }
-        }, 40L);
     }
 
     // ================================================================== runtime: markers, beacons, the 바라 herd, void rescue
