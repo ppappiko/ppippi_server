@@ -773,7 +773,8 @@ public final class PipiLife extends JavaPlugin implements Listener {
             }
         } else if (args[0].equalsIgnoreCase("accessory") && sender.isOp()) {
             if (args.length == 2) out.add("give");
-            else if (args.length == 3 && args[1].equals("give")) out.addAll(List.of("necklace", "earring", "bracelet"));
+            else if (args.length == 3 && args[1].equals("give")) out.addAll(List.of("necklace", "earring", "bracelet", "1", "2", "3"));
+            else if (args.length == 4 && args[1].equals("give") && args[2].matches("[123]")) out.add("boss");
         } else if (args[0].equalsIgnoreCase("mount")) {
             if (args.length == 2) out.addAll(sender.isOp() ? List.of("set", "list", "off", "test") : List.of("set", "list", "off"));
             else if (args.length == 3 && (args[1].equals("set") || args[1].equals("test")))

@@ -2791,7 +2791,7 @@ final class TownSystems implements Listener {
         List<Integer> slots = new ArrayList<>();
         for (int i = 0; i < bag.getSize(); i++) {
             ItemStack item = bag.getItem(i);
-            if (item != null && gearFor(item) != null) slots.add(i);
+            if (item != null && (gearFor(item) != null || Accessories.isAccessory(item) && item.getAmount() == 1)) slots.add(i);
         }
         page = Math.clamp(page, 0, Math.max(0, (slots.size() - 1) / ALCHEMY_PAGE));
         ItemStack chosen = slots.contains(selected) ? bag.getItem(selected) : null;
@@ -2880,7 +2880,8 @@ final class TownSystems implements Listener {
             tell(player, "장비가 바뀌었습니다. 다시 선택하세요.");
             return snapshot;
         }
-        if (gearFor(item) == null) return snapshot;
+        boolean accessory = Accessories.isAccessory(item);
+        if (gearFor(item) == null && !accessory) return snapshot;
         Score score = gold(player);
         long cost = alchemyGold(item, menu.locks());
         if (score.getScore() < cost) {
@@ -2913,7 +2914,8 @@ final class TownSystems implements Listener {
         var meta = updated.getItemMeta();
         Enchants.write(meta, next, grade);
         updated.setItemMeta(meta);
-        updateGear(updated, gearFor(updated));
+        if (accessory) Accessories.relore(updated); // 장신구: 이름 색·설명·등급을 새 옵션에 맞춤
+        else updateGear(updated, gearFor(updated));
         player.getInventory().setItem(menu.selected(), updated);
         score.setScore(score.getScore() - (int) cost);
         player.setLevel(player.getLevel() - levels);
@@ -2933,17 +2935,25 @@ final class TownSystems implements Listener {
     /** Grade index after 계승: 유니크(2)/레전더리(3) drop one step, 레어/에픽 stay. */
     private static int inheritGradeDrop(int grade) { return grade >= 2 ? grade - 1 : grade; }
 
-    private long inheritCost(ItemStack target) { return 100_000L * (1L << CombatStats.tier(target)); }
+    private long inheritCost(ItemStack target) {
+        return 100_000L * (1L << (Accessories.isAccessory(target) ? Accessories.tierOf(target) : CombatStats.tier(target)));
+    }
 
     /** The target gear as it would be after inheriting the source's enchant (mutates neither item). */
     private ItemStack inheritPreview(ItemStack target, ItemStack source) {
         var lines = Enchants.read(source);
         List<Enchants.Line> dropped = new ArrayList<>();
         for (var line : lines) dropped.add(new Enchants.Line(line.opt(), inheritGradeDrop(line.grade())));
-        int sourceLines = Math.max(gearValue(source, "lines", 3), lines.size());
-        int level = Math.max(gearValue(target, "level", 0), gearValue(source, "level", 0) / 3);
         ItemStack preview = target.clone();
         var meta = preview.getItemMeta();
+        if (Accessories.isAccessory(target)) { // 장신구: 대상 옵션을 덮어쓴다 (강화·슬롯 없음)
+            Enchants.write(meta, dropped, inheritGradeDrop(Enchants.grade(source)));
+            preview.setItemMeta(meta);
+            Accessories.relore(preview);
+            return preview;
+        }
+        int sourceLines = Math.max(gearValue(source, "lines", 3), lines.size());
+        int level = Math.max(gearValue(target, "level", 0), gearValue(source, "level", 0) / 3);
         Enchants.write(meta, dropped, inheritGradeDrop(Enchants.grade(source)));
         meta.getPersistentDataContainer().set(gearKey("lines"), PersistentDataType.INTEGER, sourceLines);
         meta.getPersistentDataContainer().set(gearKey("level"), PersistentDataType.INTEGER, level);
@@ -2956,13 +2966,16 @@ final class TownSystems implements Listener {
     /** Reason the current 계승 장비/계승 재료 pair cannot be inherited, or null when valid. */
     private String inheritReason(Player player, ItemStack target, ItemStack source) {
         String kind = inheritKind(target);
+        boolean accessory = Accessories.isAccessory(target);
         if (kind == null || !kind.equals(inheritKind(source)))
-            return "같은 종류의 장비끼리만 계승할 수 있습니다. (검→검, 활→활, 지팡이→지팡이, 같은 부위 방어구, 곡괭이→곡괭이)";
+            return accessory || Accessories.isAccessory(source)
+                ? "장신구는 같은 부위의 일반 장신구끼리만 계승할 수 있습니다. (보스 장신구는 계승 불가)"
+                : "같은 종류의 장비끼리만 계승할 수 있습니다. (검→검, 활→활, 지팡이→지팡이, 같은 부위 방어구, 곡괭이→곡괭이)";
         if (Enchants.read(source).isEmpty())
             return "계승 재료 장비에 계승할 인챈트가 없습니다.";
         if (inheritTier(target) <= inheritTier(source))
             return "계승 장비가 계승 재료 장비보다 높은 티어여야 합니다.";
-        if (Enchants.enchanted(target))
+        if (!accessory && Enchants.enchanted(target))
             return "계승 장비에 이미 인챈트가 있어 계승할 수 없습니다.";
         long cost = inheritCost(target);
         if (gold(player).getScore() < cost)
@@ -2977,8 +2990,8 @@ final class TownSystems implements Listener {
         List<Integer> slots = new ArrayList<>();
         for (int i = 0; i < bag.getSize(); i++) {
             ItemStack item = bag.getItem(i);
-            if (item != null && item.getAmount() == 1 && inheritKind(item) != null && gearFor(item) != null
-                && (CombatStats.eligible(item) || gearValue(item, "lines", 0) >= 3 || Enchants.enchanted(item))) slots.add(i);
+            if (item != null && item.getAmount() == 1 && inheritKind(item) != null && (Accessories.isAccessory(item) || gearFor(item) != null
+                && (CombatStats.eligible(item) || gearValue(item, "lines", 0) >= 3 || Enchants.enchanted(item)))) slots.add(i);
         }
         page = Math.clamp(page, 0, Math.max(0, (slots.size() - 1) / INHERIT_PAGE));
         if (!slots.contains(target) || targetSnap == null || !targetSnap.equals(bag.getItem(target))) { target = -1; targetSnap = null; confirm = false; }
@@ -3011,8 +3024,10 @@ final class TownSystems implements Listener {
             view.setItem(43, plugin.statusIcon(Material.NETHER_STAR, Enchants.COLORS[resultGrade] + "[" + Enchants.GRADES[resultGrade] + "]",
                 Enchants.GRADES[sourceGrade] + " → " + Enchants.GRADES[resultGrade],
                 "강화 +" + sourceLevel + " → +" + resultLevel));
-            view.setItem(34, plugin.statusIcon(Material.WRITABLE_BOOK, "계승 전 능력치", gearStats(targetSnap).toArray(String[]::new)));
-            view.setItem(35, plugin.statusIcon(Material.WRITABLE_BOOK, "계승 후 능력치", gearStats(preview).toArray(String[]::new)));
+            if (!Accessories.isAccessory(targetSnap)) {
+                view.setItem(34, plugin.statusIcon(Material.WRITABLE_BOOK, "계승 전 능력치", gearStats(targetSnap).toArray(String[]::new)));
+                view.setItem(35, plugin.statusIcon(Material.WRITABLE_BOOK, "계승 후 능력치", gearStats(preview).toArray(String[]::new)));
+            }
             view.setItem(44, plugin.statusIcon(Material.GOLD_INGOT, fmt(inheritCost(targetSnap)) + " 골드",
                 "보유 " + fmt(gold(player).getScore()) + " 골드"));
             String reason = inheritReason(player, targetSnap, sourceSnap);
@@ -3101,6 +3116,7 @@ final class TownSystems implements Listener {
 
     /** Kind key for 계승 (same kind required), or null if not inheritable. */
     private String inheritKind(ItemStack item) {
+        if (Accessories.isAccessory(item)) return Accessories.inheritKind(item);
         Material base = ModGear.base(item.getType());
         String type = base.name();
         if (base == Material.FISHING_ROD) return null;
@@ -3116,6 +3132,7 @@ final class TownSystems implements Listener {
 
     /** Tier rank: the "N티어" crafting label if present, otherwise material rank (pickaxes etc). */
     private int inheritTier(ItemStack item) {
+        if (Accessories.isAccessory(item)) return Accessories.tierOf(item) * 10;
         String label = item.getItemMeta().getPersistentDataContainer().get(gearKey("catalog"), PersistentDataType.STRING);
         if (label != null) {
             var m = java.util.regex.Pattern.compile("^(\\d+)티어").matcher(label);

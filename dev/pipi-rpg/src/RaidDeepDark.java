@@ -170,11 +170,10 @@ final class RaidDeepDark implements Listener {
         c.addDefault(P + "reward.soul-stone", 5);             // 전리품 경매 1번 물품: 워든의 영혼석 개수
         c.addDefault(P + "reward.clear-soul-stones", 5);     // 클리어 보상 (전원): 워든의 영혼석 개수
         c.addDefault(P + "reward.level-vouchers", 5);
-        // 1단계 장신구 (전원): count-min~max 개, 각각 부위 랜덤 + 힘/민첩/지능/행운 중 1줄 stat-min~max (모두 동일 확률)
-        c.addDefault(P + "reward.accessory-count-min", 2);
-        c.addDefault(P + "reward.accessory-count-max", 6);
-        c.addDefault(P + "reward.accessory-stat-min", 5);
-        c.addDefault(P + "reward.accessory-stat-max", 20);
+        // 1티어 장신구 (전원): count-min~max 개 (동일 확률), 각각 부위 랜덤 + 옵션 3줄 (줄마다 레어 97% / 에픽 3%)
+        c.addDefault(P + "reward.accessory-count-min", 1);
+        c.addDefault(P + "reward.accessory-count-max", 3);
+        c.addDefault(P + "auction.accessory-chance", 5.0);   // 경매에 1티어 보스 장신구 (워든의 귀걸이)가 올라올 확률 (%)
         // 전리품 경매 (클리어 직후): 영혼석 -> 스킬북 순서
         c.addDefault(P + "auction.step", 55);                // 입찰 단위 (현재가 + step 이상)
         c.addDefault(P + "auction.start", 55);               // 최소 입찰가 (1인 클리어 포함)
@@ -464,9 +463,9 @@ final class RaidDeepDark implements Listener {
         try { rewards.add(town.levelVoucher(Math.max(1, ci("reward.level-vouchers")))); } catch (RuntimeException ignored) { }
         try { rewards.add(town.raidItem("soul", Math.max(1, ci("reward.clear-soul-stones")))); } catch (RuntimeException ignored) { }
         int[] acc = accessoryRange("reward.accessory-count-min", "reward.accessory-count-max");
-        int[] stat = accessoryRange("reward.accessory-stat-min", "reward.accessory-stat-max");
-        rewards.add(plugin.statusIcon(Material.ECHO_SHARD, "§91단계 장신구 " + acc[0] + "~" + acc[1] + "개",
-            "§7클리어 보상 (전원) · 부위 랜덤", "§7힘 / 민첩 / 지능 / 행운 중 1줄 +" + stat[0] + "~" + stat[1]));
+        rewards.add(plugin.statusIcon(Material.ECHO_SHARD, "§91티어 장신구 " + acc[0] + "~" + acc[1] + "개",
+            "§7클리어 보상 (전원) · 부위 랜덤 · 옵션 3줄", "§7줄마다 §9레어 97% §7/ §5에픽 3%",
+            "§7경매: 워든의 귀걸이 (보스 장신구) " + Enchants.fmt(plugin.getConfig().getDouble(P + "auction.accessory-chance")) + "%"));
         rewards.add(ClassSkills.skillBook(plugin, "deepdark"));
         for (int i = 0; i < rewards.size() && i < 9; i++) menu.inv.setItem(GATE_REWARDS + i, rewards.get(i));
         String why = gateBlocked(p);
@@ -1090,6 +1089,10 @@ final class RaidDeepDark implements Listener {
         lots.add(new RaidAuction.Lot("워든의 영혼석", town.raidItem("soul", Math.max(1, ci("reward.soul-stone"))), Math.max(1, first)));
         String skill = ClassSkills.randomSkill("deepdark");
         lots.add(new RaidAuction.Lot("스킬북 · " + ClassSkills.NAMES.get(skill), ClassSkills.skillBook(plugin, "deepdark", skill), Math.max(1, other)));
+        if (ThreadLocalRandom.current().nextDouble(100) < plugin.getConfig().getDouble(P + "auction.accessory-chance")) {
+            ItemStack boss = Accessories.boss(1, RAID_NAME, Accessories.BOSS_NAMES[1]);   // 1티어 보스 장신구: 워든의 귀걸이
+            if (boss != null) lots.add(new RaidAuction.Lot("보스 장신구", boss, Math.max(1, other)));
+        }
         auction = new RaidAuction(plugin, RAID_NAME, on, lots, solo, ci("auction.step"), ci("auction.lot-seconds") * 1000L,
             ci("auction.extend-seconds") * 1000L, ci("auction.gap-seconds") * 1000L);
         auction.start();
@@ -1157,7 +1160,10 @@ final class RaidDeepDark implements Listener {
         if (!loot) return;
         give(p, town.raidItem("soul", Math.max(1, ci("reward.soul-stone"))));
         give(p, ClassSkills.skillBook(plugin, "deepdark"));
-        say(p, "§6[경매품] §f워든의 영혼석 " + Math.max(1, ci("reward.soul-stone")) + " · 스킬북 · 깊은 어둠");
+        ItemStack boss = Accessories.boss(1, RAID_NAME, Accessories.BOSS_NAMES[1]);
+        if (boss != null) give(p, boss);
+        say(p, "§6[경매품] §f워든의 영혼석 " + Math.max(1, ci("reward.soul-stone")) + " · 스킬북 · 깊은 어둠"
+            + (boss != null ? " · " + boss.getItemMeta().getDisplayName() : ""));
     }
 
     private void rewardPlayer(Player p) {
@@ -1183,23 +1189,18 @@ final class RaidDeepDark implements Listener {
         }
     }
 
-    /** 1단계 장신구 count-min~count-max 개 (동일 확률), 각각 부위·옵션·수치 랜덤. */
+    /** 1티어 장신구 count-min~count-max 개 (동일 확률), 각각 부위·옵션 3줄·등급 랜덤. */
     private void giveAccessories(Player p) {
         int[] count = accessoryRange("reward.accessory-count-min", "reward.accessory-count-max");
-        int[] stat = accessoryRange("reward.accessory-stat-min", "reward.accessory-stat-max");
         int n = ThreadLocalRandom.current().nextInt(count[0], count[1] + 1);
         List<String> got = new ArrayList<>();
         for (int i = 0; i < n; i++) {
-            ItemStack it = Accessories.tier1(RAID_NAME, stat[0], stat[1]);
+            ItemStack it = Accessories.normal(1, RAID_NAME);
             if (it == null) return;
             give(p, it);
-            List<String> lore = it.getItemMeta().getLore();
-            StringBuilder opts = new StringBuilder();
-            if (lore != null) for (int j = 1; j < lore.size() && j <= 2; j++)
-                opts.append(j > 1 ? ", " : "").append(lore.get(j).replaceAll("§.", "").replaceFirst("^\\[[^]]+] ", ""));
-            got.add(it.getItemMeta().getDisplayName() + " §7(" + opts + ")");
+            got.add(it.getItemMeta().getDisplayName() + " §7(" + Accessories.summary(it) + "§7)");
         }
-        say(p, "§6[클리어 보상] §f1단계 장신구 " + n + "개");
+        say(p, "§6[클리어 보상] §f1티어 장신구 " + n + "개");
         for (String g : got) p.sendMessage("  §8- " + g);
     }
 
