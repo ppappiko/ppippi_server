@@ -13,16 +13,19 @@ import org.joml.Vector3f;
  *  - 남쪽 U자 제단 안의 가호 마법진(연두)에 4초 서 있으면 가호를 받고 시작. 플레이어는 마법진 남쪽에 입장한다.
  *    가호 60초 -> 저주 -> 사망. 제단 안 눈물 성배를 가호자 + 일반 인원이 함께 치면 성배 주변 모두의 가호가 뒤바뀐다.
  *  - 몬스터는 빨간 원 5곳 중 랜덤 위치에 마법진이 떠오르며 소환된다: 2초마다 1마리 (g1.wave-seconds / wave-count).
- *  - 한 페이즈: 통곡 기사 2 (가호자만) -> 비탄의 거인 2 (빛나는 거인 = 가호자 / 일반 거인 = 일반 인원) -> 잠시 뒤 통곡 수정
- *    (보라 원 5곳 중 랜덤, 1블록 크기, 1~3블록 높이에 떠 있음, 체력 1: 보호막 안에서 가호자 + 일반 인원이 동시에 한 대씩 치면 깨진다;
- *    제한 시간 안에 못 깨면 전멸) -> 소환을 멈추고 남은 적을 모두 쓰러뜨리면 페이즈 끝. 페이즈 4번이면 클리어.
+ *  - 한 페이즈 (2026-12-22 사용자 영상대로): 통곡 기사 2 (가호자만) -> 가호 돌리기 (성배) -> 통곡 수정 -> 통곡 기사 1 ->
+ *    비탄의 거인 2 (빛나는 거인 = 가호자 / 일반 거인 = 일반 인원) -> 가호 돌리기 -> 통곡 수정 -> 남은 적을 모두 쓰러뜨리면 페이즈 끝.
+ *    가호 돌리기는 성배에서 가호가 바뀌거나 g1.swap-seconds 가 지나면 넘어간다. 페이즈 4번이면 클리어.
+ *  - 통곡 수정: 왼쪽 · 가운데 · 오른쪽에 한 번에 하나씩 (인원 / 2 개, 최대 3개 = 2명씩 한 팀), 1블록 크기, 1~3블록 높이, 체력 1:
+ *    보호막 안에서 가호자 + 일반 인원이 동시에 한 대씩 치면 깨진다. 제한 시간 안에 못 깨면 전멸.
  */
 final class SorrowSwarm extends SorrowKit {
-    private enum St { WAIT, KNIGHTS, OGRES, CRYSTAL, MOP, BREAK }
+    private enum St { WAIT, KNIGHTS, SWAP1, CRYSTAL1, KNIGHT3, OGRES, SWAP2, CRYSTAL2, MOP, BREAK }
 
     private St st = St.WAIT;
     private long stAt, nextWave;
     private int phase, pending;
+    private long lastSwap = -1;
     private boolean waves;
     private ItemDisplay lordBody, handL, handR;
 
@@ -40,7 +43,7 @@ final class SorrowSwarm extends SorrowKit {
     @Override public void begin(List<Player> on) {
         for (Player p : on) bar.addPlayer(p);
         scrubVeil();   // 1관문에는 장벽이 없다 (old builds may have left some)
-        spawnBowl(at(SorrowMap.G1_BOWL, SorrowMap.G1_DAIS), "눈물 성배", false, Math.max(3, rd("vessel-range")), false, near -> { });
+        spawnBowl(at(SorrowMap.G1_BOWL, SorrowMap.G1_DAIS), "눈물 성배", false, Math.max(3, rd("vessel-range")), false, near -> lastSwap = ft);
         Location lord = at(SorrowMap.G1_LORD, 4);
         lordBody = prop("sorrow_body", Material.WITHER_SKELETON_SKULL, lord, 2.6f);
         handL = prop("sorrow_hand_l", Material.BONE, lord, 1.3f);
@@ -118,6 +121,21 @@ final class SorrowSwarm extends SorrowKit {
         }
     }
 
+    private void spawnKnight3() {
+        to(St.KNIGHT3);
+        summon("knight", pick(SorrowMap.G1_SPAWNS, 1).get(0), true);
+        titleAll("§5통곡 기사", "§7세 번째 기사 · 가호자가 쓰러뜨리세요");
+        say("기사 하나가 더 남았다.");
+    }
+
+    /** 가호 돌리기: the vessel swap that the guide calls 버프돌리기. */
+    private void swapStep(St next) {
+        to(next);
+        titleAll("§b가호 돌리기", "§7단상의 눈물 성배를 가호자 + 일반 인원이 함께 쳐서 가호를 넘기세요");
+        all("§b가호 돌리기: §7성배에서 가호를 바꾸면 통곡 수정이 나옵니다 §8(" + secs("swap-seconds", 1) / 20 + "초 뒤에는 그냥 나옴)");
+        soundAll(Sound.BLOCK_AMETHYST_BLOCK_RESONATE, 1f, 1.2f);
+    }
+
     private void spawnOgres() {
         to(St.OGRES);
         boolean blessedFirst = rnd.nextBoolean();
@@ -129,10 +147,10 @@ final class SorrowSwarm extends SorrowKit {
     }
 
     /** 통곡 수정: 1 block, floating 1~3 blocks up at random gem marks, 1 HP (one synced hit from a holder + a plain player breaks it). */
-    private void spawnCrystals() {
-        to(St.CRYSTAL);
+    private void spawnCrystals(St next) {
+        to(next);
         long life = Math.max(5, ri("crystal-seconds")) * 20L;
-        for (double[] gm : pick(SorrowMap.G1_GEMS, Math.max(1, gi("crystal-count")))) {
+        for (double[] gm : sides(Math.max(1, Math.min(Math.max(1, gi("crystal-max")), alive().size() / 2)))) {
             Location loc = at(gm, 1 + rnd.nextDouble() * 2);
             Crystal c = spawnCrystal(loc, true, life, -1, () -> all("§a통곡 수정을 깼습니다."));
             c.max = c.hp = 1;
@@ -148,6 +166,16 @@ final class SorrowSwarm extends SorrowKit {
         soundAll(Sound.BLOCK_NOTE_BLOCK_BELL, 1f, .7f);
     }
 
+    /** One gem mark from each side (left x < -10, middle, right x > 10), in random order, count of them. */
+    private List<double[]> sides(int count) {
+        List<List<double[]>> side = new ArrayList<>(List.of(new ArrayList<>(), new ArrayList<>(), new ArrayList<>()));
+        for (double[] g : SorrowMap.G1_GEMS) side.get(g[0] < -10 ? 0 : g[0] > 10 ? 2 : 1).add(g);
+        List<double[]> out = new ArrayList<>();
+        for (List<double[]> s : side) if (!s.isEmpty()) out.add(s.get(rnd.nextInt(s.size())));
+        Collections.shuffle(out, rnd);
+        return out.subList(0, Math.min(count, out.size()));
+    }
+
     @Override void onKill(Mob m) { }
 
     @Override void step() {
@@ -156,9 +184,13 @@ final class SorrowSwarm extends SorrowKit {
         placeLord();
         switch (st) {
             case WAIT -> { }
-            case KNIGHTS -> { if (k > 30 && pending == 0 && count(m -> m.kind.equals("knight")) == 0) { all("§a통곡 기사를 쓰러뜨렸습니다."); spawnOgres(); } }
-            case OGRES -> { if (k >= secs("crystal-delay-seconds", 2)) spawnCrystals(); }
-            case CRYSTAL -> {
+            case KNIGHTS -> { if (k > 30 && pending == 0 && count(m -> m.kind.equals("knight")) == 0) { all("§a통곡 기사를 쓰러뜨렸습니다."); swapStep(St.SWAP1); } }
+            case SWAP1 -> { if (lastSwap >= stAt || k >= secs("swap-seconds", 1)) spawnCrystals(St.CRYSTAL1); }
+            case CRYSTAL1 -> { if (crystals.isEmpty() && k > 20) { all("§a수정을 모두 깼습니다."); spawnKnight3(); } }
+            case KNIGHT3 -> { if (k > 30 && pending == 0 && count(m -> m.kind.equals("knight")) == 0) { all("§a통곡 기사를 쓰러뜨렸습니다."); spawnOgres(); } }
+            case OGRES -> { if (k > 30 && pending == 0 && count(m -> m.kind.equals("ogre")) == 0) { all("§a비탄의 거인을 쓰러뜨렸습니다."); swapStep(St.SWAP2); } }
+            case SWAP2 -> { if (lastSwap >= stAt || k >= secs("swap-seconds", 1)) spawnCrystals(St.CRYSTAL2); }
+            case CRYSTAL2 -> {
                 if (crystals.isEmpty() && k > 20) {
                     to(St.MOP);
                     waves = false;
@@ -196,9 +228,10 @@ final class SorrowSwarm extends SorrowKit {
     @Override String barText() {
         String what = switch (st) {
             case WAIT -> "단상 위 가호 마법진에 올라가세요";
-            case KNIGHTS -> "통곡 기사 " + count(m -> m.kind.equals("knight")) + "마리";
-            case OGRES -> "비탄의 거인!";
-            case CRYSTAL -> "통곡 수정을 깨세요 (" + crystals.size() + "개 남음)";
+            case KNIGHTS, KNIGHT3 -> "통곡 기사 " + count(m -> m.kind.equals("knight")) + "마리";
+            case SWAP1, SWAP2 -> "가호 돌리기 · 눈물 성배";
+            case OGRES -> "비탄의 거인 " + count(m -> m.kind.equals("ogre")) + "마리";
+            case CRYSTAL1, CRYSTAL2 -> "통곡 수정을 깨세요 (" + crystals.size() + "개 남음)";
             case MOP -> "남은 적 " + mobs.size();
             case BREAK -> "다음 페이즈 준비";
         };
@@ -206,7 +239,7 @@ final class SorrowSwarm extends SorrowKit {
     }
 
     @Override double barProgress() {
-        double part = switch (st) { case WAIT -> 0; case KNIGHTS -> .2; case OGRES -> .45; case CRYSTAL -> .65; case MOP -> .9; case BREAK -> 1; };
+        double part = switch (st) { case WAIT -> 0; case KNIGHTS -> .1; case SWAP1 -> .2; case CRYSTAL1 -> .3; case KNIGHT3 -> .45; case OGRES -> .55; case SWAP2 -> .7; case CRYSTAL2 -> .8; case MOP -> .92; case BREAK -> 1; };
         return (Math.max(0, phase - 1) + part) / phases();
     }
 }

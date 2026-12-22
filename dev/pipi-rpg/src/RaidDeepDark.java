@@ -1207,7 +1207,7 @@ final class RaidDeepDark implements Listener {
     //                                    THE FIGHT
     // =====================================================================================
     private static final class Pillar { final int cx, cz; boolean alive; int layers; Pillar(int cx, int cz) { this.cx = cx; this.cz = cz; } }
-    private record Orb(BlockDisplay d, double x, double y, double z) {}
+    private record Orb(Display d, double x, double y, double z) {}
 
     private final class Fight {
         final Session s; final World w; final int n;
@@ -1240,10 +1240,18 @@ final class RaidDeepDark implements Listener {
         /** red ground telegraphs (flat full-bright red BlockDisplays), grouped by attack */
         final Map<String, List<BlockDisplay>> marks = new HashMap<>();
         BlockDisplay chargeMark;
+        /** model effects (fx_w_*); !fx.on = plain plates and particles as before */
+        final WardenFx fx;
+        WardenFx.Piece laneBase, laneFill, shock;
         final ThreadLocalRandom rnd = ThreadLocalRandom.current();
+        /** boss motions, same order as PipiFacilities RaidWardenRenderer.MOVES */
+        static final int IDLE = 0, WALK = 1, RUN = 2, SONIC = 3, SLAM = 4, STOMP = 5, WINDUP = 6, CHARGE = 7, CRASH = 8, GROGGY = 9, DIG = 10, EMERGE = 11, GATHER = 12, RELEASE = 13, DEATH = 14;
+        int motion = -1, motionSeq, atkSeq, motionBit;
+        long releaseUntil;
 
         Fight(Session s, World w, int n) {
             this.s = s; this.w = w; this.n = n;
+            fx = new WardenFx(w, TAG);
             max = Math.max(1000, cd("hp.base") + cd("hp.per-extra-player") * (n - 1));
             hp = max;
             Location at = new Location(w, bx, DeepDarkMap.FLOOR + 1, bz, 0, 0);
@@ -1289,6 +1297,7 @@ final class RaidDeepDark implements Listener {
         List<BlockDisplay> mark(String key) { return marks.computeIfAbsent(key, k -> new ArrayList<>()); }
 
         void clearMark(String key) {
+            fx.clear(key);
             List<BlockDisplay> list = marks.remove(key);
             if (list != null) for (BlockDisplay d : list) if (d.isValid()) d.remove();
         }
@@ -1319,8 +1328,20 @@ final class RaidDeepDark implements Listener {
         }
 
         /** The charge lane: one plate re-aimed every tick (from the boss to the wall, as wide as the warden's hit box). */
-        void aimChargeMark() {
+        void aimChargeMark(double fill) {
             double width = 2 * (hitR() + .6), len = Math.max(1, Math.min(64, toWall(bx, bz, dx, dz)));
+            if (fx.on) {
+                double deg = Math.toDegrees(Math.atan2(-dx, dz));
+                if (laneBase == null) {
+                    laneBase = fx.add("lane", "tele_lane", bx, groundY() + .05, bz, deg, width, 1, len, 0).follow(1);
+                    laneFill = fx.add("lane", "tele_lane_fill", bx, groundY() + .08, bz, deg, width, 1, .02, 0).follow(1);
+                }
+                laneBase.at(bx, groundY() + .05, bz, deg);
+                laneFill.at(bx, groundY() + .08, bz, deg);
+                laneBase.size(width, 1, len, 1);
+                laneFill.size(width, 1, Math.max(.02, len * Math.min(1, fill)), 1);
+                return;
+            }
             float th = (float) -Math.atan2(-dx, dz);
             Quaternionf rot = new Quaternionf().rotateY(th);
             Vector3f tr = rot.transform(new Vector3f((float) (-width / 2), 0, 0));
@@ -1335,11 +1356,14 @@ final class RaidDeepDark implements Listener {
         void clearChargeMark() {
             if (chargeMark != null && chargeMark.isValid()) chargeMark.remove();
             chargeMark = null;
+            fx.clear("lane");
+            laneBase = laneFill = shock = null;
         }
 
         void clearAllMarks() {
             for (String k : new ArrayList<>(marks.keySet())) clearMark(k);
             clearChargeMark();
+            fx.clearAll();
         }
 
         // -------- client boss HUD (PipiTravel) --------
@@ -1413,6 +1437,39 @@ final class RaidDeepDark implements Listener {
             boss.teleport(new Location(w, bx, hidden ? DeepDarkMap.FLOOR - 18 : groundY(), bz, (float) yaw, 0));
         }
 
+        /** Tells the clients which motion the boss model plays (looks only). seq: a new number restarts the same motion. */
+        void motion(int m, int seq) {
+            if (m == motion && seq == motionSeq) return;
+            motion = m; motionSeq = seq; motionBit ^= 1;
+            var a = boss.getAttribute(Attribute.GENERIC_SAFE_FALL_DISTANCE);
+            if (a == null) return;
+            a.setBaseValue(100 + m * 2 + motionBit);
+            boss.setFreezeTicks(1);   // changed entity data makes the server send the attribute this tick instead of up to 3 ticks later
+        }
+
+        void pickMotion() {
+            switch (st) {
+                case INTRO -> motion(t < 60 ? EMERGE : IDLE, 0);
+                case NORMAL -> {
+                    boolean moved = Math.hypot(bx - lastX, bz - lastZ) > .01;
+                    if (atkType == 1) motion(SONIC, atkSeq);
+                    else if (atkType == 2) motion(SLAM, atkSeq);
+                    else if (atkType == 3) motion(RUN, 0);
+                    else if (fightTick < releaseUntil) motion(RELEASE, 0);
+                    else motion(moved ? WALK : IDLE, 0);
+                }
+                case STOMP -> motion(STOMP, 0);
+                case PILLARS -> motion(GATHER, 0);
+                case WINDUP -> motion(WINDUP, 0);
+                case CHARGE -> motion(CHARGE, 0);
+                case STAGGER -> motion(CRASH, 0);
+                case GROGGY -> motion(GROGGY, 0);
+                case BURROW, HEART -> motion(DIG, 0);
+                case SONIC -> motion(t <= 40 ? EMERGE : t >= sonicTotal - 10 ? RELEASE : GATHER, 0);
+                case END -> { }
+            }
+        }
+
         void go(St next) { st = next; t = 0; }
 
         void face(double x, double z) { yaw = yawTo(bx, bz, x, z); }
@@ -1450,6 +1507,7 @@ final class RaidDeepDark implements Listener {
         // -------- main loop --------
         void tick() {
             fightTick++;
+            fx.tick();
             if (boss.isDead() || !boss.isValid() && fightTick > 100) { fail(s, "보스가 사라졌습니다."); return; }
             if (!boss.isValid()) return;   // arena chunk still loading: wait (up to 5 s)
             if (boss.getHealth() < 100) { var a = boss.getAttribute(Attribute.GENERIC_MAX_HEALTH); if (a != null) boss.setHealth(a.getValue()); }
@@ -1507,6 +1565,7 @@ final class RaidDeepDark implements Listener {
                 case SONIC -> sonic(k, alive);
                 case END -> { }
             }
+            pickMotion();
             place();
             if (fightTick % 5 == 0) refreshBar();
         }
@@ -1554,7 +1613,7 @@ final class RaidDeepDark implements Listener {
             if (ThreadLocalRandom.current().nextInt(2) == 0) { // fresh 50/50 coin each cycle. 진동 감지: sonic area attack on the noisiest player
                 Player tg = noisiest(alive);
                 atkX = tg.getLocation().getX(); atkZ = tg.getLocation().getZ();
-                atkType = 1; atkT = 0;
+                atkType = 1; atkT = 0; atkSeq++;
                 face(atkX, atkZ);
                 boss.playEffect(EntityEffect.WARDEN_SONIC_ATTACK);
                 snd(w, bx, groundY() + 3, bz, Sound.ENTITY_WARDEN_SONIC_CHARGE, 3f, 1f);
@@ -1573,7 +1632,7 @@ final class RaidDeepDark implements Listener {
         void beginSlam(Player tg) {
             atkYaw = yawTo(bx, bz, tg.getLocation().getX(), tg.getLocation().getZ());
             yaw = atkYaw;
-            atkType = 2; atkT = 0;
+            atkType = 2; atkT = 0; atkSeq++;
             snd(w, bx, groundY() + 3, bz, Sound.ENTITY_WARDEN_ANGRY, 3f, 1.1f);
         }
 
@@ -1597,16 +1656,27 @@ final class RaidDeepDark implements Listener {
             if (atkType == 1) {
                 int tele = Math.max(6, ci("sonic.telegraph-ticks"));
                 double r = cd("sonic.radius");
-                if (atkT == 0) markDisc("sonic", atkX, atkZ, r, .5);
-                if (atkT <= tele && atkT % 2 == 0) { ring(atkX, atkZ, r, Color.fromRGB(255, 40, 40), 1.6f); ring(atkX, atkZ, r * atkT / tele, Color.fromRGB(255, 230, 120), 1.4f); }
+                if (atkT == 0) {
+                    if (fx.on) {
+                        fx.telegraph("sonic", "disc", atkX, groundY(), atkZ, 0, r, tele);
+                        for (int i = 0; i < 4; i++) fx.rising("sonic", "echo", atkX, groundY() + .3, atkZ, r * (.95 - i * .2), r * (.5 - i * .1), 1.2 + i * 1.3, tele);
+                    } else markDisc("sonic", atkX, atkZ, r, .5);
+                }
+                if (!fx.on && atkT <= tele && atkT % 2 == 0) { ring(atkX, atkZ, r, Color.fromRGB(255, 40, 40), 1.6f); ring(atkX, atkZ, r * atkT / tele, Color.fromRGB(255, 230, 120), 1.4f); }
                 if (atkT == tele) {
                     clearMark("sonic");
                     snd(w, atkX, groundY() + 1, atkZ, Sound.ENTITY_WARDEN_SONIC_BOOM, 4f, 1f);
-                    for (int i = 0; i < 9; i++) {
+                    if (fx.on) {
+                        fx.add("", "column", atkX, groundY(), atkZ, 0, r * .5, .1, r * .5, 20).spin(5).key(1, 3, r * .97, r * .8, r * .97, 0).key(9, 9, .05, r * 1.1, .05, 0);
+                        fx.crater("echo", atkX, groundY(), atkZ, r, 45);
+                        fx.wave("echo", atkX, groundY(), atkZ, r * .2, r, 1.4, 6);
+                        fx.boom("echo", atkX, groundY() + 2.5, atkZ, r * .55);
+                        fx.chunks(atkX, groundY(), atkZ, r * .8);
+                    } else for (int i = 0; i < 9; i++) {
                         double a = rnd.nextDouble(Math.PI * 2), rr = rnd.nextDouble(r);
                         w.spawnParticle(Particle.SONIC_BOOM, atkX + Math.cos(a) * rr, groundY() + 1.2, atkZ + Math.sin(a) * rr, 1, 0, 0, 0, 0, null, true);
                     }
-                    w.spawnParticle(Particle.EXPLOSION, atkX, groundY() + .5, atkZ, 6, r / 3, .3, r / 3, 0, null, true);
+                    if (!fx.on) w.spawnParticle(Particle.EXPLOSION, atkX, groundY() + .5, atkZ, 6, r / 3, .3, r / 3, 0, null, true);
                     for (Player p : alive) {
                         Location l = p.getLocation();
                         if (Math.hypot(l.getX() - atkX, l.getZ() - atkZ) <= r && Math.abs(l.getY() - groundY()) < 5) hurt(p, cd("damage.sonic"));
@@ -1617,7 +1687,13 @@ final class RaidDeepDark implements Listener {
                 int h1 = Math.max(2, ci("slam.windup-ticks")), h2 = h1 + Math.max(4, ci("slam.gap-ticks")), h3 = h2 + Math.max(1, ci("slam.chain-ticks"));
                 if (atkT == h1 + 3) { Player nr = nearest(alive); if (nr != null) { atkYaw = yawTo(bx, bz, nr.getLocation().getX(), nr.getLocation().getZ()); yaw = atkYaw; } }
                 // red cone on the ground: before hit 1, then again (re-aimed) before hits 2 + 3
-                if (atkT == 0 || atkT == h1 + 3) markCone("slam", bx, bz, atkYaw, cd("slam.range"), cd("slam.half-angle"), hitR() + 1.2);
+                if (atkT == 0 || atkT == h1 + 3) {
+                    if (coneFx()) {
+                        int in = atkT == 0 ? h1 : h2 - atkT;
+                        fx.telegraph("slam", "cone", bx, groundY(), bz, atkYaw, cd("slam.range"), in);
+                        fx.telegraph("slam", "disc", bx, groundY() - .015, bz, 0, hitR() + 1.2, in);
+                    } else markCone("slam", bx, bz, atkYaw, cd("slam.range"), cd("slam.half-angle"), hitR() + 1.2);
+                }
                 if (atkT == h1 || atkT == h2 || atkT == h3) slamHit(alive);
                 if (atkT == h1 || atkT == h3) clearMark("slam");
                 if (atkT >= h3 + 10) atkType = 0;
@@ -1635,6 +1711,17 @@ final class RaidDeepDark implements Listener {
             }
         }
 
+        /** The cone models are drawn for 55 degrees; another configured angle keeps the exact plates. */
+        boolean coneFx() { return fx.on && Math.abs(cd("slam.half-angle") - 55) < .5; }
+
+        void slamFx(double len) {
+            double ux = -Math.sin(Math.toRadians(atkYaw)), uz = Math.cos(Math.toRadians(atkYaw));
+            fx.add("", "fissure", bx, groundY() + .03, bz, atkYaw, len * .3, 1, len * .3, 46).key(1, 3, len, 1, len, 0).key(36, 9, len, 1, len, -.2);
+            fx.add("", "spikes", bx, groundY(), bz, atkYaw, len * .95, .05, len * .95, 22).key(1, 3, len * .95, len, len * .95, 0).key(11, 10, len * .95, len, len * .95, -len * .45);
+            fx.boom("echo", bx + ux * len * .45, groundY() + 1.8, bz + uz * len * .45, len * .28);
+            fx.chunks(bx + ux * len * .6, groundY(), bz + uz * len * .6, len * .35);
+        }
+
         void slamHit(List<Player> alive) {
             boss.playEffect(EntityEffect.WARDEN_ATTACK);
             snd(w, bx, groundY() + 1, bz, Sound.ENTITY_WARDEN_ATTACK_IMPACT, 4f, .7f);
@@ -1644,7 +1731,8 @@ final class RaidDeepDark implements Listener {
                 double a = Math.toRadians(atkYaw + rnd.nextDouble(-half, half)), d = rnd.nextDouble(2, len);
                 w.spawnParticle(Particle.BLOCK, bx - Math.sin(a) * d, groundY() + .4, bz + Math.cos(a) * d, 4, .3, .2, .3, .05, Material.DEEPSLATE_BRICKS.createBlockData(), true);
             }
-            w.spawnParticle(Particle.EXPLOSION, bx - Math.sin(Math.toRadians(atkYaw)) * len * .6, groundY() + .5, bz + Math.cos(Math.toRadians(atkYaw)) * len * .6, 3, 1.5, .2, 1.5, 0, null, true);
+            if (coneFx()) slamFx(len);
+            else w.spawnParticle(Particle.EXPLOSION, bx - Math.sin(Math.toRadians(atkYaw)) * len * .6, groundY() + .5, bz + Math.cos(Math.toRadians(atkYaw)) * len * .6, 3, 1.5, .2, 1.5, 0, null, true);
             for (Player p : alive) {
                 Location l = p.getLocation();
                 double vx = l.getX() - bx, vz = l.getZ() - bz, d = Math.hypot(vx, vz);
@@ -1669,12 +1757,24 @@ final class RaidDeepDark implements Listener {
                 clearMark("sonic"); clearMark("slam");
                 snd(w, bx, groundY() + 3, bz, Sound.ENTITY_WARDEN_ROAR, 5f, .6f);
                 boss.playEffect(EntityEffect.WARDEN_TENDRIL_SHAKE);
+                if (fx.on) {
+                    fx.add("", "sigil_rage", bx, groundY() + .1, bz, 0, .1, 1, .1, 76).spin(1).key(1, 8, 8, 1, 8, 0).key(66, 9, .1, 1, .1, 0);
+                    for (int i = 0; i < 3; i++) fx.rising("", "rage", bx, groundY() + scale() * 2.4, bz, .6, 3 + i * 2, 1.5 + i * 1.2, 12 + i * 5);
+                }
             }
             if (k == 10 || k == 30 || k == 50) {
                 boss.playEffect(EntityEffect.WARDEN_ATTACK);
                 snd(w, bx, groundY(), bz, Sound.ENTITY_WARDEN_ATTACK_IMPACT, 5f, .5f);
                 snd(w, bx, groundY(), bz, Sound.BLOCK_DEEPSLATE_BREAK, 4f, .5f);
-                for (int i = 0; i < 3; i++) ring(bx, bz, 3 + i * 3, Color.fromRGB(120, 100, 130), 1.5f);
+                if (fx.on) {
+                    if (k == 10) fx.crater("rage", bx, groundY(), bz, 11, 90);
+                    for (int i = 0; i < 3; i++) {
+                        double r = 4 + i * 3;
+                        fx.add("", "tiles", bx, groundY(), bz, k * 7 + i * 40, r, .1, r, 16 + i * 2).key(1 + i * 2, 4, r, 4.5 + i, r, .3 + i * .4).key(7 + i * 2, 7, r, 1, r, -1.2);
+                    }
+                    fx.wave(k == 30 ? "echo" : "rage", bx, groundY(), bz, 2, 13, 1.6, 9);
+                    fx.chunks(bx, groundY(), bz, 7);
+                } else for (int i = 0; i < 3; i++) ring(bx, bz, 3 + i * 3, Color.fromRGB(120, 100, 130), 1.5f);
                 w.spawnParticle(Particle.BLOCK, bx, groundY() + .3, bz, 80, 3, .2, 3, .1, Material.DEEPSLATE.createBlockData(), true);
             }
             if (k >= 70) go(St.PILLARS);
@@ -1713,7 +1813,17 @@ final class RaidDeepDark implements Listener {
             pl.teleport(to);
         }
 
+        static String runeKey(Pillar p) { return "rune" + p.cx + "," + p.cz; }
+
         void destroy(Pillar p) {
+            fx.clear(runeKey(p));
+            if (fx.on) {
+                double x = p.cx + .5, z = p.cz + .5;
+                fx.boom("echo", x, groundY() + 4, z, 5);
+                fx.chunks(x, groundY() + 1, z, 7);
+                fx.crater("echo", x, groundY(), z, 5, 60);
+                fx.wave("echo", x, groundY(), z, 2, 9, 1.4, 8);
+            }
             p.alive = false;
             for (int layer = 0; layer < p.layers; layer++) for (int ox = -2; ox <= 2; ox++) for (int oz = -2; oz <= 2; oz++)
                 w.getBlockAt(p.cx + ox, DeepDarkMap.FLOOR + 1 + layer, p.cz + oz).setType(Material.AIR, false);
@@ -1735,9 +1845,20 @@ final class RaidDeepDark implements Listener {
                 blocked = 0;
                 charges = 0;
                 snd(w, bx, groundY(), bz, Sound.ENTITY_WARDEN_TENDRIL_CLICKS, 4f, .6f);
-                for (Pillar p : pillars) mark("pillars").add(plate(p.cx - 2, p.cz - 2, 0, 0, 0, 5, 5));
+                for (Pillar p : pillars) {
+                    if (!fx.on) { mark("pillars").add(plate(p.cx - 2, p.cz - 2, 0, 0, 0, 5, 5)); continue; }
+                    fx.telegraph("pillars", "box", p.cx + .5, groundY(), p.cz + .5, 0, 2.5, 40);
+                    fx.rising("pillars", "echo", p.cx + .5, groundY() + .3, p.cz + .5, 3.4, 1.6, 2.5, 38);
+                }
             }
-            if (k == 40) clearMark("pillars");
+            if (k == 40) {
+                clearMark("pillars");
+                if (fx.on) for (Pillar p : pillars) { fx.wave("echo", p.cx + .5, groundY(), p.cz + .5, 2.6, 6, 1, 7); fx.chunks(p.cx + .5, groundY(), p.cz + .5, 4.5); }
+            }
+            if (fx.on && k == 40 + 2 * h) for (Pillar p : pillars) {
+                fx.add(runeKey(p), "pillar_rune", p.cx + .5, groundY() + .03, p.cz + .5, 0, 1, .05, 1, 0).key(1, 10, 1, h / 9.0, 1, 0);
+                fx.add(runeKey(p), "ring_echo", p.cx + .5, groundY() + h * .55, p.cz + .5, 0, .5, 0).tilt(8, 6).spin(2).key(1, 10, 4.2);
+            }
             if (k >= 40 && k < 40 + 2 * h && (k - 40) % 2 == 0) {
                 int layer = (k - 40) / 2;
                 List<Player> inside = new ArrayList<>(alive);
@@ -1763,7 +1884,8 @@ final class RaidDeepDark implements Listener {
                 if (d > .5) { dx = (tl.getX() - bx) / d; dz = (tl.getZ() - bz) / d; }
             }
             yaw = Math.toDegrees(Math.atan2(-dx, dz));
-            if (k < total - lock || k == total - lock || chargeMark == null) aimChargeMark();
+            if (k == 0 && fx.on) fx.rising("", "rage", bx, groundY() + .3, bz, 7, 2.4, .2, 30);
+            if (fx.on || k < total - lock || k == total - lock || chargeMark == null) aimChargeMark((k + 1) / (double) total);
             if (k == total - lock) {
                 snd(w, bx, groundY() + 2, bz, Sound.ENTITY_WARDEN_AGITATED, 5f, .8f);
                 target.playSound(target.getLocation(), Sound.BLOCK_ANVIL_LAND, 1f, .6f);
@@ -1827,10 +1949,22 @@ final class RaidDeepDark implements Listener {
                 snd(w, bx, groundY() + 2, bz, Sound.ENTITY_WARDEN_ATTACK_IMPACT, 5f, .5f);
                 snd(w, bx, groundY() + 2, bz, Sound.BLOCK_DEEPSLATE_BREAK, 4f, .5f);
                 w.spawnParticle(Particle.BLOCK, bx + dx * hr, groundY() + 1.5, bz + dz * hr, 60, 1.2, 1.2, 1.2, .1, Material.DEEPSLATE.createBlockData(), true);
+                if (fx.on) {
+                    double hx = bx + dx * hr, hz = bz + dz * hr;
+                    fx.boom("rage", hx, groundY() + 3, hz, 4);
+                    fx.chunks(hx, groundY() + .5, hz, 5);
+                    fx.crater("rage", bx, groundY(), bz, 5, 40);
+                }
                 endCharge(40);
                 return;
             }
-            aimChargeMark();
+            aimChargeMark(1);
+            if (fx.on) {
+                double sc = scale() * .95;
+                if (shock == null) shock = fx.add("lane", "shock", bx, groundY(), bz, yaw, sc * .3, 0).follow(2).key(1, 4, sc);
+                else shock.at(bx, groundY(), bz, yaw);
+                if (k % 3 == 0) fx.add("", "tiles", bx, groundY(), bz, k * 31, hitR() + .8, .1, hitR() + .8, 12).key(1, 3, hitR() + 1.2, 3, hitR() + 1.2, .2).key(6, 6, hitR() + 1.2, 1, hitR() + 1.2, -1);
+            }
             if (k % 3 == 0) snd(w, bx, groundY(), bz, Sound.ENTITY_WARDEN_STEP, 3f, .5f);
             w.spawnParticle(Particle.BLOCK, bx, groundY() + .2, bz, 8, hr * .6, .1, hr * .6, .05, Material.DEEPSLATE.createBlockData(), true);
         }
@@ -1849,6 +1983,14 @@ final class RaidDeepDark implements Listener {
                 groggy = true;
                 clearChargeMark();
                 snd(w, bx, groundY() + 3, bz, Sound.ENTITY_WARDEN_DEATH, 5f, .7f);
+                if (fx.on) {
+                    double f = scale() * .55 + 1, ux = -Math.sin(Math.toRadians(yaw)), uz = Math.cos(Math.toRadians(yaw));
+                    fx.crater("echo", bx, groundY(), bz, 7, 60);
+                    fx.wave("echo", bx, groundY(), bz, 2, 9, 1.2, 8);
+                    fx.add("groggy", "sigil_gold", bx, groundY() + .1, bz, 0, .1, 1, .1, 0).spin(1).key(1, 10, 7, 1, 7, 0);
+                    fx.add("groggy", "halo_gold", bx, groundY() + scale() * 3.25, bz, 0, .3, 0).tilt(8, 6).spin(4).key(1, 8, scale() * .85);
+                    fx.add("groggy", "reticle", bx + ux * f, groundY() + scale() * 1.5, bz + uz * f, yaw, 6, 0).key(1, 8, 2.1);
+                }
             }
             if (k % 8 == 0) w.spawnParticle(Particle.SCULK_SOUL, bx, groundY() + scale() * 2.2, bz, 8, 1.2, .8, 1.2, .02, null, true);
             if (k >= total) endChargePattern();
@@ -1856,6 +1998,13 @@ final class RaidDeepDark implements Listener {
 
         /** The charge pattern is over (after the groggy, or right after the 4th charge if one missed): pillars go, rage resets, back to NORMAL (vulnerable again). */
         void endChargePattern() {
+            fx.clear("groggy");
+            if (fx.on && groggy) {
+                fx.wave("rage", bx, groundY(), bz, 2, 10, 2, 9);
+                fx.wave("echo", bx, groundY(), bz, 1, 14, 1.3, 14);
+                fx.boom("rage", bx, groundY() + scale() * 1.5, bz, 5);
+                fx.crater("rage", bx, groundY(), bz, 8, 40);
+            }
             groggy = false;
             enraged = true;
             clearChargeMark();
@@ -1896,10 +2045,20 @@ final class RaidDeepDark implements Listener {
                 int cap = n <= 1 ? 6 : n == 2 ? 8 : 10;   // 입장 인원별 심장 박동 최대 수
                 heartN = 1 + rnd.nextInt(Math.max(1, Math.min(ci("orbs.count"), cap)));
                 snd(w, bx, groundY(), bz, Sound.ENTITY_WARDEN_DIG, 5f, .7f);
+                if (fx.on) { fx.crater("echo", bx, groundY(), bz, 7, 50); fx.wave("echo", bx, groundY(), bz, 2, 10, 1.4, 10); fx.chunks(bx, groundY(), bz, 7); }
                 boss.playEffect(EntityEffect.WARDEN_TENDRIL_SHAKE);
             }
             if (k < 30 && k % 3 == 0) w.spawnParticle(Particle.BLOCK, bx, groundY() + .3, bz, 40, 2.5, .2, 2.5, .1, Material.DEEPSLATE.createBlockData(), true);
             if (k == 30) { hidden = true; boss.setInvisible(true); spawnOrbs(); }
+            if (k == 32 && fx.on) { // the heart beats at its own slow pace: it must not give the number of audible beats away
+                double x = DeepDarkMap.ACX, z = DeepDarkMap.ACZ, g = groundY();
+                fx.add("heart", "roots", x, g + .03, z, 0, .5, 1, .5, 0).key(1, 20, 16, 1, 16, 0);
+                fx.add("heart", "ribs", x, g, z, 0, 1.6, .05, 1.6, 0).key(1, 16, 1.6);
+                fx.add("heart", "heart", x, g, z, 0, .1, 0).beat().key(1, 1, .1).key(10, 16, 1.6);
+                for (int i = 0; i < 2; i++) fx.add("heart", "ring_echo", x, g + 3.6 + i * .8, z, 0, .5, 0).tilt(7, i == 0 ? 6 : -6).spin(i == 0 ? 2 : -2).key(12, 16, 4 + i * 1.3);
+                fx.chunks(x, g, z, 6);
+                fx.wave("echo", x, g, z, 2, 9, 1, 9);
+            }
             if (k >= 60) go(St.HEART);
         }
 
@@ -1916,6 +2075,12 @@ final class RaidDeepDark implements Listener {
                 if (ok) pts.add(new double[] {x, z});
             }
             for (double[] q : pts) {
+                if (fx.on) {
+                    WardenFx.Piece p = fx.add("orbs", "orb", q[0], groundY() + 1, q[1], rnd.nextDouble(360), .1, 0).spin(3).key(1, 10, 1.5);
+                    fx.glow(p, 0x8232DC);
+                    orbs.add(new Orb(p.d, q[0], groundY() + .9, q[1]));
+                    continue;
+                }
                 Location l = new Location(w, q[0], groundY() + .4, q[1]);
                 BlockDisplay d = w.spawn(l, BlockDisplay.class, e -> {
                     e.setBlock(Material.BLACK_CONCRETE.createBlockData());
@@ -1963,6 +2128,17 @@ final class RaidDeepDark implements Listener {
                 bx = DeepDarkMap.ACX; bz = DeepDarkMap.ACZ; yaw = 0;
                 snd(w, bx, groundY(), bz, Sound.ENTITY_WARDEN_EMERGE, 5f, .6f);
                 snd(w, bx, groundY() + 3, bz, Sound.ENTITY_WARDEN_ROAR, 5f, .6f);
+                fx.clear("heart");
+                if (fx.on) {
+                    double g = groundY(), mid = g + scale() * 1.6;
+                    fx.telegraph("bigsonic", "disc", bx, g, bz, 0, DeepDarkMap.R_IN, sonicTotal);
+                    fx.add("bigsonic", "sigil_echo", bx, g + .12, bz, 0, .1, 1, .1, 0).spin(1).key(1, 14, 9, 1, 9, 0);
+                    fx.add("bigsonic", "ring_echo", bx, mid, bz, 0, .5, 0).tilt(70, 20).spin(6).key(1, 14, 6);
+                    fx.add("bigsonic", "ring_echo", bx, mid, bz, 0, .5, 0).tilt(20, 74).spin(-6).key(1, 14, 6);
+                    fx.add("bigsonic", "ring_echo", bx, mid, bz, 0, .5, 0).tilt(8, -10).spin(6).key(1, 14, 7);
+                    fx.crater("echo", bx, g, bz, 8, 60);
+                    fx.chunks(bx, g, bz, 8);
+                }
                 w.spawnParticle(Particle.BLOCK, bx, groundY() + .3, bz, 150, 4, .2, 4, .1, Material.DEEPSLATE.createBlockData(), true);
             }
             // pickup
@@ -1974,6 +2150,10 @@ final class RaidDeepDark implements Listener {
                     if (Math.hypot(l.getX() - o.x, l.getZ() - o.z) <= pr && Math.abs(l.getY() + 1 - o.y) < 2.6) {
                         if (o.d.isValid()) o.d.remove();
                         it.remove();
+                        if (fx.on) {
+                            fx.add("", "sigil_vio", o.x, groundY() + .1, o.z, 0, .1, 1, .1, 24).spin(4).key(1, 5, 2.2, 1, 2.2, 0).key(16, 7, .1, 1, .1, 0);
+                            for (int i = 0; i < 3; i++) fx.rising("", "vio", o.x, groundY() + .2, o.z, 1.6 - i * .2, .7, 1 + i * .8, 12 + i * 3);
+                        }
                         p.playSound(p.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 1f, .5f);
                         w.spawnParticle(Particle.SCULK_CHARGE_POP, o.x, o.y, o.z, 12, .3, .3, .3, .02, null, true);
                         for (Player m : online(s)) say(m, "§8" + p.getDisplayName() + "님이 검은 구슬을 흡수했습니다.");
@@ -1985,12 +2165,12 @@ final class RaidDeepDark implements Listener {
             // big telegraph: swirling energy at the warden + a ring growing to the arena wall
             if (k % 4 == 0) {
                 double rr = DeepDarkMap.R_IN * (k / (double) sonicTotal);
-                ring(DeepDarkMap.ACX, DeepDarkMap.ACZ, Math.max(2, rr), Color.fromRGB(255, 50 + (int) (150 * (1 - k / (double) sonicTotal)), 60), 2f);
+                if (!fx.on) ring(DeepDarkMap.ACX, DeepDarkMap.ACZ, Math.max(2, rr), Color.fromRGB(255, 50 + (int) (150 * (1 - k / (double) sonicTotal)), 60), 2f);
                 w.spawnParticle(Particle.SCULK_SOUL, bx, groundY() + scale() * 1.5, bz, 10, 1.5, 2, 1.5, .05, null, true);
             }
             if (k % 100 == 0) snd(w, bx, groundY() + 3, bz, Sound.ENTITY_WARDEN_SONIC_CHARGE, 5f, .8f + .4f * k / sonicTotal);
             if (k == sonicTotal - 40) boss.playEffect(EntityEffect.WARDEN_SONIC_ATTACK);
-            if (k == Math.max(0, sonicTotal - 100)) markDisc("bigsonic", DeepDarkMap.ACX, DeepDarkMap.ACZ, DeepDarkMap.R_IN, 1.0);
+            if (!fx.on && k == Math.max(0, sonicTotal - 100)) markDisc("bigsonic", DeepDarkMap.ACX, DeepDarkMap.ACZ, DeepDarkMap.R_IN, 1.0);
             if (k >= sonicTotal) releaseSonic(alive);
         }
 
@@ -2001,7 +2181,18 @@ final class RaidDeepDark implements Listener {
             for (Orb o : orbs) if (o.d.isValid()) o.d.remove();
             orbs.clear();
             snd(w, bx, groundY() + 3, bz, Sound.ENTITY_WARDEN_SONIC_BOOM, 8f, .6f);
-            for (int i = 0; i < 40; i++) {
+            if (fx.on) {
+                double g = groundY(), R = DeepDarkMap.R_IN;
+                if (ok) for (Player p : alive) { // the absorbed orbs shield everyone
+                    Location l = p.getLocation();
+                    fx.add("", "dome", l.getX(), g + .1, l.getZ(), 0, .1, 52).spin(1).key(1, 3, 3.2).key(42, 9, .1);
+                }
+                fx.add("", "pulse", bx, g + .06, bz, 0, 2, 1, 2, 34).key(1, 8, R, 1, R, 0).key(26, 7, R, 1, R, -.3);
+                fx.add("", "wipe", bx, g, bz, 0, 4, 1, 4, 32).spin(3).key(1, 8, R * .92, R * .3, R * .92, 0).key(18, 12, R, .05, R, 0);
+                fx.wave("echo", bx, g, bz, 3, R, 5, 9);
+                fx.crater("echo", bx, g, bz, 18, 70);
+                fx.chunks(bx, g, bz, 18);
+            } else for (int i = 0; i < 40; i++) {
                 double a = rnd.nextDouble(Math.PI * 2), rr = rnd.nextDouble(DeepDarkMap.R_IN);
                 w.spawnParticle(Particle.SONIC_BOOM, DeepDarkMap.ACX + Math.cos(a) * rr, groundY() + 1.5 + rnd.nextDouble(4), DeepDarkMap.ACZ + Math.sin(a) * rr, 1, 0, 0, 0, 0, null, true);
             }
@@ -2018,6 +2209,7 @@ final class RaidDeepDark implements Listener {
                 enraged = true;
                 p2Released = true; // 35% gate opens
                 attackTimer = -40;
+                releaseUntil = fightTick + 14;   // let the burst motion finish
                 atkType = 0;
                 go(St.NORMAL);
             } else {
@@ -2041,16 +2233,9 @@ final class RaidDeepDark implements Listener {
             hp = 0;
             clearAllMarks();
             syncHud(true);
-            guardBossDrops(boss.getLocation());
-            try { boss.setLootTable(null); } catch (RuntimeException ignored) { }   // no 스컬크 촉매 (vanilla warden loot)
-            final Location deathAt = boss.getLocation();
-            boss.setHealth(0);
-            // the modded server can drop loot / XP without the Bukkit events: sweep what the dying warden left behind
-            for (long delay : new long[]{25L, 45L, 70L}) Bukkit.getScheduler().runTaskLater(plugin, () -> {
-                if (deathAt.getWorld() == null) return;
-                for (Entity e : deathAt.getWorld().getNearbyEntities(deathAt, 24, 16, 24))
-                    if (e instanceof ExperienceOrb || e instanceof Item it && it.getItemStack().getType() == Material.SCULK_CATALYST) e.remove();
-            }, delay);
+            motion(DEATH, 0);
+            // the model falls over first (3.2 s); the warden itself dies near the end of that and vanishes a second later
+            Bukkit.getScheduler().runTaskLater(plugin, this::killBoss, 44L);
             snd(w, bx, groundY() + 3, bz, Sound.ENTITY_WARDEN_DEATH, 6f, .6f);
             unGhostAll(s);
             s.deathAt.clear();
@@ -2064,6 +2249,20 @@ final class RaidDeepDark implements Listener {
             Bukkit.getScheduler().runTaskLater(plugin, () -> { if (session == s) rewards(s); }, 60L);
         }
 
+        void killBoss() {
+            if (!boss.isValid() || boss.isDead()) return;   // the raid was closed in the meantime
+            guardBossDrops(boss.getLocation());
+            try { boss.setLootTable(null); } catch (RuntimeException ignored) { }   // no 스컬크 촉매 (vanilla warden loot)
+            final Location deathAt = boss.getLocation();
+            boss.setHealth(0);
+            // the modded server can drop loot / XP without the Bukkit events: sweep what the dying warden left behind
+            for (long delay : new long[]{25L, 45L, 70L}) Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                if (deathAt.getWorld() == null) return;
+                for (Entity e : deathAt.getWorld().getNearbyEntities(deathAt, 24, 16, 24))
+                    if (e instanceof ExperienceOrb || e instanceof Item it && it.getItemStack().getType() == Material.SCULK_CATALYST) e.remove();
+            }, delay);
+        }
+
         void cleanup() {
             try { bar.removeAll(); } catch (RuntimeException ignored) { }
             clearAllMarks();
@@ -2072,6 +2271,7 @@ final class RaidDeepDark implements Listener {
             pillars.clear();
             for (Orb o : orbs) if (o.d.isValid()) o.d.remove();
             orbs.clear();
+            fx.clearAll();
             boss.remove();   // also when not valid (unloaded chunk): it must never stay behind in the arena
             for (Player p : online(s)) p.removePotionEffect(PotionEffectType.DARKNESS);
         }

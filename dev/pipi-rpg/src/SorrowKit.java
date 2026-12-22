@@ -314,11 +314,15 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
     void clearMobs(Predicate<Mob> which) { for (Mob m : new ArrayList<>(mobs.values())) if (which.test(m)) kill(m, true); }
     int count(Predicate<Mob> which) { int c = 0; for (Mob m : mobs.values()) if (which.test(m)) c++; return c; }
 
+    /** The zone whose players this mob may chase (-1 = anyone). 2관문: 장막이 걷힌 진짜 허상은 모두를 쫓는다. */
+    int huntZone(Mob m) { return m.zone; }
+
     /** Chases the nearest living player of its own zone (hub mobs: anyone), or nobody. */
     void retarget(Mob m) {
         Player best = null; double bd = Double.MAX_VALUE;
+        int hz = huntZone(m);
         for (Player p : alive()) {
-            if (m.zone >= 0 && zoneOf(p.getLocation()) != m.zone) continue;
+            if (hz >= 0 && zoneOf(p.getLocation()) != hz) continue;
             double d = p.getLocation().distanceSquared(m.e.getLocation());
             if (d < bd) { bd = d; best = p; }
         }
@@ -327,7 +331,7 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
 
     @Override public boolean mayTarget(Entity mob, Player p) {
         Mob m = mobs.get(mob.getUniqueId());
-        return m == null || m.zone < 0 || zoneOf(p.getLocation()) == m.zone;
+        return m == null || huntZone(m) < 0 || zoneOf(p.getLocation()) == huntZone(m);
     }
 
     private void mobTick() {
@@ -338,7 +342,7 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
             boolean away = l.getY() < SorrowMap.FLOOR - 4 || m.zone >= 0 && gate != 2 && (zoneOf(l) != m.zone || flat(l, m.home) > 24);
             if (away) { m.e.teleport(m.home); m.e.setFallDistance(0); }
             LivingEntity t = hive.has(m.e) ? hive.targetOf(m.e) : m.e instanceof org.bukkit.entity.Mob ai ? ai.getTarget() : null;
-            if (t == null || !t.isValid() || !(t instanceof Player tp) || !alive().contains(tp) || m.zone >= 0 && zoneOf(tp.getLocation()) != m.zone) retarget(m);
+            if (t == null || !t.isValid() || !(t instanceof Player tp) || !alive().contains(tp) || huntZone(m) >= 0 && zoneOf(tp.getLocation()) != huntZone(m)) retarget(m);
         }
     }
 

@@ -125,6 +125,9 @@ final class HiveMobs {
     }
     Player targetOf(LivingEntity e) { Brain b = brains.get(e.getUniqueId()); return b == null ? null : b.target; }
 
+    /** Plays one of the model's moves for a while (keeper: 0 idle, 1 walk, 2 leap, 3 stun, 4 death). */
+    void pose(LivingEntity e, int action, int ticks) { act(e, action, ticks); }
+
     private void act(LivingEntity e, int action, int ticks) {
         try { Class.forName("dev.pipi.facilities.RaidMobs").getMethod("act", Object.class, int.class, int.class).invoke(null, handle(e), action, ticks); }
         catch (ReflectiveOperationException | RuntimeException ignored) { }
