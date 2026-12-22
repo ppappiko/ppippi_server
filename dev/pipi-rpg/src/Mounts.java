@@ -72,7 +72,7 @@ final class Mounts implements Listener {
 
     private String blockedReason(Player player) {
         if (!TutorialIsle.isIsle(player.getWorld())   // 별빛 섬: 탑승 튜토리얼이 있어서 탈 수 있다
-            && (SorrowMap.WORLD.equals(player.getWorld().getName()) || plugin.getConfig().getStringList("mounts.blocked-worlds").contains(player.getWorld().getName()))) return "이 지역에서는 펫을 탈 수 없어요.";
+            && (SorrowMap.WORLD.equals(player.getWorld().getName()) || AhamkaraHeart.busy(player) || plugin.getConfig().getStringList("mounts.blocked-worlds").contains(player.getWorld().getName()))) return "이 지역에서는 펫을 탈 수 없어요.";
         if (Armory.inCombatMode(player)) return "전투 모드에서는 펫을 탈 수 없어요. (Alt로 전투 모드를 끄세요)";
         if (player.getVehicle() != null && !isMount(player.getVehicle())) return "다른 것을 타고 있을 때는 펫을 부를 수 없어요.";
         if (player.isFlying() || player.isGliding() || player.isSwimming()) return "땅 위에서만 펫을 탈 수 있어요.";

@@ -482,8 +482,11 @@ final class ClassSkills implements Listener {
             player.sendMessage("튜토리얼 밖의 월드에서 서바이벌 또는 모험 모드로 사용하세요.");
             return true;
         }
+        if (AhamkaraGate.holding(player)) { AhamkaraGate.essenceKey(player, slot); return true; } // 1관문 정수가 무기: 평타 = 레이저만 (Q 방출은 AhamkaraGate.drop)
         Job job = combatJob(player);
         if (job == null && slot != 6) return true; // 전투 모드의 장착 무기가 아니면 스킬은 조용히 무시
+        if (AhamkaraHeart.carrying(player)) return true; // 심장런 운반자는 스킬을 쓸 수 없다
+        if (slot == 4 && AhamkaraRift.sealed(player)) { AhamkaraRift.bar(player, "§d소원의 틈에서는 궁극기를 쓸 수 없습니다"); return true; }
         // cooldowns, charges and marks are keyed by skill (key), not by the key-slot the skill currently sits in
         int[] lo = job == null ? null : loadout(player, job);
         final int key = job == null ? slot : slot >= 1 && slot <= 3 ? gen(job, lo[slot - 1])

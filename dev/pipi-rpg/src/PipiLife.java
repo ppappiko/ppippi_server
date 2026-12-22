@@ -177,6 +177,11 @@ public final class PipiLife extends JavaPlugin implements Listener {
     Extras extras;
     private RaidDeepDark raid;
     private RaidSorrow sorrow;
+    private final AhamkaraMap ahamkaraMap = new AhamkaraMap(this);
+    private AhamkaraMobs ahamkaraMobs;   // the husks, shared by every gate of the third raid
+    private AhamkaraRift ahamkaraRift;
+    private AhamkaraGate ahamkaraGate;
+    private AhamkaraHeart ahamkaraHeart;
     private DeepDarkFinder deepDarkFinder;
     private VoidTower voidTower;   // 경험치 던전 「공허의 탑」
     /** 심층 나침반 (quest reward); null when the finder failed to load. */
@@ -324,6 +329,12 @@ public final class PipiLife extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(damageNumbers, this);
         try { raid = new RaidDeepDark(this, town, damageNumbers); getServer().getPluginManager().registerEvents(raid, this); } catch (Throwable t) { raid = null; getLogger().warning("레이드(딥 다크 시티)를 시작하지 못했습니다: " + t); }
         try { sorrow = new RaidSorrow(this, town, damageNumbers); getServer().getPluginManager().registerEvents(sorrow, this); } catch (Throwable t) { sorrow = null; getLogger().warning("레이드(통곡의 왕좌)를 시작하지 못했습니다: " + t); }
+        ahamkaraMobs = new AhamkaraMobs(this, damageNumbers); getServer().getPluginManager().registerEvents(ahamkaraMobs, this);
+        try { ahamkaraHeart = new AhamkaraHeart(this, ahamkaraMap, ahamkaraMobs); getServer().getPluginManager().registerEvents(ahamkaraHeart, this); } catch (Throwable t) { ahamkaraHeart = null; getLogger().warning("심장런을 시작하지 못했습니다: " + t); }
+        try { ahamkaraGate = new AhamkaraGate(this, ahamkaraMap, ahamkaraMobs); getServer().getPluginManager().registerEvents(ahamkaraGate, this); } catch (Throwable t) { ahamkaraGate = null; getLogger().warning("아함카라 1관문을 불러오지 못했습니다: " + t); }
+        try { ahamkaraRift = new AhamkaraRift(this, ahamkaraMap, ahamkaraMobs); getServer().getPluginManager().registerEvents(ahamkaraRift, this); } catch (Throwable t) { ahamkaraRift = null; getLogger().warning("소원의 틈을 시작하지 못했습니다: " + t); }
+        if (ahamkaraGate != null) { ahamkaraGate.rift(ahamkaraRift); ahamkaraGate.heartRun(ahamkaraHeart); }
+        try { AhamkaraRewards ar = new AhamkaraRewards(this, town); if (ahamkaraGate != null) ahamkaraGate.rewards(ar); if (ahamkaraHeart != null) ahamkaraHeart.rewards(ar); } catch (Throwable t) { getLogger().warning("아함카라 보상을 불러오지 못했습니다: " + t); }   // 구간별 보상   // 2관문: 5%에서 소원의 틈, 입속 심장을 부수면 3관문 심장런
         try { returnStone = new ReturnStone(this); getServer().getPluginManager().registerEvents(returnStone, this); } catch (Throwable t) { returnStone = null; getLogger().warning("귀환석을 시작하지 못했습니다: " + t); }
         try { escape = new EmergencyEscape(this); getServer().getPluginManager().registerEvents(escape, this); } catch (Throwable t) { escape = null; getLogger().warning("긴급 탈출을 시작하지 못했습니다: " + t); }
         try { getServer().getPluginManager().registerEvents(new EndDragonOff(this), this); } catch (Throwable t) { getLogger().warning("엔더 드래곤 끄기를 시작하지 못했습니다: " + t); }
@@ -827,6 +838,12 @@ public final class PipiLife extends JavaPlugin implements Listener {
         if (args.length > 1 && args[0].equalsIgnoreCase("raid") && args[1].equalsIgnoreCase("vote") && voidTower != null && voidTower.voting(player)) {   // 공허의 탑 투표 (Y / N 키)
             String v = args.length > 2 ? args[2].toLowerCase(java.util.Locale.ROOT) : "";
             voidTower.castVote(player, v.equals("yes") || v.equals("y") || v.equals("찬성"));
+            return true;
+        }
+        if (args.length > 2 && args[0].equalsIgnoreCase("raid") && args[1].equalsIgnoreCase("test") && args[2].equalsIgnoreCase("ahamkara")) {
+            if (args.length > 3 && args[3].equalsIgnoreCase("gate1")) { if (ahamkaraGate == null) player.sendMessage("아함카라 1관문을 불러오지 못했습니다."); else ahamkaraGate.test(player, args); }
+            else if (args.length > 3 && args[3].equalsIgnoreCase("heart")) { if (ahamkaraHeart == null) player.sendMessage("심장런을 불러오지 못했습니다."); else ahamkaraHeart.test(player, args); }
+            else if (ahamkaraRift == null) player.sendMessage("소원의 틈을 불러오지 못했습니다."); else ahamkaraRift.test(player, args);
             return true;
         }
         if (args.length > 0 && args[0].equalsIgnoreCase("raid") && sorrow != null && (sorrow.owns(player) || args.length > 1 && args[1].equalsIgnoreCase("test"))) return sorrow.command(player, args);
@@ -2350,6 +2367,9 @@ public final class PipiLife extends JavaPlugin implements Listener {
         if(wildRegions!=null)wildRegions.shutdown();
         if(raid!=null)raid.shutdown();
         if(sorrow!=null)sorrow.shutdown();
+        if(ahamkaraRift!=null)ahamkaraRift.shutdown();
+        if(ahamkaraGate!=null)ahamkaraGate.shutdown();
+        if(ahamkaraHeart!=null)ahamkaraHeart.shutdown();
         if(voidTower!=null)voidTower.shutdown();
         if(tutorial!=null)tutorial.close();
         if(customPets!=null)customPets.close();
@@ -4033,6 +4053,11 @@ public final class PipiLife extends JavaPlugin implements Listener {
                 String g = args[2].substring(6);
                 Location spawn = sorrow == null ? null : sorrow.visitSpawn(g.isEmpty() ? 1 : Integer.parseInt(g)); // sorrow = 1관문 홀, sorrow2 · sorrow3 = 2·3관문이 함께 쓰는 홀
                 if (spawn != null) player.teleport(spawn); else player.sendMessage("먼저 /pipilife maps buildsorrow 를 실행하세요.");
+            } else if (args.length == 2 && args[1].equalsIgnoreCase("buildahamkara")) {
+                ahamkaraMap.build(player);   // 세 번째 레이드 (아함카라) 맵
+            } else if (args.length == 3 && args[1].equalsIgnoreCase("visit") && AhamkaraMap.VISIT.containsKey(args[2].toLowerCase(java.util.Locale.ROOT))) {
+                Location spawn = ahamkaraMap.visit(args[2].toLowerCase(java.util.Locale.ROOT));
+                if (spawn != null) player.teleport(spawn); else player.sendMessage(ahamkaraMap.building() ? "맵을 만드는 중입니다." : "먼저 /pipilife maps buildahamkara 를 실행하세요.");
             } else if (args.length == 2 && args[1].equalsIgnoreCase("repairdeepdark")) {
                 if (raid == null) player.sendMessage("레이드 기능을 불러오지 못했습니다."); else raid.repair(player);
             } else if (args.length == 3 && args[1].equalsIgnoreCase("visit") && args[2].equalsIgnoreCase("deepdark")) {
