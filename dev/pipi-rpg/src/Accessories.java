@@ -47,13 +47,16 @@ final class Accessories implements Listener {
     private final CombatStats combat;
     private final File file;
     private final YamlConfiguration data;
-    private final NamespacedKey typeKey, modelKey;
+    private final NamespacedKey typeKey, modelKey, tierKey, bossKey, sourceKey;
 
     Accessories(PipiLife plugin, CombatStats combat) {
         this.plugin = plugin;
         this.combat = combat;
         typeKey = new NamespacedKey(plugin, "accessory");
         modelKey = new NamespacedKey(plugin, "accessory_model");
+        tierKey = new NamespacedKey(plugin, "accessory_tier");     // "1"~"3" (세트효과·계승)
+        bossKey = new NamespacedKey(plugin, "accessory_boss");     // "1" = 보스 장신구
+        sourceKey = new NamespacedKey(plugin, "accessory_source"); // 설명 마지막 줄 (출처)
         file = new File(plugin.getDataFolder(), "accessories.yml");
         data = YamlConfiguration.loadConfiguration(file);
         instance = this;
@@ -199,107 +202,212 @@ final class Accessories implements Listener {
 
     private boolean give(Player player, String[] args) {
         if (!player.isOp()) { player.sendMessage("§c관리자 전용 명령어입니다."); return true; }
+        if (args.length >= 3 && args[2].matches("[123]")) { // /pipilife accessory give <1|2|3> [boss]: 레이드 보상과 같은 장신구
+            int tier = Integer.parseInt(args[2]);
+            boolean boss = args.length >= 4 && args[3].equalsIgnoreCase("boss");
+            ItemStack item = boss ? boss(tier, "관리자 테스트", BOSS_NAMES[tier]) : normal(tier, "관리자 테스트");
+            if (item == null) return true;
+            for (ItemStack left : player.getInventory().addItem(item).values()) player.getWorld().dropItemNaturally(player.getLocation(), left);
+            player.sendMessage("§a" + item.getItemMeta().getDisplayName() + " §7(" + summary(item) + "§7)");
+            return true;
+        }
         Slot slot = args.length >= 3 ? Slot.of(args[2]) : null;
-        if (slot == null) { player.sendMessage("/pipilife accessory give <necklace|earring|bracelet> [모델]"); return true; }
+        if (slot == null) { player.sendMessage("/pipilife accessory give <necklace|earring|bracelet> [모델]  ·  give <1|2|3> [boss]"); return true; }
         ItemStack item = testItem(slot, args.length >= 4 ? args[3].toLowerCase(Locale.ROOT) : "basic");
         for (ItemStack left : player.getInventory().addItem(item).values()) player.getWorld().dropItemNaturally(player.getLocation(), left);
         player.sendMessage("§a테스트 " + slot.label + "을(를) 받았어요. 우클릭하거나 가방(E)의 " + slot.label + " 칸에 넣어 장착하세요.");
         return true;
     }
 
-    /** 테스트용 악세서리: 옵션 줄 2개 (스탯 기획 전 임시 값). */
+    /** 테스트용 악세서리: 옵션 줄 2개 (티어 없음 = 세트효과 없음). */
     private ItemStack testItem(Slot slot, String model) {
         List<Enchants.Line> lines = switch (slot) {
             case NECKLACE -> List.of(new Enchants.Line(205, 1), new Enchants.Line(212, 0));   // 행운 +40, 치명타 +3%
             case EARRING -> List.of(new Enchants.Line(206, 1), new Enchants.Line(213, 0));    // 힘 +40, 체력 +20
             case BRACELET -> List.of(new Enchants.Line(207, 1), new Enchants.Line(214, 0));   // 민첩 +40, 체력 +3%
         };
-        return create(slot, "§b[테스트] " + slot.label, model, "악세서리", lines, List.of("§8스탯은 기획 확정 전 임시 값입니다."));
+        return create(slot, "§b[테스트] " + slot.label, model, 0, false, lines, "§8스탯은 기획 확정 전 임시 값입니다.");
     }
 
-    private ItemStack create(Slot slot, String name, String model, String kind, List<Enchants.Line> lines, List<String> extra) {
+    // ------------------------------------------------------------------ 레이드 보상 장신구 (티어 1~3, 일반 / 보스)
+
+    /** 보스 장신구 이름에 쓰는 보스 (티어별): 1 워든, 2 비탄의 군주, 3 아함카라. */
+    static final String[] BOSS_NAMES = {"", "워든", "비탄의 군주", "아함카라"};
+    /** 일반 장신구 모델 (티어별 아이콘·외형, PipiTravel 이 그린다). */
+    private static final String[] MODELS = {"basic", "deep", "sorrow", "ahamkara"};
+    /** 보스 장신구 모델 (티어별): 워든의 귀걸이, 비탄의 군주의 목걸이, 아함카라의 팔찌. */
+    private static final String[] BOSS_MODELS = {"lord", "warden", "lord", "ahamkara_boss"};
+
+    /** 장신구 옵션 풀 (클리어 보상·인챈트 공통): 방어구 옵션 201~214 + 올스탯 222·223 (= Enchants.ARMOR_IDS). */
+    private static final int[] OPTS = {201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 222, 223};
+
+    /** 클리어 보상 줄 등급 확률 (%) [티어][레어, 에픽, 유니크, 레전더리]: 줄마다 따로 뽑는다. */
+    private static final int[][] GRADE_ODDS = {
+        {100, 0, 0, 0},
+        {97, 3, 0, 0},     // 1티어
+        {30, 67, 3, 0},    // 2티어
+        {0, 30, 67, 3}};   // 3티어
+
+    private static Enchants.Line set(int opt, double value) { return new Enchants.Line(opt, 0, value); }
+
+    /**
+     * 세트효과 [그룹][0 = 2개, 1 = 3개] (3개면 2개 효과도 같이 붙는다). 그룹 0 보스 장신구 (귀걸이·목걸이·팔찌), 1~3 같은 티어 일반 장신구.
+     * 보스 장신구는 일반 티어 세트 개수에 들어가지 않는다.
+     */
+    private static final List<List<List<Enchants.Line>>> SETS = List.of(
+        List.of(List.of(set(224, 6), set(225, 6), set(220, 6)), List.of(set(218, 12), set(217, 12), set(224, 9))),   // 보스
+        List.of(List.of(set(215, 3)), List.of(set(218, 3))),                                                       // 1티어
+        List.of(List.of(set(215, 6), set(212, 5)), List.of(set(218, 6), set(224, 3))),                             // 2티어
+        List.of(List.of(set(215, 9), set(212, 8)), List.of(set(218, 9), set(217, 9), set(224, 6))));               // 3티어
+
+    /** 일반 장신구: 부위 랜덤, 옵션 3줄 (줄마다 옵션·등급을 따로 뽑음, 같은 옵션 중복 가능). 시스템이 준비되지 않았으면 null. */
+    static ItemStack normal(int tier, String source) {
+        Accessories a = instance;
+        if (a == null) return null;
+        tier = Math.clamp(tier, 1, 3);
+        var r = java.util.concurrent.ThreadLocalRandom.current();
+        Slot slot = Slot.values()[r.nextInt(Slot.values().length)];
+        return a.create(slot, source + " " + slot.label, MODELS[tier], tier, false, rollLines(tier, r), "§8" + source + " 클리어 보상");
+    }
+
+    /** 보스 장신구: 부위는 티어로 고정 (1 귀걸이, 2 목걸이, 3 팔찌), 옵션은 같은 티어 일반 장신구와 같은 확률로 3줄. */
+    static ItemStack boss(int tier, String source, String bossName) {
+        Accessories a = instance;
+        if (a == null) return null;
+        tier = Math.clamp(tier, 1, 3);
+        Slot slot = tier == 1 ? Slot.EARRING : tier == 2 ? Slot.NECKLACE : Slot.BRACELET;
+        return a.create(slot, "§6" + bossName + "의 " + slot.label, BOSS_MODELS[tier], tier, true,
+            rollLines(tier, java.util.concurrent.ThreadLocalRandom.current()), "§8" + source + " 전리품 경매");
+    }
+
+    private static List<Enchants.Line> rollLines(int tier, java.util.Random r) {
+        List<Enchants.Line> lines = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            int roll = r.nextInt(100), grade = 0;
+            for (int acc = 0; grade < 3; grade++) { acc += GRADE_ODDS[tier][grade]; if (roll < acc) break; }
+            lines.add(new Enchants.Line(OPTS[r.nextInt(OPTS.length)], Math.min(grade, 3)));
+        }
+        return lines;
+    }
+
+    private static int maxGrade(List<Enchants.Line> lines) {
+        int g = 0;
+        for (Enchants.Line l : lines) g = Math.max(g, Math.clamp(l.grade(), 0, 3));
+        return g;
+    }
+
+    private ItemStack create(Slot slot, String name, String model, int tier, boolean boss, List<Enchants.Line> lines, String source) {
         Material mod = ModItems.byIdOrNull(slot.id); // PipiFacilities necklace / earring / bracelet
         ItemStack item = new ItemStack(mod != null ? mod : slot.icon);
         var meta = item.getItemMeta();
         meta.setDisplayName(name);
-        Enchants.write(meta, lines, 0);
-        List<String> lore = new ArrayList<>();
-        lore.add("§7" + slot.label + " §8· " + kind);
-        for (Enchants.Line l : lines) lore.add(Enchants.loreLine(l));
-        lore.add("§8우클릭하거나 가방(E)의 " + slot.label + " 칸에 넣어 장착");
-        lore.addAll(extra);
-        meta.setLore(lore);
-        meta.getPersistentDataContainer().set(typeKey, PersistentDataType.STRING, slot.id);
-        meta.getPersistentDataContainer().set(modelKey, PersistentDataType.STRING, model);
+        var pdc = meta.getPersistentDataContainer();
+        pdc.set(typeKey, PersistentDataType.STRING, slot.id);
+        pdc.set(modelKey, PersistentDataType.STRING, model);
+        if (tier > 0) pdc.set(tierKey, PersistentDataType.STRING, String.valueOf(tier));
+        if (boss) pdc.set(bossKey, PersistentDataType.STRING, "1");
+        pdc.set(sourceKey, PersistentDataType.STRING, source);
+        Enchants.write(meta, lines, maxGrade(lines));
         meta.setMaxStackSize(1);
         item.setItemMeta(meta);
+        relore(item);
         return item;
     }
 
-    /** 1단계 장신구 옵션: 행운 / 힘 / 민첩 / 지능 (2단계 보스부터 옵션을 늘릴 예정). */
-    private static final int[] TIER1_OPTS = {205, 206, 207, 208};
-
-    /**
-     * 1단계 보스(딥 다크 시티) 보상 장신구: 부위 3종 중 하나, 옵션 2줄 (줄마다 4종 중 독립으로 뽑음, 중복 가능, 값 min~max 정수 동일 확률), 레어 등급.
-     * 장신구마다 부위·옵션·수치를 따로 뽑는다 (같은 부위가 몰려 나오는 것도 운).
-     * 악세서리 시스템이 아직 준비되지 않았으면 null.
-     */
-    static ItemStack tier1(String source, int min, int max) {
+    /** 장신구 티어 (1~3), 티어가 없는 테스트 장신구는 0. 예전 장신구는 모델로 판단 (deep 1, sorrow·lord 2). */
+    static int tierOf(ItemStack item) {
         Accessories a = instance;
-        if (a == null) return null;
-        var r = java.util.concurrent.ThreadLocalRandom.current();
-        Slot slot = Slot.values()[r.nextInt(Slot.values().length)];
-        int lo = Math.max(1, Math.min(min, max)), hi = Math.max(lo, Math.max(min, max));
-        List<Enchants.Line> lines = new ArrayList<>();
-        for (int i = 0; i < 2; i++) // 줄마다 독립 시행 (같은 옵션이 두 줄 나올 수 있음)
-            lines.add(new Enchants.Line(TIER1_OPTS[r.nextInt(TIER1_OPTS.length)], 0, r.nextInt(lo, hi + 1)));
-        return a.create(slot, Enchants.COLORS[0] + source + " " + slot.label, "deep", "1단계 장신구", lines, List.of("§8" + source + " 클리어 보상"));
+        if (a == null || a.slotOf(item) == null) return 0;
+        String t = item.getItemMeta().getPersistentDataContainer().get(a.tierKey, PersistentDataType.STRING);
+        if (t != null && t.matches("[123]")) return Integer.parseInt(t);
+        return switch (a.model(item)) { case "deep" -> 1; case "sorrow", "lord" -> 2; default -> 0; };
+    }
+
+    /** 보스 장신구 (경매품). 예전 비탄의 군주 장신구는 모델 lord. */
+    static boolean isBoss(ItemStack item) {
+        Accessories a = instance;
+        if (a == null || a.slotOf(item) == null) return false;
+        return item.getItemMeta().getPersistentDataContainer().has(a.bossKey, PersistentDataType.STRING) || a.model(item).equals("lord");
+    }
+
+    /** 세트 그룹: 0 보스, 1~3 일반 티어, -1 세트 없음. */
+    private static int group(ItemStack item) {
+        if (isBoss(item)) return 0;
+        int t = tierOf(item);
+        return t > 0 ? t : -1;
+    }
+
+    /** 장착한 장신구로 켜진 세트효과 줄 (값 고정). CombatStats 가 옵션 줄처럼 더한다. */
+    static List<Enchants.Line> setLines(ItemStack[] worn) {
+        int[] count = new int[4];
+        for (ItemStack item : worn) { int g = item == null ? -1 : group(item); if (g >= 0) count[g]++; }
+        List<Enchants.Line> out = new ArrayList<>();
+        for (int g = 0; g < 4; g++) {
+            if (count[g] >= 2) out.addAll(SETS.get(g).get(0));
+            if (count[g] >= 3) out.addAll(SETS.get(g).get(1));
+        }
+        return out;
+    }
+
+    private static String describe(Enchants.Line l) {
+        Enchants.Opt o = Enchants.byId(l.opt());
+        return o == null ? "?" : o.label() + " +" + Enchants.fmt(Enchants.value(o, l)) + (o.pct() ? "%" : "");
+    }
+
+    private static String describe(List<Enchants.Line> lines) {
+        StringBuilder b = new StringBuilder();
+        for (Enchants.Line l : lines) b.append(b.length() > 0 ? ", " : "").append(describe(l));
+        return b.toString();
+    }
+
+    /** 옵션 줄 요약 (보상 메시지용): "§9[레어] 힘 +20§7, ...". */
+    static String summary(ItemStack item) {
+        StringBuilder b = new StringBuilder();
+        for (Enchants.Line l : Enchants.read(item)) b.append(b.length() > 0 ? "§7, " : "").append(Enchants.loreLine(l));
+        return b.toString();
+    }
+
+    /** 계승 종류: 일반 장신구끼리 같은 부위만 ("acc_<부위>"), 보스·테스트 장신구는 null (계승 불가). */
+    static String inheritKind(ItemStack item) {
+        Accessories a = instance;
+        if (a == null || isBoss(item) || tierOf(item) == 0) return null;
+        Slot slot = a.slotOf(item);
+        return slot == null ? null : "acc_" + slot.id;
     }
 
     /**
-     * 2단계 장신구 옵션 풀: 방어구 옵션 (201~214, 올스탯 222·223). 무기 전용 옵션(215~221)과
-     * 스킬 쿨타임 감소 / 스킬 지속시간 증가(224·225)는 붙지 않는다 (쿨감·지속은 보스 경매 전용 장신구에만).
+     * 이름 색·설명을 지금 옵션 줄에 맞게 다시 쓴다 (생성·인챈트·계승 후). 일반 장신구 이름 색은 가장 높은 줄 등급,
+     * 아이템 등급(smith_grade)도 가장 높은 줄 등급으로 맞춘다.
      */
-    private static final int[] TIER2_OPTS = {201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 222, 223};
-
-    /**
-     * 2단계 보스(통곡의 왕좌) 보상 장신구: 부위 3종 중 하나, 옵션 2줄 (줄마다 풀에서 독립으로 뽑음, 같은 옵션 중복 가능), 에픽 등급.
-     * 수치는 레어 값 ~ 에픽 값 사이 동일 확률: 고정 수치는 정수, % 옵션은 소수점 한 자리.
-     */
-    static ItemStack tier2(String source) {
+    static void relore(ItemStack item) {
         Accessories a = instance;
-        if (a == null) return null;
-        var r = java.util.concurrent.ThreadLocalRandom.current();
-        Slot slot = Slot.values()[r.nextInt(Slot.values().length)];
-        int first = r.nextInt(TIER2_OPTS.length), second = r.nextInt(TIER2_OPTS.length); // 줄마다 독립 시행 (같은 옵션이 두 줄 나올 수 있음)
-        List<Enchants.Line> lines = List.of(rollLine(TIER2_OPTS[first], 0, 1, r), rollLine(TIER2_OPTS[second], 0, 1, r));
-        return a.create(slot, Enchants.COLORS[1] + source + " " + slot.label, "sorrow", "2단계 장신구", lines, List.of("§8" + source + " 클리어 보상"));
-    }
-
-    /**
-     * 2단계 보스 경매 전용 장신구 옵션 풀: 스킬 쿨타임 감소, 스킬 지속시간 증가, 데미지%, 올스탯%, 공격력%, 보스 데미지%, 치명타 확률%.
-     * 올스탯%·치명타는 무기 쪽 옵션 (에픽 값이 더 높음: 6%, 8%).
-     */
-    private static final int[] TIER2_BOSS_OPTS = {224, 225, 218, 220, 215, 217, 219};
-
-    /** 2단계 보스 경매 전용 장신구: 부위 랜덤, 옵션 2줄 (줄마다 독립으로 뽑음, 중복 가능), 수치는 에픽 최대값 고정. */
-    static ItemStack tier2Boss(String source, String bossName) {
-        Accessories a = instance;
-        if (a == null) return null;
-        var r = java.util.concurrent.ThreadLocalRandom.current();
-        Slot slot = Slot.values()[r.nextInt(Slot.values().length)];
-        int first = r.nextInt(TIER2_BOSS_OPTS.length), second = r.nextInt(TIER2_BOSS_OPTS.length); // 줄마다 독립 시행 (같은 옵션이 두 줄 나올 수 있음)
-        List<Enchants.Line> lines = List.of(new Enchants.Line(TIER2_BOSS_OPTS[first], 1), new Enchants.Line(TIER2_BOSS_OPTS[second], 1));
-        return a.create(slot, "§6" + bossName + "의 " + slot.label, "lord", "보스 전용 장신구", lines, List.of("§8" + source + " 전리품 경매"));
-    }
-
-    /** 옵션 한 줄: lowGrade 값 ~ highGrade 값 사이 (고정 수치 정수, % 소수점 한 자리), 표시 등급은 highGrade. */
-    private static Enchants.Line rollLine(int id, int lowGrade, int highGrade, java.util.Random r) {
-        Enchants.Opt o = Enchants.byId(id);
-        double lo = Enchants.value(o, lowGrade), hi = Enchants.value(o, highGrade);
-        double v = o.pct() ? r.nextInt((int) Math.round(lo * 10), (int) Math.round(hi * 10) + 1) / 10.0
-            : r.nextInt((int) Math.round(lo), (int) Math.round(hi) + 1);
-        return new Enchants.Line(id, highGrade, v);
+        Slot slot = a == null ? null : a.slotOf(item);
+        if (slot == null) return;
+        int tier = tierOf(item);
+        boolean boss = isBoss(item);
+        var meta = item.getItemMeta();
+        var lines = Enchants.read(item);
+        int grade = maxGrade(lines);
+        Enchants.write(meta, lines, grade);
+        String source = meta.getPersistentDataContainer().get(a.sourceKey, PersistentDataType.STRING);
+        if (source == null && meta.hasLore()) // 예전 장신구: 출처 줄을 그대로 옮긴다
+            for (String l : meta.getLore()) if (l.contains("클리어 보상") || l.contains("전리품 경매")) source = l;
+        if (!boss && tier > 0 && meta.hasDisplayName())
+            meta.setDisplayName(Enchants.COLORS[grade] + meta.getDisplayName().replaceFirst("^(§.)+", ""));
+        List<String> lore = new ArrayList<>();
+        lore.add("§7" + slot.label + " §8· " + (tier > 0 ? tier + "티어 " + (boss ? "보스 장신구" : "장신구") : "악세서리"));
+        for (Enchants.Line l : lines) lore.add(Enchants.loreLine(l));
+        int g = boss ? 0 : tier > 0 ? tier : -1;
+        if (g >= 0) {
+            lore.add(boss ? "§e세트효과 §7(보스 장신구 귀걸이·목걸이·팔찌)" : "§e세트효과 §7(" + tier + "티어 일반 장신구)");
+            lore.add("§7 2개: " + describe(SETS.get(g).get(0)));
+            lore.add("§7 3개: " + describe(SETS.get(g).get(1)));
+        }
+        lore.add("§8우클릭하거나 가방(E)의 " + slot.label + " 칸에 넣어 장착");
+        if (tier > 0) lore.add(boss ? "§8인챈트 가능 · 계승 불가" : "§8인챈트 · 계승 가능 (같은 부위 일반 장신구끼리)");
+        if (source != null) lore.add(source);
+        meta.setLore(lore);
+        item.setItemMeta(meta);
     }
 
     // ------------------------------------------------------------------ 동기화

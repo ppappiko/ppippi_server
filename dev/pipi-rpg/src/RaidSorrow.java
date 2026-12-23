@@ -238,9 +238,9 @@ final class RaidSorrow implements Listener {
         c.addDefault(P + "g3.reward.steel", 60);
         c.addDefault(P + "g3.reward.level-vouchers", 4);
         c.addDefault(P + "g3.reward.soul-stone", 1);          // 비탄의 군주 영혼석 (3관문만)
-        c.addDefault(P + "g3.reward.accessory-count-min", 2); // 2단계 장신구 개수 (동일 확률, 3관문만)
-        c.addDefault(P + "g3.reward.accessory-count-max", 6);
-        c.addDefault(P + "g3.auction.accessory-chance", 5.0); // 경매에 보스 전용 장신구가 올라올 확률 (%)
+        c.addDefault(P + "g3.reward.accessory-count-min", 1); // 2티어 장신구 개수 (동일 확률, 3관문만)
+        c.addDefault(P + "g3.reward.accessory-count-max", 3);
+        c.addDefault(P + "g3.auction.accessory-chance", 5.0); // 경매에 2티어 보스 장신구 (비탄의 군주의 목걸이)가 올라올 확률 (%)
         c.addDefault(P + "auction.start", 55);                // 3관문 클리어 전리품 경매(스킬북 · 보스 장신구) 최소 입찰가 (1인 클리어 포함)
         c.addDefault(P + "auction.solo-start", 1000000);      // (사용 안 함: 1인 클리어도 auction.start)
         c.addDefault(P + "barriers", false);                 // true = 1·3관문에도 통곡의 장막(투명 장벽). 2관문은 항상 사용
@@ -887,7 +887,7 @@ final class RaidSorrow implements Listener {
             String skill = ClassSkills.randomSkill("sorrow");
             List<RaidAuction.Lot> lots = new ArrayList<>(List.of(new RaidAuction.Lot("스킬북 · " + ClassSkills.NAMES.get(skill), ClassSkills.skillBook(plugin, "sorrow", skill), start)));
             ItemStack boss = rollBossAccessory();
-            if (boss != null) lots.add(new RaidAuction.Lot("보스 전용 장신구", boss, start));
+            if (boss != null) lots.add(new RaidAuction.Lot("보스 장신구", boss, start));
             try { dd.startLootAuction(RAID_NAME, on, lots, 0); }
             catch (RuntimeException ex) { plugin.getLogger().severe("sorrow auction start failed: " + ex); }
         }, 70L);
@@ -908,19 +908,19 @@ final class RaidSorrow implements Listener {
         giveGate(p, gate);
         if (loot && gate == 3) {
             give(p, ClassSkills.skillBook(plugin, "sorrow"));
-            ItemStack boss = Accessories.tier2Boss(RAID_NAME, BOSS_NAME);
-            give(p, boss);
+            ItemStack boss = Accessories.boss(2, RAID_NAME, BOSS_NAME);
+            if (boss != null) give(p, boss);
             say(p, "§6[경매품] §f스킬북 · 통곡의 왕좌" + (boss != null ? " · " + boss.getItemMeta().getDisplayName() : ""));
         }
     }
 
     private static final String BOSS_NAME = "비탄의 군주";
 
-    /** 3관문 경매: g3.auction.accessory-chance % 확률로 보스 전용 장신구 1개 (아니면 null). */
+    /** 3관문 경매: g3.auction.accessory-chance % 확률로 2티어 보스 장신구 (목걸이) 1개 (아니면 null). */
     private ItemStack rollBossAccessory() {
         double chance = plugin.getConfig().getDouble(P + "g3.auction.accessory-chance");
         if (java.util.concurrent.ThreadLocalRandom.current().nextDouble(100) >= chance) return null;
-        return Accessories.tier2Boss(RAID_NAME, BOSS_NAME);
+        return Accessories.boss(2, RAID_NAME, BOSS_NAME);
     }
 
     private void giveGate(Player p, int gate) {
@@ -947,22 +947,18 @@ final class RaidSorrow implements Listener {
         }
     }
 
-    /** 2단계 장신구 count-min~count-max 개 (동일 확률), 각각 부위·옵션 2줄·수치 랜덤. */
+    /** 2티어 장신구 count-min~count-max 개 (동일 확률), 각각 부위·옵션 3줄·등급 랜덤. */
     private void giveAccessories(Player p) {
         int a = Math.max(1, ci("g3.reward.accessory-count-min")), b = Math.max(1, ci("g3.reward.accessory-count-max"));
         int n = java.util.concurrent.ThreadLocalRandom.current().nextInt(Math.min(a, b), Math.max(a, b) + 1);
         List<String> got = new ArrayList<>();
         for (int i = 0; i < n; i++) {
-            ItemStack it = Accessories.tier2(RAID_NAME);
+            ItemStack it = Accessories.normal(2, RAID_NAME);
             if (it == null) return;
             give(p, it);
-            List<String> lore = it.getItemMeta().getLore();
-            StringBuilder opts = new StringBuilder();
-            if (lore != null) for (int j = 1; j < lore.size() && j <= 2; j++)
-                opts.append(j > 1 ? ", " : "").append(lore.get(j).replaceAll("§.", "").replaceFirst("^\\[[^]]+] ", ""));
-            got.add(it.getItemMeta().getDisplayName() + " §7(" + opts + ")");
+            got.add(it.getItemMeta().getDisplayName() + " §7(" + Accessories.summary(it) + "§7)");
         }
-        say(p, "§6[3관문 보상] §f2단계 장신구 " + n + "개");
+        say(p, "§6[3관문 보상] §f2티어 장신구 " + n + "개");
         for (String g : got) p.sendMessage("  §8- " + g);
     }
 }

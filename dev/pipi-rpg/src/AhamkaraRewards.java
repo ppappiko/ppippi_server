@@ -30,15 +30,15 @@ final class AhamkaraRewards {
         c.addDefault(P + "s1.reward.gold", 250000);          // 1구간 (1·2관문)
         c.addDefault(P + "s1.reward.steel", 50);
         c.addDefault(P + "s1.reward.level-vouchers", 4);
-        c.addDefault(P + "s1.reward.accessory-count-min", 1); // 2단계 장신구
+        c.addDefault(P + "s1.reward.accessory-count-min", 1); // 3티어 장신구 (줄마다 에픽 30% / 유니크 67% / 레전더리 3%)
         c.addDefault(P + "s1.reward.accessory-count-max", 3);
         c.addDefault(P + "s2.reward.gold", 400000);          // 2구간 (심장런)
         c.addDefault(P + "s2.reward.steel", 80);
         c.addDefault(P + "s2.reward.level-vouchers", 6);
-        c.addDefault(P + "s2.reward.accessory-count-min", 3);
-        c.addDefault(P + "s2.reward.accessory-count-max", 7);
+        c.addDefault(P + "s2.reward.accessory-count-min", 1);
+        c.addDefault(P + "s2.reward.accessory-count-max", 3);
         c.addDefault(P + "s2.auction.start", 10000);          // 경매 최소 입찰가
-        c.addDefault(P + "s2.auction.accessory-chance", 100.0); // 경매에 보스 전용 장신구가 올라올 확률 (%)
+        c.addDefault(P + "s2.auction.accessory-chance", 5.0); // 경매에 3티어 보스 장신구 (아함카라의 팔찌)가 올라올 확률 (%)
     }
 
     private int ci(String k) { return plugin.getConfig().getInt(P + k); }
@@ -81,25 +81,31 @@ final class AhamkaraRewards {
         try {
             int a = Math.max(0, ci(s + "reward.accessory-count-min")), b = Math.max(0, ci(s + "reward.accessory-count-max"));
             int n = a == b ? a : java.util.concurrent.ThreadLocalRandom.current().nextInt(Math.min(a, b), Math.max(a, b) + 1);
-            int got = 0;
-            for (int i = 0; i < n; i++) { ItemStack it = Accessories.tier2(RAID_NAME); if (it == null) break; put(p, it); got++; }
-            if (got > 0) p.sendMessage(NAME + "§6[" + section + "구간 보상] §f2단계 장신구 " + got + "개");
+            List<String> got = new ArrayList<>();
+            for (int i = 0; i < n; i++) {
+                ItemStack it = Accessories.normal(3, RAID_NAME);
+                if (it == null) break;
+                put(p, it);
+                got.add(it.getItemMeta().getDisplayName() + " §7(" + Accessories.summary(it) + "§7)");
+            }
+            if (!got.isEmpty()) p.sendMessage(NAME + "§6[" + section + "구간 보상] §f3티어 장신구 " + got.size() + "개");
+            for (String g : got) p.sendMessage("  §8- " + g);
         } catch (RuntimeException ex) {
             plugin.getLogger().severe("ahamkara accessory reward failed for " + p.getName() + ": " + ex);
             p.sendMessage(NAME + "§c장신구 지급 중 오류가 발생했습니다. 관리자에게 문의하세요.");
         }
     }
 
-    /** 2구간 전리품 경매: 보스 전용 장신구 (딥 다크 경매 창 · 타이머 공유). */
+    /** 2구간 전리품 경매: s2.auction.accessory-chance % 확률로 3티어 보스 장신구 (아함카라의 팔찌) (딥 다크 경매 창 · 타이머 공유). */
     private void auction(List<Player> party) {
         RaidDeepDark dd = plugin.deepDarkRaid();
         List<Player> on = new ArrayList<>();
         for (Player p : party) if (p.isOnline()) on.add(p);
         if (dd == null || on.isEmpty()) return;
         if (java.util.concurrent.ThreadLocalRandom.current().nextDouble(100) >= plugin.getConfig().getDouble(P + "s2.auction.accessory-chance")) return;
-        ItemStack boss = Accessories.tier2Boss(RAID_NAME, BOSS_NAME);
+        ItemStack boss = Accessories.boss(3, RAID_NAME, BOSS_NAME);
         if (boss == null) return;
-        try { dd.startLootAuction(RAID_NAME, on, new ArrayList<>(List.of(new RaidAuction.Lot("보스 전용 장신구", boss, Math.max(1, ci("s2.auction.start"))))), 0); }
+        try { dd.startLootAuction(RAID_NAME, on, new ArrayList<>(List.of(new RaidAuction.Lot("보스 장신구", boss, Math.max(1, ci("s2.auction.start"))))), 0); }
         catch (RuntimeException ex) { plugin.getLogger().severe("ahamkara auction start failed: " + ex); }
     }
 

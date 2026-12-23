@@ -598,6 +598,50 @@ const RAID = {
     band(k, C.gold, () => { for (const [x, y] of [[4.6, 18], [8, 21.8], [24, 21.8], [27.4, 18]]) { k.d(P([x, y - 1.9], [x + 1.6, y], [x, y + 1.9], [x - 1.6, y]), ROYAL, 4.5); k.set(Math.floor(x - .6), Math.floor(y - .6), ROYAL[5]); } skull(k, 16, 19); crown(k, 16, 20, 4.8, 4.6); });
   },
 };
+// 아함카라 (3티어): 붉은 깃털 부채 + 금 줄기 끝의 마름모 눈, 보스는 뼈 가면·상아 뿔·분홍 보석 (make-ahamkara-boss.mjs 색)
+const CRIM = ['#2a0612', '#520d1c', '#851a25', '#b92f2c', '#df5638', '#f58a55'], IVORY = ['#3e2a20', '#6a4a3a', '#a57e58', '#d6b382', '#f2dcae', '#fff4d6'];
+const PINK = ['#5a0b34', '#b01f6c', '#ee4a96', '#ff8cbd', '#ffd0e4', '#ffffff'], LIT = ['#6b1e05', '#c8420c', '#ff7d14', '#ffb52e', '#ffe37a', '#fffbe0'];
+const DULL = ['#0a0508', '#1d1016', '#33202a', '#523743', '#77545c', '#9a7680'];
+/** 금 테두리 마름모 눈 (x,y 가운데, r 반지름). lit = 켜진 눈(호박색) */
+const diaEye = (k, x, y, r, lit) => {
+  k.d(P([x, y - r], [x + r, y], [x, y + r], [x - r, y]), C.gold, (a, b) => (a + b < x + y ? 5 : 3));
+  k.d(P([x, y - r + 1.4], [x + r - 1.4, y], [x, y + r - 1.4], [x - r + 1.4, y]), lit ? LIT : DULL, lit ? 'ball' : 2, lit ? { add: .4 } : undefined);
+  k.l(S(.9, [x, y - r + 2], [x, y + r - 2]), DULL, 0);
+};
+/** 깃털: (x,top) ~ (x,bottom), 반폭 w. 금 줄기가 가운데로 지나간다 */
+const feather = (k, x, top, bottom, w) => {
+  const h = bottom - top;
+  k.d(P([x, top], [x + w, top + h * .3], [x + w * .9, top + h * .72], [x, bottom], [x - w * .9, top + h * .72], [x - w, top + h * .3]), CRIM, (a) => (a < x ? 4 : 2.6));
+  for (let i = 1; i < 4; i++) { const y = top + h * i / 4.4; k.l(S(.8, [x - w * .8, y + 2], [x, y]), CRIM, 1.6); k.l(S(.8, [x + w * .8, y + 2], [x, y]), CRIM, 1); }
+  k.l(S(1, [x, top + 1], [x, bottom - .6]), C.gold, 4);
+};
+Object.assign(RAID, {
+  necklace_ahamkara: (k) => { chain(k, C.gold, CRIM, 12, 15); feather(k, 16, 12.4, 31, 7); diaEye(k, 16, 20.6, 4.6, false); k.d(Q(14, 11.4, 4, 2), C.gold, 4); },
+  earring_ahamkara: (k) => { for (const x of [9, 23]) {
+    k.d(M(E(x, 4.6, 3.2, 3.2), E(x, 5, 1.8, 1.8)), C.gold, 5); k.d(S(1.2, [x, 8], [x, 11.4]), C.gold, 4); feather(k, x, 11, 30.6, 4.4); diaEye(k, x, 19.4, 3, false);
+  } },
+  bracelet_ahamkara: (k) => band(k, CRIM, () => {                                      // 붉은 비늘 팔찌 + 금 줄 + 마름모 눈
+    k.l(M(E(16, 14.6, 13, 9.4), E(16, 14.6, 12.2, 8.6)), C.gold, 4);
+    for (const [x, y] of [[5.4, 19.6], [26.6, 19.6]]) diaEye(k, x, y, 2.6, false);
+    for (const [x, y] of [[9.6, 23.4], [22.4, 23.4]]) { k.d(E(x, y, 1.3), C.gold, 4); k.set(Math.floor(x - .5), Math.floor(y - .5), C.gold[5]); }
+    diaEye(k, 16, 22.6, 5.6, false); }),
+  earring_warden: (k) => { for (const [x, s] of [[9, -1], [23, 1]]) {                 // 워든의 귀걸이(보스): 금 고리 + 워든 머리 + 영혼 심장
+    k.d(M(E(x, 4.4, 3, 3), E(x, 4.8, 1.7, 1.7)), C.gold, 5); k.d(Q(x - 3, 7.6, 6, 1.8), C.gold, 4);
+    antler(k, x - 2.4, 13.4, -1, .8); antler(k, x + 2.4, 13.4, 1, .8);
+    k.d(P([x - 3.8, 9.4], [x + 3.8, 9.4], [x + 4, 15.4], [x + 2, 18.4], [x - 2, 18.4], [x - 4, 15.4]), SCULK, undefined, { add: .6 }); k.px(`${x - 2},16 ${x - 1},17 ${x},17 ${x + 1},17 ${x + 2},16`, SOUL[3]);
+    k.d(S(1.2, [x, 18.4], [x, 21]), C.gold, 4); k.d(E(x, 25.2, 3.8, 4.2), SOUL, 'ball', { add: .4 }); k.l(M(E(x, 25.2, 3.8, 4.2), E(x, 25.2, 2.9, 3.3)), C.gold, 3.5); k.set(x - 2, 23, '#ffffff');
+  } },
+  bracelet_ahamkara_boss: (k) => {                                                    // 아함카라의 팔찌(보스): 솟은 붉은 깃털 + 금 띠 + 뼈 가면
+    for (const [x, y, h] of [[3.6, 13, 8], [9.6, 8.4, 7], [22.4, 8.4, 7], [28.4, 13, 8]]) { k.d(P([x - 2, y], [x - 1.2, y - h * .6], [x, y - h], [x + 1.2, y - h * .6], [x + 2, y]), CRIM, (a) => (a < x ? 4.5 : 2.6)); k.l(S(.8, [x, y], [x, y - h + 1]), C.gold, 4); k.set(Math.floor(x), Math.floor(y - h), C.gold[5]); }
+    band(k, C.gold, () => {
+      for (const [x, y] of [[5.4, 19], [26.6, 19]]) diaEye(k, x, y, 2.8, true);
+      for (const s of [-1, 1]) k.d(S([1.6, .9], [16 + s * 4.4, 17.4], [16 + s * 6.6, 14], [16 + s * 6.4, 10.4]), IVORY, 4.5);          // 상아 뿔
+      k.stamp(['..oooooooo..', '.owwwwwwwso.', 'owwwwwwwwwso', 'owEEwwwwEEso', 'owEEwwwwEEso', 'owwwwwwwwsso', '.owtwtwtwso.', '.owwtwtwtso.', '..owwwwwso..', '...oooooo...'],
+        10, 17, { o: IVORY[0], w: IVORY[4], s: IVORY[2], E: '#1d1016', t: IVORY[1] });
+      k.d(P([16, 12.4], [18.2, 14.8], [16, 17.2], [13.8, 14.8]), PINK, 'ball', { add: .4 }); k.set(15, 13, '#ffffff');
+    });
+  },
+});
 for (const [id, f] of Object.entries(RAID)) add(`accessory_${id}`, f);
 
 // ───────── 스킬북: 직업색 가죽 표지 + 금장식 + 스킬 그림

@@ -35,7 +35,7 @@ const EYE = ["sswwwwwwss", "swwvvvvwws", "wwvvddvvww", "wwvvddvvww", "swwvvvvwws
 const RIB = ["kkkkkkkkkkkk", "kbbkkggkkbbk", "kkkkgGGgkkkk", "kbbkGWWGkbbk", "kkkkGWWGkkkk", "kbbkgGGgkbbk", "kkkkkggkkkkk", "kkbbkkkkbbkk", "kkkkkkkkkkkk"], RIBP = { b: BONE[2], g: SOUL[0], G: SOUL[2], W: SOUL[4] };
 
 // ---------------------------------------------------------------- 크기: 목걸이 장식·귀걸이를 기준점에서 줄인다 (사슬은 길이 그대로 굵기만)
-const BRA = { basic: .66, deep: .6, sorrow: .62, lord: .58 }, PEND = { basic: .72, deep: .62, sorrow: .66, lord: .6 }, EAR = { basic: .66, deep: .6, sorrow: .62, lord: .58 }, PENDTOP = 22.1;
+const BRA = { basic: .66, deep: .6, sorrow: .62, lord: .58, ahamkara: .6 }, PEND = { basic: .72, deep: .62, sorrow: .66, lord: .6, ahamkara: .62 }, EAR = { basic: .66, deep: .6, sorrow: .62, lord: .58, ahamkara: .6, warden: .58 }, PENDTOP = 22.1;
 function shrink(id, n, from, to, o) {
   const [, slot, set] = id.split("_"), sc = (p, a, s) => p.map((v, i) => a[i] + (v - a[i]) * (Array.isArray(s) ? s[i] : s));
   if (slot === "earring") { const e = 8 + (from[0] < 8 ? -1 : 1) * (4 + o * .95), a = [e, 27.2 + o, 8]; return { from: sc(from, a, EAR[set]), to: sc(to, a, EAR[set]) }; }
@@ -137,8 +137,43 @@ part("acc_bracelet_lord", (box, o) => { band(box, o, 12.8, 14.2, GOLD, .55); ban
   for (const x of [lo, 1.7, hi]) for (const z of [zl, zh]) { box("spike_rarm", [x, 14.1, z], [x + .55, 15.4, z + .55], GOLD); box("spiketip_glow_rarm", [x + .08, 15.35, z + .08], [x + .47, 15.75, z + .47], ROYAL); }
   const a = outer(box, o); a("skull", 6.6, 9.4, 11.4, 14.2, 0, .9, pic(SKULL, SKULLP, "west", m(BONE))); crown((n, z0, z1, y0, y1, p, d) => a(n, z0, z1, y0, y1, d, 1.05 + d, p), 8, 14, 1.6); });
 
+// ---------------------------------------------------------------- 아함카라 (3티어): 붉은 깃털 부채 + 금 줄기 + 마름모 눈 (보스 모델 make-ahamkara-boss.mjs 와 같은 색)
+const CRIM = ["#520d1c", "#851a25", "#b92f2c", "#df5638", "#f58a55"], IVORY = ["#6a4a3a", "#a57e58", "#d6b382", "#f2dcae", "#fff4d6"], PINK = ["#b01f6c", "#ee4a96", "#ff8cbd", "#ffd0e4", "#ffffff"];
+const LIT = ["#c8420c", "#ff7d14", "#ffb52e", "#ffe37a", "#fffbe0"], DULL = ["#1d1016", "#1d1016", "#33202a", "#523743", "#77545c"], SLIT = ["#0a0508", "#0a0508", "#0a0508", "#0a0508", "#0a0508"];
+/** 금 테두리 마름모 눈을 그린 글자 그림 (w x h, 가운데 cx,cy, 반지름 c). 바깥은 bg(x, y) */
+const dia = (w, h, cx, cy, c, bg) => Array.from({ length: h }, (_, y) => Array.from({ length: w }, (_, x) => { const d = Math.abs(x - cx) + Math.abs(y - cy);
+  return d > c ? bg(x, y) : d === c ? "G" : d === c - 1 ? "g" : x === cx && d < c - 2 ? "k" : "d"; }).join(""));
+const FEATHER_EYE = dia(13, 15, 6, 6, 4, (x, y) => (x === 6 ? "G" : (y + Math.abs(x - 6)) % 3 === 0 ? "R" : "r")), EYE_D = dia(11, 11, 5, 5, 5, () => "r");
+const FEYEP = { r: CRIM[2], R: CRIM[1], g: GOLD[1], G: GOLD[3], d: "#33202a", k: "#0a0508" };
+const MASKA = ["wwwwwwwwww", "wwwwwwwwww", "wEEwwwwEEw", "wEEwwwwEEw", "wwwwwwwwww", "swwwwwwwws", "stwtwtwtws", "swtwtwtwts", "sswwwwwwss"], MASKAP = { w: IVORY[3], s: IVORY[1], E: "#1d1016", t: "#6a4a3a" };
+part("acc_necklace_ahamkara", (box, o) => { const f = chain(box, o, GOLD, CRIM, 22);
+  box("stem", [7.8, 16.4, f + .1], [8.2, 22.2, f + .5], GOLD);
+  box("feather", [6.2, 17.0, f + .1], [9.8, 21.9, f + .8], pic(FEATHER_EYE, FEYEP, "south", m(CRIM))); box("feather_tip", [7.2, 16.4, f + .15], [8.8, 17.1, f + .65], CRIM);
+  box("cap", [7.5, 21.8, f + .2], [8.5, 22.4, f + .9], GOLD); });
+part("acc_earring_ahamkara", (box, o) => ears(box, o, (b) => { b("stud", 0, .5, 27.5, 28.2, 7.6, 8.4, GOLD); b("drop", .1, .42, 26.5, 27.6, 7.8, 8.2, GOLD);
+  b("feather", 0, .7, 24.0, 26.6, 7.3, 8.7, CRIM); b("feather_tip", .1, .6, 23.3, 24.1, 7.55, 8.45, CRIM); b("stem", .6, .8, 23.6, 26.6, 7.9, 8.1, GOLD);
+  b("eyeframe", .6, .95, 24.6, 25.9, 7.35, 8.65, GOLD); b("eye", .85, 1.05, 24.85, 25.65, 7.6, 8.4, DULL); b("slit", 1.0, 1.12, 24.8, 25.7, 7.93, 8.07, SLIT); }));
+part("acc_bracelet_ahamkara", (box, o) => { band(box, o, 13.0, 14.6, CRIM); band(box, o, 13.6, 14.0, GOLD, .6, "line"); const a = outer(box, o);
+  a("eye", 6.8, 9.2, 12.6, 15.0, 0, .55, pic(EYE_D, FEYEP, "west", m(GOLD)));
+  for (const z of [6.0, 9.5]) { a("feather", z, z + .5, 14.5, 16.0, 0, .45, CRIM); a("tip", z + .05, z + .45, 15.95, 16.3, .05, .4, GOLD); }
+  box("gem_rarm", [1.6, 13.4, 10.4 + o], [2.4, 14.2, 10.8 + o], GOLD); });
+
+// ---------------------------------------------------------------- 보스 장신구 · 워든의 귀걸이 (1티어): 금 고리 + 워든 머리(빛나는 뿔) + 영혼 심장
+part("acc_earring_warden", (box, o) => ears(box, o, (b) => { b("stud", 0, .5, 28.0, 28.6, 7.6, 8.4, GOLD); b("hoop", 0, .55, 27.2, 28.1, 7.3, 8.7, GOLD);
+  b("head", 0, .95, 25.6, 27.3, 7.15, 8.85, SCULK); b("jaw", .1, .85, 25.2, 25.7, 7.4, 8.6, SCULK);
+  for (const s of [-1, 1]) { const [p, q] = mm(8 + s * .85, 8 + s * 1.7), [d, e] = mm(8 + s * 1.35, 8 + s * 1.8); b("horn_glow", .2, .65, 26.6, 27.0, p, q, SOUL); b("horn_glow", .2, .65, 26.9, 28.1, d, e, SOUL); }
+  b("link", .15, .45, 24.5, 25.3, 7.85, 8.15, GOLD); b("heart_glow", 0, .9, 23.2, 24.6, 7.35, 8.65, SOUL); b("cage", .05, .85, 23.7, 24.1, 7.2, 8.8, GOLD); }));
+
+// ---------------------------------------------------------------- 보스 장신구 · 아함카라의 팔찌 (3티어): 금 띠 위로 솟은 붉은 깃털 + 뼈 가면·상아 뿔·분홍 보석 + 켜진 눈
+part("acc_bracelet_ahamkara_boss", (box, o) => { band(box, o, 12.8, 14.2, GOLD, .55); band(box, o, 13.3, 13.7, CRIM, .65, "line");
+  const lo = -.55 - o, hi = 4 + o, zl = 5.45 - o, zh = 10 + o;
+  for (const x of [lo, 1.7, hi]) for (const z of [zl, zh]) { box("feather_rarm", [x, 14.1, z], [x + .55, 15.7, z + .55], CRIM); box("tip_rarm", [x + .08, 15.65, z + .08], [x + .47, 16.0, z + .47], GOLD); }
+  const a = outer(box, o); a("mask", 6.6, 9.4, 11.5, 14.2, 0, .9, pic(MASKA, MASKAP, "west", m(IVORY)));
+  horns((x0, x1, y0, y1) => { const [p, q] = mm(x0, x1); a("horn", p, q, y0, y1, .1, .6, IVORY); }, 8, 14.1, 1.5); a("jewel_glow", 7.6, 8.4, 14.2, 15.0, .3, .85, PINK);
+  for (const z of [10.1 + o, 5.5 - o]) box("eye_glow_rarm", [1.6, 13.15, z], [2.4, 13.85, z + .4], LIT); });
+
 // ---------------------------------------------------------------- 미리보기
-const SETS = ["basic", "deep", "sorrow", "lord"], SL = ["necklace", "earring", "bracelet"], all = (s, a = "") => SL.flatMap((k) => { const p = out[`acc_${k}_${s}${a}`]; return worn(p.els, p.tex, { arm: 0 }); });
+const SETS = ["basic", "deep", "sorrow", "lord", "ahamkara"], SL = ["necklace", "earring", "bracelet"], all = (s, a = "") => SL.flatMap((k) => { const p = out[`acc_${k}_${s}${a}`]; return worn(p.els, p.tex, { arm: 0 }); });
 const mid = (yaw) => { const v = cam(-yaw, 8), p = [8, 21.6, 8]; return [0, 1].map((i) => v[i * 4] * p[0] + v[i * 4 + 1] * p[1] + v[i * 4 + 2] * p[2]); };
 const body = mannequin(), imgs = [];
 for (const yaw of [0, -50]) for (const s of SETS) imgs.push(render([...body, ...all(s)], { view: cam(-yaw, 8), w: 360, h: 420, scale: 18, center: mid(yaw) }));
@@ -148,3 +183,5 @@ const V = { necklace: [cam(0, 4), 44, [8, 20.9]], earring: [cam(68, 4), 62, null
 for (const k of SL) for (const s of SETS) { const p = out[`acc_${k}_${s}`], [v, sc, c] = V[k]; const at = k === "earring" ? [3.8, 26.2, 8] : k === "bracelet" ? [0, 13.6, 8] : null, q = at && [v[0] * at[0] + v[1] * at[1] + v[2] * at[2], v[4] * at[0] + v[5] * at[1] + v[6] * at[2]]; near.push(render([...body, ...worn(p.els, p.tex)], { view: v, w: 360, h: 360, scale: sc, center: c ?? q })); }
 sheet(path.join(PV, "착용_가까이.png"), near, 4);
 const arm = mannequin({ armor: true }); sheet(path.join(PV, "착용_갑옷.png"), [0, -50].flatMap((yaw) => SETS.map((s) => render([...arm, ...all(s, "_armored")], { view: cam(-yaw, 8), w: 360, h: 420, scale: 18, center: mid(yaw) }))), 4);
+const boss = [["earring", "warden"], ["bracelet", "ahamkara_boss"]].map(([k, s]) => { const p = out[`acc_${k}_${s}`], [v, sc] = V[k], at = k === "earring" ? [3.8, 26.2, 8] : [0, 13.6, 8], q = [v[0] * at[0] + v[1] * at[1] + v[2] * at[2], v[4] * at[0] + v[5] * at[1] + v[6] * at[2]]; return render([...body, ...worn(p.els, p.tex)], { view: v, w: 360, h: 360, scale: sc, center: q }); });
+sheet(path.join(PV, "착용_보스_가까이.png"), boss, 2);

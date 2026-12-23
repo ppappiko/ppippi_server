@@ -116,8 +116,8 @@ raid:
         gold: 300000
         steel: 60
         level-vouchers: 4
-        accessory-count-min: 2
-        accessory-count-max: 6
+        accessory-count-min: 1
+        accessory-count-max: 3
       auction:
         accessory-chance: 5.0
     enabled: true
@@ -313,12 +313,11 @@ raid:
       - 공명 폭발
       - 심연의 방벽
       - 고요한 질주
-      # 1단계 장신구 (전원): 개수 min~max, 부위 랜덤, 힘/민첩/지능/행운 중 1줄 +stat-min~max (모두 동일 확률)
-      accessory-count-min: 2
-      accessory-count-max: 6
-      accessory-stat-min: 5
-      accessory-stat-max: 20
+      # 1티어 장신구 (전원): 개수 min~max (동일 확률), 부위 랜덤, 옵션 3줄 (줄마다 레어 97% / 에픽 3%)
+      accessory-count-min: 1
+      accessory-count-max: 3
     auction:
+      accessory-chance: 5.0
       step: 55
       start: 55
       solo-start-first: 200000

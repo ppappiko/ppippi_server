@@ -264,6 +264,7 @@ final class CombatStats implements Listener {
         ItemStack[] acc=Accessories.equipped(player);
         // 0 무기, 1~4 방어구, 5~ 악세서리 (악세서리는 옵션 줄만 더하고 아이템 레벨 평균에는 넣지 않음)
         ItemStack[] equipped={Armory.weaponFor(player),player.getInventory().getHelmet(),player.getInventory().getChestplate(),player.getInventory().getLeggings(),player.getInventory().getBoots(),acc[0],acc[1],acc[2]};
+        List<Enchants.Line> lines=new ArrayList<>(Accessories.setLines(acc)); // 장신구 세트효과 (값 고정 줄)
         for(int index=0;index<equipped.length;index++) {
             ItemStack item=equipped[index];
             if(index>=5){if(!Accessories.isAccessory(item))continue;}
@@ -272,7 +273,10 @@ final class CombatStats implements Listener {
             total+=itemLevel(item);
             double[] b=baseStats(item);for(int i=0;i<7;i++)base[i]+=b[i];
             }
-            for(var line:Enchants.read(item)) {
+            lines.addAll(Enchants.read(item));
+        }
+        {
+            for(var line:lines) {
                 var o=Enchants.byId(line.opt());if(o==null)continue;
                 double v=Enchants.value(o,line);
                 switch(o.kind()) {
