@@ -483,6 +483,7 @@ final class ClassSkills implements Listener {
             return true;
         }
         if (AhamkaraGate.holding(player)) { AhamkaraGate.essenceKey(player, slot); return true; } // 1관문 정수가 무기: 평타 = 레이저만 (Q 방출은 AhamkaraGate.drop)
+        if (slot == 5 && plugin.sorrowMelee(player)) return true; // 통곡 수정: 스킬이 아니라 맨손 좌클릭으로 친다
         Job job = combatJob(player);
         if (job == null && slot != 6) return true; // 전투 모드의 장착 무기가 아니면 스킬은 조용히 무시
         if (AhamkaraHeart.carrying(player)) return true; // 심장런 운반자는 스킬을 쓸 수 없다
@@ -3507,7 +3508,8 @@ final class ClassSkills implements Listener {
     }
 
     private boolean enemy(Player p, Entity e) {
-        return e instanceof Enemy && e instanceof LivingEntity le && !(e instanceof Player) && le.isValid() && !le.isDead();
+        return e instanceof Enemy && e instanceof LivingEntity le && !(e instanceof Player) && le.isValid() && !le.isDead()
+            && !e.getScoreboardTags().contains(RaidSorrow.FX);   // the lord's looks and dying raid mobs are only pictures
     }
 
     /** Enemies whose body is within {@code r} of {@code c} (players are never returned). */
@@ -3695,6 +3697,7 @@ final class ClassSkills implements Listener {
         ItemDisplay d = at.getWorld().spawn(flat(at), ItemDisplay.class, display -> {
             display.setItemStack(item);
             display.setPersistent(false);
+            display.addScoreboardTag("pipi_skill_fx");   // EffectSweep takes copies saved in chunk files away
             display.setBrightness(new Display.Brightness(15, 15));
             display.setBillboard(Display.Billboard.FIXED);
             display.setTeleportDuration(1);
@@ -3924,6 +3927,7 @@ final class ClassSkills implements Listener {
         ItemDisplay d = at.getWorld().spawn(at, ItemDisplay.class, display -> {
             display.setItemStack(item);
             display.setPersistent(false);
+            display.addScoreboardTag("pipi_skill_fx");   // EffectSweep takes copies saved in chunk files away
             display.setBillboard(Display.Billboard.VERTICAL);
             display.setTeleportDuration(1);
             display.setViewRange(2f);
@@ -3938,6 +3942,7 @@ final class ClassSkills implements Listener {
         BlockDisplay d = at.getWorld().spawn(at, BlockDisplay.class, display -> {
             display.setBlock(material.createBlockData());
             display.setPersistent(false);
+            display.addScoreboardTag("pipi_skill_fx");   // EffectSweep takes copies saved in chunk files away
             display.setTeleportDuration(1);
             display.setViewRange(2f);
             display.setTransformation(new Transformation(new Vector3f(-scale / 2, -scale / 2, -scale / 2), new Quaternionf(),

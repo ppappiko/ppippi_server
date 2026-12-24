@@ -21,7 +21,7 @@ import org.bukkit.util.Vector;
  * 세 번째 레이드 아함카라 3관문 「심장런」. 규칙은 2026-12-22 영상을 재서 맞췄다.
  *  - 심장이 밖에 있는 사람 중 무작위 한 명을 고른다. 그 사람만 심장을 들 수 있고 (웅크리기), 처음 20초를 받는다.
  *  - 운반자 둘레의 보호막 밖에 있으면 다가오는 어둠이 1초에 1씩 쌓여 10이면 사망. 보호막에 들어가면 바로 사라진다.
- *  - 시간이 다 되면 운반자와 보호막 안에 있던 사람이 심장 속으로 끌려간다. 운반자의 시간이 10초 남을 때마다 심장 속 무작위 자리에 시간의 구슬이 나타나고, 갇힌 사람이 먹으면 15초로 돌아간다.
+ *  - 시간이 다 되면 운반자와 보호막 안에 있던 사람이 심장 속으로 끌려간다. 운반마다 한 번, 운반자의 시간이 10초 남으면 심장 속 무작위 자리에 시간의 구슬이 갇힌 사람 수만큼 나타나고, 갇힌 사람이 먹으면 15초로 돌아간다. 한 운반에 한 사람이 하나만 먹을 수 있다.
  *  - 적은 관문이 아니라 방해꾼이다. 길은 언제나 열려 있고, 심장 속에서는 구슬을 먹지 못하게 계속 솟아난다.
  *  - 제단의 고리에 심장을 들고 올라서면 0초라도 성공. 밖에 아무도 없으면 전멸.
  * 수치는 config.yml 의 raid.ahamkara.heart.* 에 있다. 관리자 테스트: /pipilife raid test ahamkara heart [party|stop].
@@ -59,15 +59,18 @@ final class AhamkaraHeart implements Listener {
     private final class Run implements AhamkaraMobs.Field {
         World w; WardenFx fx; Phase phase = Phase.WAIT; Consumer<Boolean> done;
         final Set<UUID> outside = new LinkedHashSet<>(), inside = new LinkedHashSet<>(), taken = new LinkedHashSet<>();   // inside keeps the order of being pulled in
-        final Map<UUID, Integer> dark = new HashMap<>(), eaten = new HashMap<>();
+        final Map<UUID, Integer> dark = new HashMap<>();
+        final Set<UUID> eaten = new HashSet<>();           // took their orb during this carry
+        boolean risen;                                     // the orbs of this carry came up
         final Map<UUID, Location> safe = new HashMap<>();
         final List<Orb> orbs = new ArrayList<>();
         final boolean[] sprung = new boolean[AMBUSH.length];
-        int lastOrb = -1;
+        final Map<UUID, String> why = new HashMap<>();     // the rule that killed a player: vanilla would blame the last foe that hit
         UUID chosen;                                       // chosen = carrier while phase is CARRY
         Location heart;
         WardenFx.Piece ball, crown, dome, ring, glow;
         int t, left, carries, spawnIn, over, beat, lit = -1;
+        final ArrayDeque<int[]> toLoad = new ArrayDeque<>(); final List<int[]> held = new ArrayList<>();   // chunks kept loaded during the run
         boolean solo, ghost; int help; double ghostAt;   // solo test: the friends are played by the plugin
         public World world() { return w; }
         public WardenFx fx() { return fx; }
@@ -83,7 +86,6 @@ final class AhamkaraHeart implements Listener {
         c.addDefault(P + "orb-seconds", 15);           // 구슬을 먹으면 이 시간으로 돌아간다
         c.addDefault(P + "orb-at", 10);               // 남은 시간이 이만큼일 때 심장 속에 구슬이 나타난다
         c.addDefault(P + "dark-stacks", 10);           // 어둠이 이만큼 쌓이면 사망 (1초에 1)
-        c.addDefault(P + "orb-stacks", 3);             // 한 번의 운반 동안 구슬을 이만큼 먹으면 사망
         c.addDefault(P + "shield-radius", 5.0);
         c.addDefault(P + "carry-speed", 3.2);          // 심장을 든 사람의 초당 칸 수 (걷기 4.3)
         c.addDefault(P + "fire-damage-pct", 8.0);      // 흰 불: 0.5초마다 최대 체력 비율
@@ -97,8 +99,16 @@ final class AhamkaraHeart implements Listener {
     static int extended(int left, int orbTicks) { return Math.max(left, orbTicks); }
     /** Stacks of darkness one second later. */
     static int darker(int stacks, boolean shielded) { return shielded ? 0 : stacks + 1; }
-    /** A random place for the next orb, never the one of the last orb. */
-    static int orbPlace(Random rnd, int last) { int i = rnd.nextInt(last < 0 ? ORBS.length : ORBS.length - 1); return last >= 0 && i >= last ? i + 1 : i; }
+    /** Random places for n orbs, 6 blocks from each other. */
+    static List<int[]> orbPlaces(Random rnd, int n) {
+        List<int[]> all = new ArrayList<>(Arrays.asList(ORBS)), out = new ArrayList<>();
+        Collections.shuffle(all, rnd);
+        for (double gap : new double[]{6, 4.3}) for (int[] a : all) {
+            if (out.size() >= n) return out;
+            if (out.stream().allMatch(b -> Math.hypot(a[0] - b[0], a[2] - b[2]) >= gap)) out.add(a);
+        }
+        return out;
+    }
     static double length() { double s = 0; for (int i = 1; i < RUN.length; i++) s += Math.hypot(RUN[i][0] - RUN[i - 1][0], RUN[i][2] - RUN[i - 1][2]); return s; }
     /** Point of the way at distance d. */
     static double[] along(double d) {
@@ -129,7 +139,7 @@ final class AhamkaraHeart implements Listener {
 
     static boolean carrying(Player p) { return CARRIERS.contains(p.getUniqueId()); }
     /** 아함카라 관문을 진행 중인 사람 (귀환석 · 긴급 탈출 · 펫 탑승 금지). */
-    static boolean busy(Player p) { return IN.contains(p.getUniqueId()) || AhamkaraRift.sealed(p) || AhamkaraGate.in(p); }
+    static boolean busy(Player p) { return IN.contains(p.getUniqueId()) || AhamkaraRift.sealed(p) || AhamkaraGate.in(p) || AhamkaraEntry.member(p); }
 
     // ------------------------------------------------------------------ start and end
     String begin(List<Player> party, boolean solo, Consumer<Boolean> done) {
@@ -155,7 +165,7 @@ final class AhamkaraHeart implements Listener {
             p.sendTitle("§c심장런", "§f심장을 들고 소원 제단까지", 5, 60, 15);
         }
         if (r.outside.isEmpty()) { run = null; return "이동하지 못했습니다."; }
-        for (int[] f : FIRES) r.fx.add("fire", "hrun_fire", f[0] + .5, f[1], f[2] + .5, rnd.nextInt(360), 1.7, 1.9, 1.7, 0);
+        r.toLoad.addAll(chunks());
         light(r, 0);
         r.heart = new Location(w, START[0], START[1], START[2] + 1);
         drop(r);
@@ -170,6 +180,28 @@ final class AhamkaraHeart implements Listener {
             }
         }.runTaskTimer(plugin, 1, 1);
         return null;
+    }
+
+    /** Every chunk of the way (one to each side) and of the room in the heart. They stay loaded during the run: a chunk that unloads while
+     *  everybody is elsewhere writes its effects and foes to disk (setPersistent(false) does nothing on this server) and nobody can remove them. */
+    static List<int[]> chunks() {
+        Set<Long> seen = new HashSet<>();
+        List<int[]> out = new ArrayList<>();
+        for (double d = 0, n = length(); d <= n + 8; d += 8) { double[] a = along(Math.min(d, n)); near(out, seen, (int) Math.floor(a[0]) >> 4, (int) Math.floor(a[2]) >> 4, 1); }
+        near(out, seen, 0, -400 >> 4, 2);
+        return out;
+    }
+    private static void near(List<int[]> out, Set<Long> seen, int cx, int cz, int r) {
+        for (int x = cx - r; x <= cx + r; x++) for (int z = cz - r; z <= cz + r; z++) if (seen.add((long) x << 32 | z & 0xFFFFFFFFL)) out.add(new int[]{x, z});
+    }
+    /** A few chunks per tick; the fires of the last stretch come when all are there. */
+    private void load(Run r) {
+        for (int i = 0; i < 4 && !r.toLoad.isEmpty(); i++) {
+            int[] c = r.toLoad.poll();
+            r.w.addPluginChunkTicket(c[0], c[1], plugin);
+            r.held.add(c);
+        }
+        if (r.toLoad.isEmpty()) for (int[] f : FIRES) r.fx.add("fire", "hrun_fire", f[0] + .5, f[1], f[2] + .5, rnd.nextInt(360), 1.7, 1.9, 1.7, 0);
     }
 
     private static boolean move(Player p, Location to) {
@@ -187,12 +219,15 @@ final class AhamkaraHeart implements Listener {
         release(r);
         mobs.clear(r);
         r.fx.clearAll();
+        for (int[] c : r.held) r.w.removePluginChunkTicket(c[0], c[1], plugin);
+        r.held.clear();
         IN.removeAll(r.outside);
         IN.removeAll(r.inside);
         r.done.accept(won);
     }
 
     void shutdown() { if (run != null) finish(run, false); }
+    boolean running() { return run != null; }
 
     private List<Player> players(Run r, Collection<UUID> ids) {
         List<Player> out = new ArrayList<>();
@@ -223,6 +258,7 @@ final class AhamkaraHeart implements Listener {
         Player p = out.get(rnd.nextInt(out.size()));
         r.chosen = p.getUniqueId();
         say(r, "§d아함카라의 심장이 §f" + p.getName() + "§d 님을 선택합니다.");
+        for (Player q : all(r)) if (q != p) { q.sendTitle("§d다음 운반자: §f" + p.getName(), "", 3, 40, 10); q.playSound(q.getLocation(), Sound.BLOCK_BELL_RESONATE, .6f, 1f); }
         p.sendTitle("§d선택받은 자", "§f심장 앞에서 웅크리면(Shift) 들 수 있습니다", 3, 40, 10);
         p.playSound(p.getLocation(), Sound.BLOCK_BELL_RESONATE, 1f, 1.2f);
     }
@@ -235,6 +271,7 @@ final class AhamkaraHeart implements Listener {
         r.help = r.solo ? Math.min(4, r.carries / 2) : 0;       // solo: every second carry is the player's, with one more trapped friend each time
         r.ghost = p == null;
         r.eaten.clear();
+        r.risen = false;
         r.fx.clear("heart");
         double rad = cd("shield-radius");
         Location l = p != null ? p.getLocation() : r.heart;
@@ -288,6 +325,7 @@ final class AhamkaraHeart implements Listener {
     private void tick(Run r) {
         r.fx.tick();
         r.t++;
+        if (!r.toLoad.isEmpty()) load(r);
         if (r.phase == Phase.WON || r.phase == Phase.WIPE) { ending(r); return; }
         List<Player> out = players(r, r.outside), in = players(r, r.inside);
         if (out.isEmpty() && in.isEmpty()) { finish(r, false); return; }
@@ -343,7 +381,7 @@ final class AhamkaraHeart implements Listener {
         light(r, (int) Math.floor(d / length() * PROGRESS.length + .02));
         if (Math.hypot(l.getX() - ALTAR[0], l.getZ() - ALTAR[2]) < 4.4 && Math.abs(l.getY() - ALTAR[1]) < 2.5) { won(r); return; }   // before the clock: 0 seconds on the ring still counts
         if (--r.left <= 0) { pull(r, carrier, out); return; }
-        if (r.left == 20 * ci("orb-at") && !players(r, r.inside).isEmpty()) orb(r);
+        if (!r.risen && r.left <= 20 * ci("orb-at") && !players(r, r.inside).isEmpty()) orb(r);
         if (r.solo && !r.ghost && r.help > 0 && r.left == 60) { r.help--; extend(r, "동료"); }
         double hurry = 1 - Math.min(1, r.left / 200.);
         if (--r.beat <= 0) {
@@ -401,7 +439,7 @@ final class AhamkaraHeart implements Listener {
             r.inside.add(id);
             r.dark.remove(id);
             AhamkaraMobs.flash(r.fx, to, 1, 4, 14);
-            p.sendTitle("§5심장 속", "§f10초 남았을 때 나타나는 구슬을 찾아 드세요", 0, 50, 15);
+            p.sendTitle("§5심장 속", "", 0, 60, 15);
         }
         r.taken.clear();
         if (r.solo && back) {     // solo: the friend was pulled in, the player is outside again
@@ -416,7 +454,7 @@ final class AhamkaraHeart implements Listener {
         drop(r);
         if (r.solo && !back) {    // solo: a friend picks the heart up
             r.ghostAt = progress(r.heart);
-            say(r, NAME + "§e[혼자 테스트] §7동료가 심장을 듭니다. 구슬로 시간을 늘려 보세요.");
+            say(r, NAME + "§e[혼자 테스트] §7동료가 심장을 듭니다. 구슬로 시간을 한 번 늘릴 수 있습니다.");
             take(r, null);
             return;
         }
@@ -438,7 +476,7 @@ final class AhamkaraHeart implements Listener {
             p.playSound(p.getLocation(), Sound.ENTITY_WARDEN_NEARBY_CLOSER, .4f + n * .06f, .8f + n * .06f);
             p.spawnParticle(Particle.SQUID_INK, p.getLocation().add(0, 1, 0), 3 * n, .5, .7, .5, .02);
             if (n >= max - 3 && n < max) p.sendTitle("", "§4어둠이 삼키려 합니다 §c" + n + " / " + max, 0, 24, 4);
-            if (n >= max) { AhamkaraMobs.shards(r.fx, p.getLocation(), 3, 20); p.setHealth(0); }
+            if (n >= max) { AhamkaraMobs.shards(r.fx, p.getLocation(), 3, 20); kill(r, p, "보호막 밖의 어둠에 삼켜졌습니다"); }
         }
     }
 
@@ -487,19 +525,25 @@ final class AhamkaraHeart implements Listener {
         for (AhamkaraMobs.Foe f : mobs.of(r)) if (f.zone == 1) mobs.remove(f);
     }
 
-    /** The clock reached 10 seconds: an orb rises at a random place. Whoever is trapped can eat it. */
+    /** Once per carry, when its clock reaches 10 seconds: as many orbs as trapped players, one for each (사용자 지시 2026-12-22). */
     private void orb(Run r) {
-        for (Orb o : r.orbs) remove(o);
-        r.orbs.clear();
-        Orb o = new Orb();
-        int[] a = ORBS[r.lastOrb = orbPlace(rnd, r.lastOrb)];
-        o.at = new Location(r.w, a[0] + .5, a[1] + 1.2, a[2] + .5);
-        o.ball = r.fx.add("orb", "hrun_orb", o.at.getX(), o.at.getY(), o.at.getZ(), 0, .1, 0).spin(2.4).key(1, 8, .8);
-        o.glow = r.fx.add("orb", "hrun_flash", o.at.getX(), o.at.getY(), o.at.getZ(), 0, 2.4, 0).billboard().tilt(90, 0);
-        o.beam = r.fx.add("orb", "wish_beam", o.at.getX(), a[1], o.at.getZ(), 0, .3, 12, .3, 0);
-        r.orbs.add(o);
-        for (Player q : players(r, r.inside)) { q.playSound(q.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_RESONATE, 1.4f, 1.3f); q.sendMessage("§b시간의 구슬이 나타났습니다."); }
+        r.risen = true;
+        List<Player> in = players(r, r.inside);
+        for (int[] a : orbPlaces(rnd, in.size())) {
+            Orb o = new Orb();
+            o.at = new Location(r.w, a[0] + .5, a[1] + 1.2, a[2] + .5);
+            o.ball = r.fx.add("orb", "hrun_orb", o.at.getX(), o.at.getY(), o.at.getZ(), 0, .1, 0).spin(2.4).key(1, 8, .8);
+            o.glow = r.fx.add("orb", "hrun_flash", o.at.getX(), o.at.getY(), o.at.getZ(), 0, 2.4, 0).billboard().tilt(90, 0);
+            o.beam = r.fx.add("orb", "wish_beam", o.at.getX(), a[1], o.at.getZ(), 0, .3, 12, .3, 0);
+            r.orbs.add(o);
+        }
+        for (Player q : in) {
+            q.playSound(q.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_RESONATE, 1.4f, 1.3f);
+            q.sendMessage("§b시간의 구슬 " + r.orbs.size() + "개가 나타났습니다.");
+        }
     }
+
+    private void kill(Run r, Player p, String why) { r.why.put(p.getUniqueId(), why); p.setHealth(0); }
 
     private static void remove(Orb o) { o.ball.d.remove(); o.glow.d.remove(); o.beam.d.remove(); }
 
@@ -511,16 +555,15 @@ final class AhamkaraHeart implements Listener {
             mobs.spawn(r, rnd.nextInt(4) == 0 ? "archer" : "servant", SPAWNS[rnd.nextInt(SPAWNS.length)], 1, 1);
         }
         if (r.phase != Phase.CARRY) return;
-        for (Player p : in) for (Orb o : List.copyOf(r.orbs)) {
+        for (Player p : in) if (!r.eaten.contains(p.getUniqueId())) for (Orb o : List.copyOf(r.orbs)) {
             Location l = p.getLocation();
             if (Math.hypot(l.getX() - o.at.getX(), l.getZ() - o.at.getZ()) > 2.1 || Math.abs(l.getY() - o.at.getY()) > 3.6) continue;
             r.orbs.remove(o);
             remove(o);
-            int n = r.eaten.merge(p.getUniqueId(), 1, Integer::sum), max = ci("orb-stacks");
+            r.eaten.add(p.getUniqueId());
             AhamkaraMobs.flash(r.fx, o.at, 0, 7, 14);
             extend(r, p.getName());
-            p.sendTitle("", "§b시간의 잔재 §f" + n + " / " + max, 0, 30, 10);
-            if (n >= max) { p.sendMessage("§c시간의 잔재가 몸을 무너뜨렸습니다."); p.setHealth(0); }
+            p.sendMessage("§7지금은 구슬을 더 먹을 수 없습니다.");
             break;
         }
     }
@@ -541,19 +584,26 @@ final class AhamkaraHeart implements Listener {
     private void hud(Run r, List<Player> out, List<Player> in, Player carrier) {
         String clock = r.phase == Phase.CARRY ? "0:" + String.format(Locale.ROOT, "%02d", (r.left + 19) / 20) : "0:00";
         int max = ci("dark-stacks");
+        Player nextUp = r.chosen == null ? null : Bukkit.getPlayer(r.chosen);
+        String next = nextUp == null ? "" : nextUp.getName();
         for (Player p : out) {
             int n = r.dark.getOrDefault(p.getUniqueId(), 0);
             String dark = n > 0 ? "  §8|  §c▼ 다가오는 어둠 x" + n + " §8/ " + max : "", far = (int) p.getLocation().distance(r.heart) + "m";
             if (p == carrier) AhamkaraRift.bar(p, "§d▲ 선택받은 자 " + (r.left < 100 ? "§c" : "§f") + clock);
             else if (r.phase == Phase.WAIT && p.getUniqueId().equals(r.chosen)) AhamkaraRift.bar(p, "§d◆ 심장 " + far + " §f웅크리기(Shift)로 심장을 드세요" + dark);
-            else AhamkaraRift.bar(p, "§f◆ 심장 " + far + dark);
+            else AhamkaraRift.bar(p, "§f◆ 심장 " + far + (r.phase == Phase.WAIT ? "  §8|  §d다음 운반자 §f" + next : "") + dark);
         }
         Player c = r.chosen == null ? null : Bukkit.getPlayer(r.chosen);
         String who = r.ghost ? "동료" : c == null ? "" : c.getName();
         if (r.phase != Phase.PULL) for (Player p : in) {
             if (r.phase == Phase.CARRY && r.t % 10 == 0) p.sendTitle((r.left <= 80 ? "§c" : "§f") + clock, "§7운반자 " + who, 0, 16, 4);
-            int e = r.eaten.getOrDefault(p.getUniqueId(), 0);
-            AhamkaraRift.bar(p, (r.phase != Phase.CARRY ? "§7다음 운반자를 기다리는 중" : !r.orbs.isEmpty() ? "§b◆ 시간의 구슬 " + (int) p.getLocation().distance(r.orbs.get(0).at) + "m" : "§7구슬까지 §f" + Math.max(0, (r.left - 20 * ci("orb-at") + 19) / 20) + "초") + (e > 0 ? "  §8|  §b시간의 잔재 " + e + " / " + ci("orb-stacks") : ""));
+            String s;
+            if (r.phase != Phase.CARRY) s = "§7다음 운반자 §f" + next + " §7를 기다리는 중";
+            else if (!r.risen) s = "§7구슬까지 §f" + Math.max(0, (r.left - 20 * ci("orb-at") + 19) / 20) + "초";
+            else if (r.eaten.contains(p.getUniqueId())) s = "§b구슬을 먹었습니다" + (r.orbs.isEmpty() ? "" : " §7· 남은 구슬 " + r.orbs.size() + "개는 동료 몫");
+            else if (!r.orbs.isEmpty()) s = "§b◆ 시간의 구슬 " + r.orbs.size() + "개 §7· 가까운 것 §f" + (int) r.orbs.stream().mapToDouble(o -> p.getLocation().distance(o.at)).min().orElse(0) + "m";
+            else s = "§7남은 구슬이 없습니다";
+            AhamkaraRift.bar(p, s);
         }
     }
 
@@ -641,7 +691,9 @@ final class AhamkaraHeart implements Listener {
     @EventHandler(priority = EventPriority.LOWEST) public void quit(PlayerQuitEvent e) { leave(e.getPlayer()); }
     @EventHandler public void death(PlayerDeathEvent e) {
         if (!in(e.getEntity())) return;
-        if (run.phase != Phase.WIPE) say(run, "§7" + e.getEntity().getName() + " 님이 쓰러졌습니다.");
+        String why = run.why.remove(e.getEntity().getUniqueId());
+        if (why != null) e.setDeathMessage(e.getEntity().getName() + " 님이 " + why);
+        if (run.phase != Phase.WIPE && why == null) say(run, "§7" + e.getEntity().getName() + " 님이 쓰러졌습니다.");
         leave(e.getEntity());
     }
     @EventHandler public void changedWorld(PlayerChangedWorldEvent e) { if (in(e.getPlayer()) && e.getPlayer().getWorld() != run.w) leave(e.getPlayer()); }

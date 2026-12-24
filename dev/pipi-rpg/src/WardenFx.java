@@ -54,7 +54,7 @@ final class WardenFx {
 
         /** false = finished. */
         private boolean step() {
-            if (!d.isValid()) return false;
+            if (d.isDead()) return false;      // not isValid(): that is also false for a while in a chunk that is still loading, and the piece would be lost
             age++;
             if (life > 0 && age > life) { d.remove(); return false; }
             for (Key k : keys) if (k.at == age) {
@@ -79,7 +79,15 @@ final class WardenFx {
     /** false when the PipiFacilities on this server has no fx_w_ models: the raid then keeps its plain red plates. */
     final boolean on = RaidSorrow.fxMaterial("w_ring_echo") != null;
 
-    WardenFx(World w, String tag) { this.w = w; this.tag = tag; }
+    private static final java.util.Set<WardenFx> OPEN = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+
+    WardenFx(World w, String tag) { this.w = w; this.tag = tag; OPEN.add(this); }
+
+    /** Is this very entity a piece that some fight still moves? By entity id: a copy read back from the chunk file keeps the uuid but gets a new id. */
+    static boolean live(org.bukkit.entity.Entity e) {
+        for (WardenFx f : OPEN) for (Piece p : f.pieces) if (p.d.getEntityId() == e.getEntityId()) return true;
+        return false;
+    }
 
     /** life in ticks (0 = until its group is cleared). group "" = runs out on its own. */
     Piece add(String group, String id, double x, double y, double z, double yaw, double sx, double sy, double sz, int life) {
@@ -100,8 +108,8 @@ final class WardenFx {
     Piece add(String group, String id, double x, double y, double z, double yaw, double scale, int life) { return add(group, id, x, y, z, yaw, scale, scale, scale, life); }
 
     void tick() { pieces.removeIf(p -> !p.step()); }
-    void clear(String group) { pieces.removeIf(p -> { if (!p.group.equals(group)) return false; if (p.d.isValid()) p.d.remove(); return true; }); }
-    void clearAll() { for (Piece p : pieces) if (p.d.isValid()) p.d.remove(); pieces.clear(); }
+    void clear(String group) { pieces.removeIf(p -> { if (!p.group.equals(group)) return false; if (!p.d.isDead()) p.d.remove(); return true; }); }
+    void clearAll() { for (Piece p : pieces) if (!p.d.isDead()) p.d.remove(); pieces.clear(); }
 
     // ------------------------------------------------------------------ building blocks
     /** Dark red area with a white outline, filled from the inside until the hit. shape = disc | cone | box. */

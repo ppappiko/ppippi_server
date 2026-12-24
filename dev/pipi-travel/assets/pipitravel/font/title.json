@@ -1,0 +1,127 @@
+{
+ "providers": [
+  {
+   "type": "space",
+   "advances": {
+    "\ue900": 1,
+    "\ue910": -1,
+    "\ue901": 2,
+    "\ue911": -2,
+    "\ue902": 4,
+    "\ue912": -4,
+    "\ue903": 8,
+    "\ue913": -8,
+    "\ue904": 16,
+    "\ue914": -16,
+    "\ue905": 32,
+    "\ue915": -32,
+    "\ue906": 64,
+    "\ue916": -64,
+    "\ue907": 128,
+    "\ue917": -128,
+    "\ue908": 256,
+    "\ue918": -256
+   }
+  },
+  {
+   "type": "bitmap",
+   "file": "pipitravel:font/title_rich.png",
+   "height": 43,
+   "ascent": 43,
+   "chars": [
+    "\ue800",
+    "\ue801",
+    "\ue802",
+    "\ue803",
+    "\ue804",
+    "\ue805",
+    "\ue806",
+    "\ue807",
+    "\ue808",
+    "\ue809",
+    "\ue80a",
+    "\ue80b"
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "pipitravel:font/title_power.png",
+   "height": 43,
+   "ascent": 43,
+   "chars": [
+    "\ue810",
+    "\ue811",
+    "\ue812",
+    "\ue813",
+    "\ue814",
+    "\ue815",
+    "\ue816",
+    "\ue817",
+    "\ue818",
+    "\ue819",
+    "\ue81a",
+    "\ue81b"
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "pipitravel:font/title_warden.png",
+   "height": 43,
+   "ascent": 43,
+   "chars": [
+    "\ue820",
+    "\ue821",
+    "\ue822",
+    "\ue823",
+    "\ue824",
+    "\ue825",
+    "\ue826",
+    "\ue827",
+    "\ue828",
+    "\ue829",
+    "\ue82a",
+    "\ue82b"
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "pipitravel:font/title_sorrow.png",
+   "height": 43,
+   "ascent": 43,
+   "chars": [
+    "\ue830",
+    "\ue831",
+    "\ue832",
+    "\ue833",
+    "\ue834",
+    "\ue835",
+    "\ue836",
+    "\ue837",
+    "\ue838",
+    "\ue839",
+    "\ue83a",
+    "\ue83b"
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "pipitravel:font/title_ahamkara.png",
+   "height": 43,
+   "ascent": 43,
+   "chars": [
+    "\ue840",
+    "\ue841",
+    "\ue842",
+    "\ue843",
+    "\ue844",
+    "\ue845",
+    "\ue846",
+    "\ue847",
+    "\ue848",
+    "\ue849",
+    "\ue84a",
+    "\ue84b"
+   ]
+  }
+ ]
+}

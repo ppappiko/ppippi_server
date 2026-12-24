@@ -35,10 +35,12 @@ final class Nicks {
         if (title) titles = m; else nicks = m;
     }
 
-    /** Over-head name of players: 칭호 (PIPI_TITLES, server Extras) + nickname. */
+    /** Over-head name of players: 칭호 (PIPI_TITLES, server Extras) + nickname; the five great titles float above it as a moving badge. */
     static void nameTag(RenderNameTagEvent event) {
         if (!(event.getEntity() instanceof Player p)) return;
         String id = p.getGameProfile().getName(), n = nicks.get(id), t = titles.get(id);
-        if (n != null || t != null) event.setContent(Component.literal((t == null ? "" : t) + (n == null ? id : n)));
+        int badge = TitleBadge.in(t);
+        if (badge >= 0) event.setContent(TitleBadge.over(badge, n == null ? id : n));
+        else if (n != null || t != null) event.setContent(Component.literal((t == null ? "" : t) + (n == null ? id : n)));
     }
 }

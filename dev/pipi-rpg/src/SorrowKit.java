@@ -44,7 +44,6 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
     final int n, gate;
     final BossBar bar;
     final ThreadLocalRandom rnd = ThreadLocalRandom.current();
-    final Map<UUID, Long> hintAt = new HashMap<>();
     final Map<UUID, Mob> mobs = new LinkedHashMap<>();
     final List<Crystal> crystals = new ArrayList<>();
     final List<Bowl> bowls = new ArrayList<>();
@@ -176,12 +175,6 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
     void titleZone(int z, String t, String sub) { for (Player p : raid.online(s)) if (p.getWorld().equals(w) && zoneOf(p.getLocation()) == z) p.sendTitle(t, sub, 5, 45, 10); }
     void soundAll(Sound snd, float vol, float pitch) { for (Player p : raid.online(s)) p.playSound(p.getLocation(), snd, SoundCategory.HOSTILE, vol, pitch); }
 
-    void hint(Player p, String text) {
-        Long at = hintAt.get(p.getUniqueId());
-        if (at != null && ft - at < 30) return;
-        hintAt.put(p.getUniqueId(), ft);
-        RaidSorrow.bar(p, text);
-    }
 
     static double flat(Location a, Location c) { return Math.hypot(a.getX() - c.getX(), a.getZ() - c.getZ()); }
     Location hallAt(double deg, double r, double up) { return SorrowMap.hall(w, gate, deg, r, up); }
@@ -278,13 +271,11 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
         if (onMobHit(m, p, dmg)) return;
         if (!b.canHurt(p, m.blessed)) {
             w.playSound(m.e.getLocation(), Sound.ITEM_SHIELD_BLOCK, SoundCategory.HOSTILE, .8f, 1.3f);
-            hint(p, m.blessed ? "§a✦ 빛나는 적§7은 §a가호자§7만 공격할 수 있습니다" : "§7가호자는 §a✦ 빛나는 적§7만 공격할 수 있습니다");
             return;
         }
         double k = hive.armor(m.e, p);
         if (k < 1) {
             w.playSound(m.e.getLocation(), Sound.ITEM_SHIELD_BLOCK, SoundCategory.HOSTILE, .7f, .7f);
-            hint(p, "§7통곡 기사의 §f정면 갑옷§7이 피해를 막습니다 §8· §e등 뒤나 옆을 노리세요");
         }
         damage(m, dmg * k);
     }
@@ -306,7 +297,7 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
         if (m.e.isValid()) {
             w.spawnParticle(Particle.SOUL, m.e.getLocation().add(0, 1, 0), silent ? 8 : 25, .3, .6, .3, .03, null, true);
             if (!silent) w.playSound(m.e.getLocation(), Sound.PARTICLE_SOUL_ESCAPE, SoundCategory.HOSTILE, 2f, .8f);
-            m.e.remove();
+            if (silent || !hive.corpse(m.e, m.kind)) m.e.remove();
         }
         if (!silent) onKill(m);
     }
@@ -421,11 +412,22 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
         return flat(l, c.at) <= rd("shield-range") + .3 && Math.abs(l.getY() - c.at.getY()) < 3.5;
     }
 
+    private Crystal aimedCrystal(Player p) {
+        Crystal best = null;
+        for (Crystal c : crystals) if (raid.aimed(p, c.hb) && (best == null || c.at.distanceSquared(p.getLocation()) < best.at.distanceSquared(p.getLocation()))) best = c;
+        return best;
+    }
+    @Override public boolean aimsCrystal(Player p) { return !over && aimedCrystal(p) != null; }
+    @Override public void melee(Player p) {
+        Crystal c = over ? null : aimedCrystal(p);
+        if (c != null) hitCrystal(c, p, Math.max(5, CombatStats.stats(p).attackBonus()));
+    }
+
     void hitCrystal(Crystal c, Player p, double dmg) {
         w.playSound(c.at, Sound.BLOCK_AMETHYST_BLOCK_HIT, SoundCategory.HOSTILE, 1.2f, 1.2f);
-        if (c.shield && !insideShield(c, p)) { hint(p, "§d통곡 수정§7은 §f보호막 안으로 들어가§7 공격해야 합니다"); return; }
+        if (c.shield && !insideShield(c, p)) { return; }
         b.mark(c.hb, p);
-        if (b.pair(c.hb) == null) { hint(p, b.holder(p) ? "§7수정은 §f일반 인원§7과 동시에 때려야 피해가 들어갑니다" : "§7수정은 §a가호자§7와 동시에 때려야 피해가 들어갑니다"); return; }
+        if (b.pair(c.hb) == null) { return; }
         double before = c.hp;
         c.hp = Math.max(0, c.hp - dmg);
         raid.numbers.show(c.hb, before - c.hp);
@@ -452,7 +454,7 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
             if (c.end >= 0 && !anyHolder) c.end++; // paused while nobody holds the blessing
             long left = c.end < 0 ? -1 : c.end - ft;
             if (ft % 5 == 0 && c.label != null && c.label.isValid())
-                c.label.setText("§d통곡 수정 §f" + (int) Math.ceil(c.hp / c.max * 100) + "%" + (c.shield ? " §7[보호막]" : "") + (left < 0 ? "" : "\n" + (left <= 100 ? "§c" : "§f") + (left + 19) / 20 + "초" + (anyHolder ? "" : " §8(가호자 없음)")));
+                c.label.setText("§d통곡 수정 §f" + (int) Math.ceil(c.hp / c.max * 100) + "%" + (c.shield ? " §7[보호막]" : "") + (left < 0 ? "" : "\n" + (left <= 100 ? "§c" : "§f") + (left + 19) / 20 + "초"));
             if (c.fx != null && c.fx.isValid() && ft % 10 == 0) {
                 c.fx.setInterpolationDelay(0);
                 c.fx.setInterpolationDuration(10);
@@ -473,7 +475,7 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
                 w.playSound(c.at, Sound.ENTITY_GENERIC_EXPLODE, SoundCategory.HOSTILE, 4f, .5f);
                 w.spawnParticle(Particle.EXPLOSION_EMITTER, c.at.clone().add(0, 1, 0), 1, 0, 0, 0, 0, null, true);
                 say("통곡이 터졌다. 모두 함께 울어라.");
-                wipe("통곡 수정을 제때 깨지 못해 전멸했습니다.");
+                wipe("파티가 전멸했습니다.");
                 return;
             }
         }
@@ -554,7 +556,7 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
             d.addScoreboardTag(RaidSorrow.FX);
             d.setBillboard(Display.Billboard.CENTER);
             d.setShadowed(true);
-            d.setText("§b" + name + "\n§7가호자 + 일반 인원이 함께 때리면\n§7" + (orb ? "범위" : "바닥 고리") + " 안 모두의 가호가 뒤바뀝니다");
+            d.setText("§b" + name);
         });
         bowls.add(o);
         w.playSound(at, Sound.BLOCK_END_PORTAL_FRAME_FILL, SoundCategory.HOSTILE, 2f, .7f);
@@ -566,7 +568,7 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
         o.active = on;
         if (o.fx instanceof ItemDisplay d && d.isValid()) { d.setBrightness(on ? new Display.Brightness(15, 15) : new Display.Brightness(3, 3)); d.setGlowing(on); if (on) d.setGlowColorOverride(CYAN); }
         if (o.label != null && o.label.isValid())
-            o.label.setText(on ? "§b" + o.name + " §a활성\n§7가호자 + 일반 인원이 함께 때리면\n§7범위 안 모두의 가호가 뒤바뀝니다" : "§8" + o.name + "\n§7비활성");
+            o.label.setText(on ? "§b" + o.name + " §a활성" : "§8" + o.name + "\n§7비활성");
         if (on) { w.playSound(o.at, Sound.BLOCK_BEACON_ACTIVATE, SoundCategory.HOSTILE, 1.6f, 1.4f); w.spawnParticle(Particle.END_ROD, o.centre(), 40, 1, 1, 1, .05, null, true); }
     }
 
@@ -574,9 +576,9 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
 
     void hitBowl(Bowl o, Player p) {
         w.playSound(o.at, Sound.BLOCK_AMETHYST_BLOCK_HIT, SoundCategory.HOSTILE, 1f, 1.5f);
-        if (!o.active) { hint(p, "§8" + o.name + "§7은(는) 지금 비활성 상태입니다"); return; }
-        if (ft < o.readyAt) { hint(p, "§7" + o.name + "이(가) 다시 차오르는 중입니다 §f" + (o.readyAt - ft + 19) / 20 + "초"); return; }
-        if (b.pair(o.hb) == null) { hint(p, b.holder(p) ? "§7" + o.name + "은(는) §f일반 인원§7과 함께 때려야 합니다" : "§7" + o.name + "은(는) §a가호자§7와 함께 때려야 합니다"); return; }
+        if (!o.active) { return; }
+        if (ft < o.readyAt) { return; }
+        if (b.pair(o.hb) == null) { return; }
         b.hits.remove(o.hb.getUniqueId());
         Location c = o.centre();
         List<Player> near = new ArrayList<>();
@@ -606,7 +608,7 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
             if (!o.orb && o.label != null && o.label.isValid() && ft % 10 == 0) {   // 쿨타임 표시
                 long left = o.readyAt - ft;
                 o.label.setText(left > 0 ? "§7" + o.name + "\n§c다시 차오르는 중 §f" + (left + 19) / 20 + "초"
-                    : "§b" + o.name + " §a사용 가능\n§7가호자 + 일반 인원이 함께 때리면\n§7바닥 고리 안 모두의 가호가 뒤바뀝니다");
+                    : "§b" + o.name + " §a사용 가능");
             }
             Location c = o.centre();
             Particle.DustOptions d = new Particle.DustOptions(CYAN, .9f);
@@ -694,7 +696,7 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
     @Override public void hit(Entity t, Player p, double dmg) {
         if (over) return;
         UUID id = t.getUniqueId();
-        for (Crystal c : new ArrayList<>(crystals)) if (c.hb != null && c.hb.getUniqueId().equals(id)) { hitCrystal(c, p, dmg); return; }
+        for (Crystal c : new ArrayList<>(crystals)) if (c.hb != null && c.hb.getUniqueId().equals(id)) { if (!raid.aimed(p, c.hb)) { }return; }   // melee() does the damage
         b.mark(t, p);
         for (Bowl o : new ArrayList<>(bowls)) if (o.hb != null && o.hb.getUniqueId().equals(id)) { hitBowl(o, p); return; }
         Mob m = mobs.get(id);
@@ -741,9 +743,8 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
             // 가호 상태는 화면 왼쪽 패널 (PipiTravel BlessHud): PIPI_BLESS:<B|C|N>|<초>|<안내>; the action bar stays free for hints
             String extra = org.bukkit.ChatColor.stripColor(status(p)).replace("|", " ");
             Long end = b.bless.get(p.getUniqueId());
-            long padIn = b.padIn();
             if (end == null) p.sendMessage("PIPI_BLESS:N|0|가호자 " + org.bukkit.ChatColor.stripColor(b.holders())
-                + (b.padUp() ? " · 장판에 올라가세요" : padIn >= 0 ? " · 장판 " + (padIn + 19) / 20 + "초 뒤" : "") + (extra.isEmpty() ? "" : " · " + extra));
+                + (extra.isEmpty() ? "" : " · " + extra));
             else {
                 long left = end - ft;
                 if (left > 0) p.sendMessage("PIPI_BLESS:B|" + (left + 19) / 20 + "|" + extra);
@@ -752,7 +753,13 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
         }
         bar.setTitle("§d" + gate + "관문 §8· §f" + barText());
         bar.setProgress(Math.clamp(barProgress(), 0, 1));
+        double[] hp = bossHp();
+        if (hp == null) RaidBar.progress(bar, "통곡의 왕좌 " + gate + "관문", barProgress(), barText(), "sorrow_soul_stone");
+        else RaidBar.show(bar, "비탄의 허상", hp[0], hp[1], barText(), "sorrow_soul_stone");
     }
+
+    /** {hp, max} of the boss on the raid bar; null = no boss yet (the bar shows the progress). */
+    double[] bossHp() { return null; }
 
     void wipe(String reason) {
         if (over) return;
@@ -769,6 +776,7 @@ abstract class SorrowKit implements RaidSorrow.GateFight {
         lowerVeil(null);
         bar.setProgress(1);
         bar.setTitle("§a" + gate + "관문 돌파!");
+        RaidBar.progress(bar, "통곡의 왕좌 " + gate + "관문", 1, "§a관문 돌파!", "sorrow_soul_stone");
         for (Player p : raid.online(s)) {
             p.sendTitle(title, sub, 5, 80, 20);
             p.playSound(p.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 1f, 1f);

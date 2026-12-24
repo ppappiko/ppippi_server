@@ -14,7 +14,7 @@ const trim = (r, g = "gold") => (x, y, z, f, i, j, w, h) => f !== "up" && f !== 
 const cut = (n) => (x, y, z, f, i, j, w, h) => h2(i >> 1, n) * 5 > j + 2 ? null : 0;
 
 export function lord() {
-  const k = new Blocks("boss_lord", { T: 640, D: 2 });
+  const k = new Blocks("boss_lord", { T: 768, D: 2 });
   // ---------------------------------------------------------------- legs: short, thick, wrapped
   for (const s of [-1, 1]) k.bone(s > 0 ? "leg_r" : "leg_l", [5 * s, 20, 1], [s > 0 ? 7 : -7, -10 * s, 4 * s], () => {
     k.side(s, "thigh", [1.4, 10, -3.2], [8.6, 21, 4.2], skin, [4, 0, 2]); k.side(s, "knee", [2.3, 8.6, -4.4], [7.9, 12.6, -1.4], skinL, [-6, 0, 0]);
@@ -76,6 +76,9 @@ export function lord() {
           k.side(s, "thumb", [7.4, 1.6, -6.4], [10.2, 6, -3.2], skin, [0, 0, 16]); k.side(s, "thumb2", [7.2, -1.8, -6.6], [9.4, 2.4, -4], skinL, [0, 0, -4]); k.side(s, "tclaw", [7.6, -2.6, -6.2], [9, -1.4, -4.4], nail);
           // soul axe and soul fire: only there while a motion scales them up (rest scale 0 comes from sorrow/moves.mjs)
           k.bone((s > 0 ? "axe_r" : "axe_l") + "_glow", [14 * s, 1, -3], [0, 0, 0], () => { const dk = mat("soul", { k: .5, t: -.34 }), md = mat("soul", { k: .5, t: -.16 }), li = mat("soul", { k: .4, t: .2 }); k.side(s, "ha", [13.1, .2, -25], [14.9, 2, 9], dk); k.side(s, "hp", [12.6, -.4, 8.4], [15.4, 2.6, 11.4], md, [0, 0, 45]); k.side(s, "hs", [12.4, -.8, -22.6], [15.6, 3, -15.4], md); k.side(s, "b1", [13.1, -5.4, -23.4], [14.9, 0, -14.6], dk); k.side(s, "b2", [13.3, -9.4, -26], [14.7, -4.8, -12], md); k.side(s, "b3", [13.5, -12.2, -28.6], [14.5, -8.8, -9.4], li); k.side(s, "b4", [13.6, -10, -30.4], [14.4, -7.4, -27.8], li, [30, 0, 0]); k.side(s, "b5", [13.6, -10, -10.2], [14.4, -7.4, -7.6], li, [-30, 0, 0]); k.side(s, "bk", [13.4, 2.6, -20.6], [14.6, 7.6, -17.4], md, [-14, 0, 0]); k.side(s, "tp", [13.3, .4, -30], [14.7, 1.8, -24.6], li); });
+          // the open hand (푸르게 열린 손): a blue lattice around the fist, only there while the renderer scales it up
+          k.bone((s > 0 ? "open_r" : "open_l") + "_glow", [14 * s, 2, -2], [0, 0, 0], () => { const net = (x, y, z, f, i, j) => (i + j) % 3 === 0 ? [214, 244, 255] : (i - j + 99) % 3 === 0 ? [86, 178, 255] : null;
+            k.side(s, "op1", [8.9, .9, -8.3], [19.1, 9.2, 4.6], net); k.side(s, "op2", [8.8, -5, -7.9], [18.9, 1.1, -.8], net); });
           k.bone((s > 0 ? "fire_r" : "fire_l") + "_glow", [14 * s, -9, -3], [0, 0, 0], () => { k.side(s, "f1", [11.4, -11.6, -5.6], [16.6, -6.4, -.4], mat("soul", { t: .2 }), [35, 45, 20]); k.side(s, "f2", [11, -12, -6], [17, -6, 0], mat("soul", { t: -.16, fn: (x, y, z, f, i, j) => h2(i >> 1, j >> 1, 9) > .5 ? null : 0 }), [10, 20, 50]); });
         });
       });

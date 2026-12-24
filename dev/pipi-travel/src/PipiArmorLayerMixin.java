@@ -26,6 +26,7 @@ abstract class PipiArmorLayerMixin {
         at = @At("HEAD"), cancellable = true)
     private void pipiArmor(PoseStack poseStack, MultiBufferSource buffer, LivingEntity entity, EquipmentSlot slot, int light, HumanoidModel model,
                            float limbSwing, float limbSwingAmount, float partialTick, float ageInTicks, float netHeadYaw, float headPitch, CallbackInfo callback) {
+        if (dev.pipi.travel.CosmeticBridge.hides(entity, slot)) { callback.cancel(); return; }   // 치장 옷이 그 부위 갑옷 대신 보인다
         PipiArmor.Info info = PipiArmor.identify(entity.getItemBySlot(slot), slot);
         if (info == null) return;
         ((HumanoidModel) ((RenderLayer) (Object) this).getParentModel()).copyPropertiesTo(model);

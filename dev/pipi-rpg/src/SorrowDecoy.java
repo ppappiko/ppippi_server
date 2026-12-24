@@ -99,8 +99,7 @@ final class SorrowDecoy extends SorrowKit {
         props.add(lordHb);
         spawnDecoys();
         say("허상들아, 나를 대신해 울어라. …감히 나를 칠 수 있겠느냐?");
-        all("§7세 방의 §5비탄의 허상§7을 §f동시에§7 치면 시작합니다. 가짜 둘은 사라지고 진짜 하나만 남습니다.");
-        titleAll("§5비탄의 허상", "§7세 허상을 동시에 치세요");
+        titleAll("§5비탄의 허상", "");
     }
 
     private void spawnDecoys() {
@@ -127,7 +126,6 @@ final class SorrowDecoy extends SorrowKit {
 
     @Override void onOtherHit(Entity t, Player p, double dmg) {
         if (lordHb == null || !t.getUniqueId().equals(lordHb.getUniqueId())) return;
-        hint(p, st == St.OPEN ? "§7세 방의 §5허상§7을 동시에 치면 시작합니다" : "§7군주에게는 지금 공격이 통하지 않습니다. §5허상§7을 쫓으세요");
     }
 
     // ------------------------------------------------------------------ decoy shield
@@ -150,7 +148,6 @@ final class SorrowDecoy extends SorrowKit {
             decoyHit[Math.max(0, Math.min(2, m.zone))] = ft;
             if (!allHit()) {
                 w.playSound(m.e.getLocation(), Sound.ITEM_SHIELD_BLOCK, SoundCategory.HOSTILE, .8f, .9f);
-                hint(p, "§7세 허상을 §f동시에§7 쳐야 합니다 §8(3초 안에)");
                 return true;
             }
             openedHit = true;
@@ -161,20 +158,17 @@ final class SorrowDecoy extends SorrowKit {
         if (!m.shield) {
             if (st == St.S3) return false; // vulnerable: normal mob, only non-holders hurt it
             immuneX(p, m);
-            hint(p, "§7지금은 허상에게 공격이 통하지 않습니다");
             return true;
         }
         boolean canBreak = st == St.DECOYS || st == St.S3;
-        if (!canBreak) { immuneX(p, m); w.playSound(m.e.getLocation(), Sound.ITEM_SHIELD_BLOCK, SoundCategory.HOSTILE, .8f, .8f); hint(p, "§7허상의 보호막은 장막이 모두 걷힌 뒤에 벗길 수 있습니다"); return true; }
+        if (!canBreak) { immuneX(p, m); w.playSound(m.e.getLocation(), Sound.ITEM_SHIELD_BLOCK, SoundCategory.HOSTILE, .8f, .8f); return true; }
         if (flat(p.getLocation(), m.e.getLocation()) > DECOY_REACH) {
             Map<UUID, Long> marks = b.hits.get(m.e.getUniqueId());
             if (marks != null) marks.remove(p.getUniqueId());
-            hint(p, "§5허상의 보호막§7은 §f보호막 안으로 들어가§7 쳐야 합니다");
             return true;
         }
         w.playSound(m.e.getLocation(), Sound.ITEM_SHIELD_BLOCK, SoundCategory.HOSTILE, 1f, .7f);
         if (!pairNear(m.e, Math.max(20, gi("decoy.sync-ticks")))) {
-            hint(p, b.holder(p) ? "§7보호막은 §f일반 인원§7과 3초 안에 함께 쳐야 벗겨집니다" : "§7보호막은 §a가호자§7와 3초 안에 함께 쳐야 벗겨집니다");
             return true;
         }
         Map<UUID, Long> hitBy = b.hits.remove(m.e.getUniqueId());
@@ -196,9 +190,6 @@ final class SorrowDecoy extends SorrowKit {
             boolean used = s.solo ? flat(q.getLocation(), m.e.getLocation()) <= DECOY_SPLASH : at != null && ft - at <= win;
             if (b.holder(q) && used) { lost.add(q.getDisplayName()); b.drop(q, null); }
         }
-        titleAll("§5허상 그로기!", "§7" + (groggyEnd - ft) / 20 + "초 동안 움직이지 못합니다 · 최대한 딜을 넣으세요");
-        all("§a허상의 보호막이 벗겨졌습니다! §7가호 없는 사람이 공격하세요 §8(그로기 " + (groggyEnd - ft) / 20 + "초 · " + (vulnerableEnd - ft) / 20 + "초 뒤 보호막)"
-            + (lost.isEmpty() ? "" : " §8· §7가호 사용: §f" + String.join(", ", lost)));
         say("크윽… 내 껍질이…");
         return true;
     }
@@ -215,11 +206,10 @@ final class SorrowDecoy extends SorrowKit {
         boss = decoy.zone;
         bless = (boss + 1) % 3;
         plain = (boss + 2) % 3;
-        say(cycle == 0 ? "…하나는 진짜에 가깝지. 찾아낼 수 있을까?" : "또 찾아냈느냐. 이번엔 " + zoneName(boss) + "에 숨었건만.");
+        say(cycle == 0 ? "…찾아낼 수 있을까?" : "또 찾아냈느냐.");
         Location c = decoy.e.getLocation();
         w.strikeLightningEffect(c);
         w.spawnParticle(Particle.REVERSE_PORTAL, c.clone().add(0, 1.5, 0), 160, 1, 1.5, 1, .1, null, true);
-        titleAll("§5진짜는 " + zoneName(boss), "§7이번 페이즈의 막겜 방입니다 · 장막이 내려옵니다");
         startCycle();
     }
 
@@ -256,8 +246,6 @@ final class SorrowDecoy extends SorrowKit {
         b.cleanup();
         b = newBlessing();
         nextTrickle = ft + 60;
-        titleAll("§f통곡의 장막", "§7방이 나뉘었습니다 · " + zoneName(bless) + "(가호방)의 장판에서 가호를 받으세요");
-        all("§7사이클 " + cycle + ": §a" + zoneName(bless) + "(가호방)§7의 장판에서 가호를 받으면 모든 방에서 §f마법사 → 마법사 → 오우거§7가 나옵니다. 모든 방의 오우거를 잡으면 마녀의 그릇이 켜집니다.");
     }
 
     private void activateWitch(int k, double range, java.util.function.Consumer<List<Player>> after) {
@@ -280,11 +268,9 @@ final class SorrowDecoy extends SorrowKit {
         int k = bless; // boundary bless|plain is BOUND[bless] since plain = bless + 1
         activateWitch(k, 4, near -> {
             openBoundary(k);
-            all("§b" + zoneName(bless) + "|" + zoneName(plain) + " 사이의 장막이 걷혔습니다. §7다시 모든 방에서 마법사 → 마법사 → 오우거가 나옵니다.");
             to(St.S2);
             startWaves();
         });
-        titleAll("§b마녀의 그릇", "§7" + zoneName(bless) + "와 " + zoneName(plain) + " 경계에서 가호를 넘기세요");
     }
 
     private void spawnRoomOgres() {
@@ -296,7 +282,6 @@ final class SorrowDecoy extends SorrowKit {
             boolean blessedOgre = h && o ? rnd.nextBoolean() : h;
             Mob og = spawnMob("ogre", hallAt(SorrowMap.ZONE[z] + rnd.nextDouble(-10, 10), SorrowMap.ZONE_R + 6, 0), blessedOgre, z);
             roomOgres.add(og.e.getUniqueId());
-            titleZone(z, blessedOgre ? "§a✦ 빛나는 거인" : "§f비탄의 거인", blessedOgre ? "§7가호자가 쓰러뜨리세요" : "§7가호 없는 사람이 쓰러뜨리세요");
         }
         if (roomOgres.isEmpty()) spawnOrb2();
     }
@@ -306,11 +291,8 @@ final class SorrowDecoy extends SorrowKit {
         activateWitch(k, 5, near -> {
             lowerVeil(null);
             if (decoy != null) retarget(decoy);
-        all("§b모든 장막이 사라졌습니다! §5허상§7이 돌아다닙니다. 가호자 + 일반 인원이 함께 쳐서 보호막을 벗기면 10초 그로기.");
-            titleAll("§5허상을 쓰러뜨려라", "§7가호자 + 일반 인원이 함께 쳐서 보호막을 벗기세요");
             to(St.S3);
         });
-        titleAll("§b마녀의 그릇", "§7" + zoneName(plain) + "와 " + zoneName(boss) + " 경계에서 보스방에 가호를 넘기세요");
     }
 
     /** 사람이 있는 방마다 마법사 -> 마법사 -> 오우거. 사람이 없는 방은 끝난 것으로 친다. */
@@ -366,7 +348,6 @@ final class SorrowDecoy extends SorrowKit {
         waveMob[z] = m.e.getUniqueId();
         escorts(z, h, o);
         String name = ogre ? "오우거" : "마법사 " + (stage[z] + 1);
-        titleZone(z, (blessedMob ? "§a✦ " : "§f") + name, blessedMob ? "§7가호자가 쓰러뜨리세요" : "§7가호 없는 사람이 쓰러뜨리세요");
     }
 
     private void checkWaves() {
@@ -382,7 +363,6 @@ final class SorrowDecoy extends SorrowKit {
         }
         for (int z = 0; z < 3; z++) if (stage[z] < 3) return;
         wavesOn = false;
-        all("§a모든 방의 오우거를 쓰러뜨렸습니다. §b마녀의 그릇§7이 켜집니다.");
         if (st == St.S1) spawnOrb1(); else if (st == St.S2) spawnOrb2();
     }
 
@@ -396,7 +376,7 @@ final class SorrowDecoy extends SorrowKit {
         placeLord();
         switch (st) {
             case OPEN, DECOYS -> { }
-            case ROLES -> { if (k >= 200) startCycle(); else if (k % 20 == 0 && k >= 140) titleAll("§f" + (200 - k) / 20, "§7각자 방으로"); }
+            case ROLES -> { if (k >= 200) startCycle(); else if (k % 20 == 0 && k >= 140) titleAll("§f" + (200 - k) / 20, ""); }
             case S1 -> {
                 trickle();
                 veins();
@@ -423,19 +403,16 @@ final class SorrowDecoy extends SorrowKit {
                     w.playSound(c, Sound.ENTITY_RAVAGER_ROAR, SoundCategory.HOSTILE, 2f, .6f);
                     w.spawnParticle(Particle.SONIC_BOOM, c.clone().add(0, 1.4, 0), 1, 0, 0, 0, 0, null, true);
                     ring(c, 6);
-                    all("§5허상이 정신을 차렸습니다. §7" + Math.max(0, (vulnerableEnd - ft) / 20) + "초 뒤 보호막이 돌아옵니다.");
                 }
                 if (!decoy.shield && ft >= vulnerableEnd) {
                     decoy.shield = true;
                     decoy.e.setGlowing(true);
                     decoy.e.setAI(true);
                     nameMob(decoy);
-                    all("§5허상의 보호막이 다시 생겼습니다.");
                 }
                 if (decoy.shield && b.bless.isEmpty() && vulnerableEnd < ft - 40) {
                     to(St.RESET);
                     say("가호가 다 떨어졌느냐. 다시 흩어져라.");
-                    titleAll("§7가호자가 없습니다", "§76초 뒤 세 방에 허상이 다시 나타납니다");
                 }
             }
             case RESET -> { if (k >= 120) restartDecoys(); }
@@ -515,8 +492,6 @@ final class SorrowDecoy extends SorrowKit {
         nextBoss = (boss + 2) % 3;   // 다음 막겜 방: 일반방(중간방) -> 그다음 가호방
         spawnDecoys();
         to(St.OPEN);
-        titleAll("§5비탄의 허상", "§7세 방에 허상이 다시 나타났습니다 · 셋을 동시에 치세요");
-        all("§7각자 방으로 흩어져 §5세 허상을 동시에§7 치세요. 진짜 허상의 체력은 그대로입니다.");
     }
 
     /** The decoy shield: a translucent membrane dome (radius = reach) that follows each shielded decoy; without the mod, glow + a particle ring. */
@@ -584,25 +559,14 @@ final class SorrowDecoy extends SorrowKit {
     @Override String status(Player p) {
         if (boss < 0) return "";
         int z = zoneOf(p.getLocation());
-        return "§7" + zoneName(z) + (z == boss ? " §5(보스방)" : z == bless ? " §a(가호방)" : " §7(일반방)");
+        return "§7" + zoneName(z);
     }
 
     @Override String barText() {
-        return switch (st) {
-            case OPEN -> "세 허상을 동시에 치세요";
-            case DECOYS -> "허상의 보호막을 함께 벗기세요";
-            case ROLES -> "각자 방으로";
-            case S1, S2 -> "사이클 " + cycle + " · " + (st == St.S1 && b.bless.isEmpty() && !wavesOn ? "가호방 장판에서 가호 받기" : anyActiveBowl() ? "마녀의 그릇에서 가호 넘기기!" : "마법사 → 마법사 → 오우거 " + waveText());
-            case S3 -> "허상 " + (decoy == null ? "" : decoy.shield ? "보호막 · 가호자 + 일반 인원이 함께" : groggyEnd > ft ? "그로기! " + Math.max(0, (groggyEnd - ft + 19) / 20) + "초" : "공격! 보호막까지 " + Math.max(0, (vulnerableEnd - ft + 19) / 20) + "초");
-            case RESET -> "다시 각자 방으로";
-        };
+        return st == St.S1 || st == St.S2 || st == St.S3 ? "사이클 " + cycle : "";
     }
 
-    private String waveText() {
-        StringBuilder sb = new StringBuilder();
-        for (int z = 0; z < 3; z++) sb.append(z == 0 ? "§8(" : " ").append(stage[z] >= 3 ? "§a✔" : "§f" + (stage[z] + 1) + "/3");
-        return sb.append("§8)").toString();
-    }
 
+    @Override double[] bossHp() { return decoy == null ? null : new double[]{decoy.hp, decoy.max}; }
     @Override double barProgress() { return decoy == null ? (st == St.OPEN ? 1 : 0) : decoy.hp / decoy.max; }
 }

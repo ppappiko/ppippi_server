@@ -86,6 +86,7 @@ final class Warps implements Listener {
         return !args[1].equalsIgnoreCase("go") || (args.length >= 3 && has(args[2]));
     }
 
+    boolean hasHome(String plot) { return has("home_" + plot); }
     private boolean has(String id) { return cfg.isConfigurationSection("warps." + id); }
 
     /** True when warps.yml already has a waypoint with this id. */

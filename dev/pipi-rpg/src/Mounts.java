@@ -175,6 +175,7 @@ final class Mounts implements Listener {
         // 탑승 적성 레벨이 높을수록 빠르고 높이 뛴다 (config mounts.speed / jump .<pet> overrides)
         double lvSpeed = switch (pet.rideLevel()) { case 1 -> .26; case 2 -> .32; case 3 -> .38; default -> cfg().getDouble("default-speed", .3); };
         double lvJump = switch (pet.rideLevel()) { case 1 -> .45; case 2 -> .55; case 3 -> .7; default -> cfg().getDouble("default-jump", .5); };
+        look(mount, player, pet);
         if (!bridge(mount, value("speed", pet, lvSpeed),
                 value("seat", pet, 0), value("jump", pet, lvJump))
             || !mount.addPassenger(player)) {
@@ -188,6 +189,23 @@ final class Mounts implements Listener {
         player.playSound(at, Sound.ENTITY_HORSE_SADDLE, .6f, 1.4f);
         player.sendActionBar("§a" + pet.label + "§f에 탔어요 §7· 내리기: Z 또는 Shift");
         return true;
+    }
+
+    /** 치장: the skin the player picked for this pet (PipiFacilities draws it and seats the rider by it). */
+    private void look(LivingEntity mount, Player player, PipiLife.Pet pet) {
+        if (plugin.cosmetics() == null) return;
+        try {
+            Object nms = mount.getClass().getMethod("getHandle").invoke(mount);
+            Class.forName("dev.pipi.facilities.PipiPets").getMethod("look", Object.class, String.class).invoke(null, nms, plugin.cosmetics().mountLook(player.getUniqueId().toString(), skin(pet)));
+        } catch (ReflectiveOperationException ex) { plugin.getLogger().warning("탈것 스킨 연결 실패: " + ex); }
+    }
+
+    /** The wardrobe changed a mount skin while its owner may be riding. */
+    void relook(Player player) {
+        LivingEntity mount = riding.get(player.getUniqueId());
+        if (mount == null || !mount.isValid()) return;
+        String type = mount.getType().name();
+        for (PipiLife.Pet pet : PipiLife.Pet.values()) if (type.equals("PIPIFACILITIES_PET_" + pet.name())) look(mount, player, pet);
     }
 
     private boolean bridge(LivingEntity mount, float speed, float seat, float jump) {

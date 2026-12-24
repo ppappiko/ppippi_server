@@ -50,6 +50,8 @@ final class AhamkaraMobs implements Listener {
 
     private double cd(String k) { return plugin.getConfig().getDouble(P + k); }
 
+    /** One of the foes of a running fight (by entity id, a copy from the chunk file has a new one). */
+    boolean live(Entity e) { Foe f = foes.get(e.getUniqueId()); return f != null && f.e.getEntityId() == e.getEntityId(); }
     List<Foe> of(Field r) { List<Foe> l = new ArrayList<>(); for (Foe f : foes.values()) if (f.field == r) l.add(f); return l; }
     void remove(Foe f) { foes.remove(f.e.getUniqueId()); f.e.remove(); }
     /** The field ends: its foes and flying bolts go. */
@@ -229,6 +231,8 @@ final class AhamkaraMobs implements Listener {
         if (f == null || was || dmg <= 0 || !(e instanceof EntityDamageByEntityEvent by) || !(source(by.getDamager()) instanceof Player p) || !f.field.targets(f).contains(p) || AhamkaraHeart.carrying(p) || AhamkaraGate.holding(p)) return;
         hurt(f, p, dmg);
     }
+    /** The damage number over something that is not a foe. */
+    void number(LivingEntity e, double dmg) { numbers.show(e, dmg); }
     /** Damage to a foe from a player (also from code, like the essence laser). */
     void hurt(Foe f, Player p, double dmg) {
         if (!foes.containsKey(f.e.getUniqueId()) || dmg <= 0) return;

@@ -294,6 +294,7 @@ final class Cooking implements Listener {
             result = recipe.id();
             boolean fresh = !book.getStringList(player.getUniqueId().toString()).contains(result);
             learn(player, result);
+            plugin.questCount(player, "cook");
             note = fresh ? "새 레시피를 배웠습니다: " + recipe.name() : recipe.name() + " 완성!";
             if (fresh) fill(player, menu.inventory);
         } else if (success) {

@@ -63,7 +63,6 @@ final class BlessHud {
             g.fill(x + 9, y + 20, x + 9 + bw, y + 25, 0xFF0A1520);
             g.fill(x + 9, y + 20, x + 9 + fw, y + 25, blessed ? 0xFF4FC66A : 0xFFB040B8);
         }
-        if (curse) g.drawString(font, font.plainSubstrByWidth("성배·구체에서 가호를 바꾸세요!", w - 14), x + 9, y + 28, 0xFFF2A8F2);
         else if (!extra.isEmpty()) g.drawString(font, font.plainSubstrByWidth(extra, w - 14), x + 9, blessed ? y + 31 : y + 19, 0xFFB8C2DA);
     }
 }

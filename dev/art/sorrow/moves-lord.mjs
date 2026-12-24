@@ -4,7 +4,7 @@ const pos = v => Math.max(0, v), Z = [0, 0];
 const rig = {
   one: { tor: "body", ch: "chest", hd: "head", beard: "beard", cape: "cape", capeb: "cape_b", bell: "bell" },
   two: { arm: ["arm_r", "arm_l"], fore: ["hand_r", "hand_l"], leg: ["leg_r", "leg_l"], shin: ["shin_r", "shin_l"], axr: ["axe_r_glow", "axe_l_glow"] },
-  size: { ax: [["axe_r_glow", "axe_l_glow"], .001], fire: [["fire_r_glow", "fire_l_glow"], .001] }, fist: ["hand_r", "hand_l"], drop: /^sun/,
+  size: { ax: [["axe_r_glow", "axe_l_glow"], .001], fire: [["fire_r_glow", "fire_l_glow"], .001], open: [["open_r_glow", "open_l_glow"], .001] }, fist: ["hand_r", "hand_l"], drop: /^sun/,
   // the broken sun: spin = degrees, sag = pieces hanging loose, drop = pieces falling off one after the other
   extra: (o, add) => { for (let q = 0; q < 14; q++) if (q !== 9) { const h = (q * 5 % 7) / 7, d = pos((o.drop ?? 0) * 1.7 - h * .7); add("sun" + q, "r", [d * 50, 0, (o.spin ?? 0) + (h - .5) * (o.sag ?? 0)]); if (d) add("sun" + q, "t", [0, Math.min(1, d * d), 0]); } },
 };

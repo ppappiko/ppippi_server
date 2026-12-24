@@ -62,7 +62,7 @@ final class AccessoryLayer extends RenderLayer<AbstractClientPlayer, PlayerModel
             String name = "acc_" + SLOTS[i] + "_" + models[i];
             // 갑옷 위로 보이도록: 목걸이·팔찌는 상의, 귀걸이는 투구를 입었으면 "_armored" 버전을 쓴다 (없으면 기본)
             EquipmentSlot cover = i == 1 ? EquipmentSlot.HEAD : EquipmentSlot.CHEST;
-            if (!player.getItemBySlot(cover).isEmpty() && PipiArmor.hasAccessory(name + "_armored")) name += "_armored";
+            if ((!player.getItemBySlot(cover).isEmpty() || CosmeticBridge.hides(player, cover)) && PipiArmor.hasAccessory(name + "_armored")) name += "_armored";
             PipiArmor.renderAccessory(ps, buffer, getParentModel(), name, light);
         }
     }

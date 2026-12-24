@@ -11,8 +11,10 @@ public final class PipiMenu extends Screen {
 
     @Override protected void init() {
         button(151, "캐릭터", "profile");
+        button(203, "칭호", "title");
+        button(255, "치장", "cosmetic");
         addRenderableWidget(Button.builder(Component.literal("×"), button -> onClose())
-            .bounds(255, 12, 18, 20).build());
+            .bounds(307, 12, 18, 20).build());
     }
 
     private void button(int x, String label, String command) {

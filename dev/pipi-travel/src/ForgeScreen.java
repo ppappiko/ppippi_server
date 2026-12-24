@@ -17,10 +17,11 @@ import net.minecraft.world.item.component.ItemLore;
 import org.lwjgl.glfw.GLFW;
 
 /**
- * 대장간 메뉴 + 장비 제작. The craft view is a Lost Ark style window: boss tabs on the far left (엔더 드래곤 = tier 0, 워든 = tier 1),
+ * 대장간 메뉴 + 장비 제작. The craft view is a Lost Ark style window: boss tabs on the far left (기본 = tier 0, 워든 1, 통곡의 왕좌 2, 아함카라 3),
  * then the recipe list in collapsible tier groups (무기 / 근거리·원거리·마법 방어구 / 도구) with a 전체·전사·궁수·마법사 filter,
- * then the 제작 preview and the 세부 능력치 panel. The server puts every visible recipe in the chest (any slot except
- * 22 preview · 31 result · 40 craft · 41 confirm · 49 back) tagged with PublicBukkitValues["pipilife:forge_group"] = "tier:group".
+ * then the 제작 preview and the 세부 능력치 panel. The server puts the recipes of the open tab in the chest (any slot except
+ * 22 preview · 31 result · 40 craft · 41 confirm · 49 back) tagged with PublicBukkitValues["pipilife:forge_group"] = "tier:group",
+ * and one icon per unlocked tab in slots 50~53 tagged "pipilife:forge_tab" = "tier:selected"; clicking a tab clicks its slot.
  */
 final class ForgeScreen extends ContainerScreen {
     static final String MENU = "삐삐서버 · 대장간 메뉴", CRAFT = "삐삐서버 · 장비 제작";
@@ -33,18 +34,16 @@ final class ForgeScreen extends ContainerScreen {
     private static final String[] GROUPS={"weapon","melee","ranged","magic","tool"};
     private static final String[] GROUP_LABELS={"무기","근거리 방어구","원거리 방어구","마법 방어구","도구"};
     private static final String[] FILTERS={"전체","전사","궁수","마법사"};
-    private static final int[] BOSS_TIERS={0,1};
-    private static final String[] BOSS_NAMES={"기본","워든"}; // 0티어 = 기본 장비, 워든 처치 = 1티어 (엔더 드래곤 삭제)
     // UI state survives the server re-opening the chest after every click
-    private static int bossTab, classFilter=-1;
+    private static int classFilter=-1;
     private static double scroll;
-    private static final java.util.Set<String> EXPANDED=new java.util.HashSet<>(java.util.Set.of("0:weapon","1:weapon"));
+    private static final java.util.Set<String> EXPANDED=new java.util.HashSet<>(java.util.Set.of("0:weapon","1:weapon","2:weapon","3:weapon"));
 
     private record Entry(int slot, ItemStack stack, int tier, String group, int cls) {}
+    private record Tab(int slot, ItemStack stack, int tier, boolean selected) {}
     private record Row(boolean header, String key, String label, Entry entry, int y, int h) {}
 
     private final boolean main;
-    private final ItemStack[] bossIcons={new ItemStack(Items.ANVIL), new ItemStack(Items.SCULK_SHRIEKER)};
     private float scale, left, top;
     private boolean pending, filterOpen, draggingBar;
     private ItemStack hoverStack;
@@ -80,23 +79,21 @@ final class ForgeScreen extends ContainerScreen {
         return out;
     }
 
-    /** Boss tabs this player sees: 워든 always, later bosses only once the server sends recipes of their tier (= boss cleared). */
-    private java.util.List<Integer> visibleBosses(java.util.List<Entry> entries) {
-        java.util.List<Integer> out=new java.util.ArrayList<>();
-        for(int b=0;b<BOSS_TIERS.length;b++){
-            int tier=BOSS_TIERS[b];
-            if(b==0||entries.stream().anyMatch(e->e.tier()==tier))out.add(b);
+    /** Boss tabs this player sees (the server only sends unlocked ones). */
+    private java.util.List<Tab> tabs() {
+        java.util.List<Tab> out=new java.util.ArrayList<>();
+        for(int slot=50;slot<54;slot++){
+            ItemStack stack=item(slot);
+            String tag=stack.isEmpty()?"":stack.getOrDefault(DataComponents.CUSTOM_DATA,CustomData.EMPTY).copyTag().getCompound("PublicBukkitValues").getString("pipilife:forge_tab");
+            if(tag.length()==3)out.add(new Tab(slot,stack,tag.charAt(0)-'0',tag.charAt(2)=='1'));
         }
         return out;
     }
 
-    private int currentBoss(java.util.List<Entry> entries) {
-        if(!visibleBosses(entries).contains(bossTab)){bossTab=0;scroll=0;}
-        return bossTab;
-    }
+    private int currentTier() { for(Tab t:tabs())if(t.selected())return t.tier(); return 0; }
 
     private java.util.List<Row> rows(java.util.List<Entry> entries) {
-        int tier=BOSS_TIERS[currentBoss(entries)];
+        int tier=currentTier();
         java.util.List<Row> rows=new java.util.ArrayList<>();
         int y=0;
         for(int g=0;g<GROUPS.length;g++){
@@ -147,7 +144,7 @@ final class ForgeScreen extends ContainerScreen {
             g.fillGradient(1,1,WIDTH-1,37,0xff304255,0xff192735);
             g.drawString(font,"대장간  /  장비 제작",17,15,GOLD,false);
             java.util.List<Entry> entries=entries();
-            drawBossTabs(g,entries,filterOpen?-999:hx,hy);
+            drawBossTabs(g,filterOpen?-999:hx,hy);
             drawList(g,entries,preview,result,hx,hy);
             box(g,220+OX,47,276,307,false);box(g,503+OX,47,166,307,false);
             g.drawString(font,"제작 미리보기",234+OX,58,MUTED,false);
@@ -185,17 +182,16 @@ final class ForgeScreen extends ContainerScreen {
         else if(hoverText!=null) g.renderTooltip(font,Component.literal(hoverText),mx,my);
     }
 
-    private void drawBossTabs(GuiGraphics g,java.util.List<Entry> entries,double x,double y){
+    private void drawBossTabs(GuiGraphics g,double x,double y){
         box(g,10,47,46,307,false);
-        int current=currentBoss(entries);
-        java.util.List<Integer> bosses=visibleBosses(entries);
-        for(int i=0;i<bosses.size();i++){
-            int b=bosses.get(i), ty=53+i*44;
-            boolean hover=hit(x,y,14,ty,38,38), selected=b==current;
+        java.util.List<Tab> tabs=tabs();
+        for(int i=0;i<tabs.size();i++){
+            Tab tab=tabs.get(i);int ty=53+i*44;
+            boolean hover=hit(x,y,14,ty,38,38), selected=tab.selected();
             g.fill(14,ty,52,ty+38,selected?GOLD:hover?0xffbc9862:0xff3d5267);
             g.fillGradient(15,ty+1,51,ty+37,selected?0xff3c5470:hover?0xff2c3d50:0xff141f2b,selected?0xff22344a:0xff0d151f);
-            icon(g,bossIcons[b],19,ty+5,1.75f);
-            if(hover){hoverText=BOSS_NAMES[b]+" · "+BOSS_TIERS[b]+" 티어";}
+            icon(g,tab.stack(),19,ty+5,1.75f);
+            if(hover)hoverText=name(tab.stack());
         }
     }
 
@@ -318,9 +314,9 @@ final class ForgeScreen extends ContainerScreen {
             return true;
         }
         if(hit(x,y,LIST_X,53,194,19)){filterOpen=true;return true;}
-        java.util.List<Integer> bosses=visibleBosses(entries);
-        for(int i=0;i<bosses.size();i++)if(hit(x,y,14,53+i*44,38,38)){
-            if(bossTab!=bosses.get(i)){bossTab=bosses.get(i);scroll=0;}
+        java.util.List<Tab> tabs=tabs();
+        for(int i=0;i<tabs.size();i++)if(hit(x,y,14,53+i*44,38,38)){
+            if(!tabs.get(i).selected()){scroll=0;click(tabs.get(i).slot());}
             return true;
         }
         java.util.List<Row> rows=rows(entries);

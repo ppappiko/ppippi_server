@@ -142,7 +142,7 @@ final class SorrowBlessing {
             if (end == null) continue;
             long left = end - ft;
             if (left == 0) {
-                p.sendTitle("§5저주", "§7" + h.curseTicks() / 20 + "초 안에 가호를 넘기지 못하면 사망합니다", 0, 40, 10);
+                p.sendTitle("§5저주", "§7" + h.curseTicks() / 20 + "초", 0, 40, 10);
                 p.playSound(p.getLocation(), Sound.ENTITY_WITHER_AMBIENT, 1f, .7f);
                 h.all("§5" + p.getDisplayName() + "님의 가호가 저주로 바뀌었습니다!");
             }
@@ -171,9 +171,7 @@ final class SorrowBlessing {
             if (padDue < 0) {
                 padDue = ft + (started ? PAD_DELAY : 0);
                 if (started) {
-                    h.all("§e가호를 가진 사람이 부족합니다. §f10초 뒤§e 가호 장판이 생깁니다.");
-                    for (Player p : alive) p.sendTitle("", "§e10초 뒤 가호 장판이 생깁니다", 5, 40, 10);
-                }
+                        }
             }
             if (ft < padDue) return;
             spawnPad();
@@ -254,7 +252,7 @@ final class SorrowBlessing {
     void grant(Player p, String where) {
         bless.put(p.getUniqueId(), h.ft() + h.blessTicks());
         p.setGlowing(true);
-        p.sendTitle("§a비탄의 가호", "§7" + h.blessTicks() / 20 + "초 안에 일반 인원에게 넘기세요", 5, 40, 10);
+        p.sendTitle("§a비탄의 가호", "§7" + h.blessTicks() / 20 + "초", 5, 40, 10);
         p.playSound(p.getLocation(), Sound.BLOCK_BEACON_POWER_SELECT, 1f, 1.4f);
         h.world().spawnParticle(Particle.TOTEM_OF_UNDYING, p.getLocation().add(0, 1, 0), 30, .4, .8, .4, .2, null, true);
         h.all("§a" + p.getDisplayName() + "님이 " + where + " 비탄의 가호를 받았습니다.");
@@ -275,7 +273,6 @@ final class SorrowBlessing {
             d.setTransformation(new Transformation(new Vector3f(), new Quaternionf(), new Vector3f(1.5f, 1.5f, 1.5f), new Quaternionf()));
         });
         w.playSound(pad, Sound.BLOCK_BEACON_ACTIVATE, SoundCategory.HOSTILE, 2f, 1.2f);
-        h.all("§a가호 장판이 생겼습니다! §7가호가 없는 사람이 §f4초§7 동안 올라가 있으면 가호를 받습니다.");
     }
 
     void removePad() {

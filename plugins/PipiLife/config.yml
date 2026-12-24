@@ -1,3 +1,11 @@
+cosmetics:
+  price:
+    hat: 1000000
+    clothes: 1000000
+    shoes: 1000000
+    back: 1000000
+    mount: 1000000
+  set-discount: 20
 village-world: village
 raid:
   sorrow:
@@ -9,6 +17,7 @@ raid:
       start: 55
       solo-start: 1000000
     rules:
+      crystal-reach: 4.0
       vessel-cooldown-seconds: 50
       blessing-seconds: 60
       curse-seconds: 5
@@ -22,16 +31,16 @@ raid:
       ogre-burst-interval-ticks: 3
       hp-per-extra-player-pct: 10
       hp:
-        wailer: 900
-        howler: 700
-        servant: 800
-        knight: 4000
-        ogre: 7000
+        wailer: 9000
+        howler: 7000
+        servant: 8000
+        knight: 40000
+        ogre: 70000
         decoy: 1
-        runner: 600
-        bomber: 700
-        acolyte: 900
-        wizard: 1400
+        runner: 6000
+        bomber: 7000
+        acolyte: 9000
+        wizard: 14000
       damage:
         wailer: 150
         howler: 110
@@ -71,12 +80,12 @@ raid:
       sync-window-ticks: 20
       hp:
         deal-hand: 12000
-        lord: 36000
-        gem: 2000
-        hand: 2000
-        mob: 900
+        lord: 360000
+        gem: 20000
+        hand: 20000
+        mob: 9000
         per-extra-player-pct: 35
-        pillar: 2000
+        pillar: 20000
       mobs:
         wave-seconds: 15
         wave-runners: 2
@@ -128,7 +137,8 @@ raid:
     g1:
       swap-seconds: 20
       crystal-max: 3
-      wave-seconds: 2
+      wave-seconds: 4
+      wave-cap: 10
       wave-count: 1
       crystal-count: 2
       phases: 4
@@ -142,9 +152,9 @@ raid:
         base: 3
         max-seconds: 30
       hp:
-        wailer: 1400
-        howler: 1000
-        shield: 7000
+        wailer: 14000
+        howler: 10000
+        shield: 70000
         per-extra-player-pct: 35
       shield:
         regen-seconds: 12
@@ -177,11 +187,11 @@ raid:
       curse-seconds: 15
       sync-window-ticks: 20
       hp:
-        decoy-per-player: 3000
-        lord: 36000
-        gem: 2000
-        hand: 2000
-        mob: 900
+        decoy-per-player: 30000
+        lord: 360000
+        gem: 20000
+        hand: 20000
+        mob: 9000
         per-extra-player-pct: 35
       mobs:
         seconds: 60
@@ -459,5 +469,7 @@ resource-nodes:
   tree-respawn-seconds: 180
   # 양배추를 캔 뒤 다시 자라기까지 (초). 20 = 20초
   cabbage-respawn-seconds: 20
+  # 고추를 딴 뒤 다시 자라기까지 (초). 180 = 3분
+  chili-respawn-seconds: 180
 # MythicMobs 예제 몹(Skeleton King / Skeletal Knight / Skeletal Minion)이 나오면 1틱 뒤 제거합니다.
 block-example-mythic-mobs: true

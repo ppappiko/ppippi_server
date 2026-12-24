@@ -161,6 +161,8 @@ public final class PipiLife extends JavaPlugin implements Listener {
     private CustomPets customPets;
     private Mounts mounts;
     private Accessories accessories;
+    private Cosmetics cosmetics;
+    private Casino casino;
     private CaptureSystem captures;
     private ResourceNodes resourceNodes;
     private MobHealthBars healthBars;
@@ -177,11 +179,14 @@ public final class PipiLife extends JavaPlugin implements Listener {
     Extras extras;
     private RaidDeepDark raid;
     private RaidSorrow sorrow;
+    boolean sorrowMelee(Player p) { return sorrow != null && sorrow.melee(p, true); }
     private final AhamkaraMap ahamkaraMap = new AhamkaraMap(this);
     private AhamkaraMobs ahamkaraMobs;   // the husks, shared by every gate of the third raid
     private AhamkaraRift ahamkaraRift;
     private AhamkaraGate ahamkaraGate;
     private AhamkaraHeart ahamkaraHeart;
+    private AhamkaraEntry ahamkaraEntry;
+    boolean inVoidTower(Player p) { return voidTower != null && (voidTower.owns(p) || voidTower.voting(p)); }
     private DeepDarkFinder deepDarkFinder;
     private VoidTower voidTower;   // 경험치 던전 「공허의 탑」
     /** 심층 나침반 (quest reward); null when the finder failed to load. */
@@ -215,6 +220,7 @@ public final class PipiLife extends JavaPlugin implements Listener {
         adoptVillage2();
         retireOldVillage();
         town = new TownSystems(this);
+        RaidBar.start(this);
         armory = new Armory(this, town.npcs());
         getServer().getPluginManager().registerEvents(armory, this);
         chief = new VillageChief(this);
@@ -312,6 +318,10 @@ public final class PipiLife extends JavaPlugin implements Listener {
         expedition = new Expedition(this, town);
         getServer().getPluginManager().registerEvents(expedition, this);
         extras = new Extras(this, town);
+        cosmetics = new Cosmetics(this, town);
+        getServer().getPluginManager().registerEvents(cosmetics, this);
+        casino = new Casino(this, town);
+        getServer().getPluginManager().registerEvents(casino, this);
         getServer().getPluginManager().registerEvents(extras, this);
         captures=new CaptureSystem(this);
         healthBars=new MobHealthBars(this);
@@ -334,7 +344,8 @@ public final class PipiLife extends JavaPlugin implements Listener {
         try { ahamkaraGate = new AhamkaraGate(this, ahamkaraMap, ahamkaraMobs); getServer().getPluginManager().registerEvents(ahamkaraGate, this); } catch (Throwable t) { ahamkaraGate = null; getLogger().warning("아함카라 1관문을 불러오지 못했습니다: " + t); }
         try { ahamkaraRift = new AhamkaraRift(this, ahamkaraMap, ahamkaraMobs); getServer().getPluginManager().registerEvents(ahamkaraRift, this); } catch (Throwable t) { ahamkaraRift = null; getLogger().warning("소원의 틈을 시작하지 못했습니다: " + t); }
         if (ahamkaraGate != null) { ahamkaraGate.rift(ahamkaraRift); ahamkaraGate.heartRun(ahamkaraHeart); }
-        try { AhamkaraRewards ar = new AhamkaraRewards(this, town); if (ahamkaraGate != null) ahamkaraGate.rewards(ar); if (ahamkaraHeart != null) ahamkaraHeart.rewards(ar); } catch (Throwable t) { getLogger().warning("아함카라 보상을 불러오지 못했습니다: " + t); }   // 구간별 보상   // 2관문: 5%에서 소원의 틈, 입속 심장을 부수면 3관문 심장런
+        try { getServer().getPluginManager().registerEvents(new EffectSweep(this, ahamkaraMobs, ahamkaraGate), this); } catch (Throwable t) { getLogger().warning("남은 이펙트 정리를 시작하지 못했습니다: " + t); }
+        try { AhamkaraRewards ar = new AhamkaraRewards(this, town); if (ahamkaraGate != null) ahamkaraGate.rewards(ar); if (ahamkaraHeart != null) ahamkaraHeart.rewards(ar); ahamkaraEntry = new AhamkaraEntry(this, town, sorrow, ahamkaraMap, ahamkaraGate, ahamkaraRift, ahamkaraHeart, ar); getServer().getPluginManager().registerEvents(ahamkaraEntry, this); } catch (Throwable t) { getLogger().warning("아함카라 보상을 불러오지 못했습니다: " + t); }   // 구간별 보상   // 2관문: 5%에서 소원의 틈, 입속 심장을 부수면 3관문 심장런
         try { returnStone = new ReturnStone(this); getServer().getPluginManager().registerEvents(returnStone, this); } catch (Throwable t) { returnStone = null; getLogger().warning("귀환석을 시작하지 못했습니다: " + t); }
         try { escape = new EmergencyEscape(this); getServer().getPluginManager().registerEvents(escape, this); } catch (Throwable t) { escape = null; getLogger().warning("긴급 탈출을 시작하지 못했습니다: " + t); }
         try { getServer().getPluginManager().registerEvents(new EndDragonOff(this), this); } catch (Throwable t) { getLogger().warning("엔더 드래곤 끄기를 시작하지 못했습니다: " + t); }
@@ -847,6 +858,7 @@ public final class PipiLife extends JavaPlugin implements Listener {
             else if (ahamkaraRift == null) player.sendMessage("소원의 틈을 불러오지 못했습니다."); else ahamkaraRift.test(player, args);
             return true;
         }
+        if (args.length > 0 && args[0].equalsIgnoreCase("raid") && ahamkaraEntry != null && ahamkaraEntry.owns(player) && !(args.length > 1 && args[1].equalsIgnoreCase("test"))) return ahamkaraEntry.command(player, args);
         if (args.length > 0 && args[0].equalsIgnoreCase("raid") && sorrow != null && (sorrow.owns(player) || args.length > 1 && args[1].equalsIgnoreCase("test"))) return sorrow.command(player, args);
         if (args.length > 0 && args[0].equalsIgnoreCase("raid")) {
             if (raid == null) { player.sendMessage("레이드 기능을 불러오지 못했습니다."); return true; }
@@ -866,6 +878,8 @@ public final class PipiLife extends JavaPlugin implements Listener {
         if (args.length > 0 && args[0].equals("market")) return marketCommand(player, args);
         if (args.length > 0 && args[0].equals("camp")) return expedition == null || expedition.command(player, args);
         if (args.length > 0 && extras != null && Set.of("title", "rank").contains(args[0])) return extras.command(player, args);
+        if (args.length > 0 && args[0].equals("casino")) return casino == null || casino.command(player, args);
+        if (args.length > 0 && args[0].equals("cosmetic")) { if (cosmetics != null) cosmetics.open(player, args.length > 1 && (args[1].equals("shop") || args[1].equals("상점"))); return true; }
         if (args.length > 0 && args[0].equals("escape")) { if (escape != null) return escape.command(player, args); player.sendMessage("긴급 탈출을 사용할 수 없습니다."); return true; }
         if (args.length > 0 && args[0].equals("mount")) { if (mounts != null) return mounts.command(player, args); player.sendMessage("ModelEngine과 전용 펫 모델을 먼저 로드하세요."); return true; }
         if (args.length > 0 && args[0].equals("accessory")) return accessories.command(player, args);
@@ -2368,10 +2382,12 @@ public final class PipiLife extends JavaPlugin implements Listener {
         if(wildRegions!=null)wildRegions.shutdown();
         if(raid!=null)raid.shutdown();
         if(sorrow!=null)sorrow.shutdown();
+        if(ahamkaraEntry!=null)ahamkaraEntry.shutdown();
         if(ahamkaraRift!=null)ahamkaraRift.shutdown();
         if(ahamkaraGate!=null)ahamkaraGate.shutdown();
         if(ahamkaraHeart!=null)ahamkaraHeart.shutdown();
         if(voidTower!=null)voidTower.shutdown();
+        if(casino!=null)casino.close();
         if(tutorial!=null)tutorial.close();
         if(customPets!=null)customPets.close();
         if(damageNumbers!=null)damageNumbers.shutdown();
@@ -2688,6 +2704,7 @@ public final class PipiLife extends JavaPlugin implements Listener {
         else event.getPlayer().sendMessage("이 작업장은 거주지 주인만 이용할 수 있습니다.");
     }
 
+    boolean hasHomeWarp(Player player) { return warps != null && ownedPlot(player) != null && warps.hasHome(ownedPlot(player)); }
     ItemStack warpBlueprint() { return warps == null ? null : warps.blueprintItem(); }
 
     /** One residence warp stone blueprint per player (data flag); backfill requires an owned plot. */
@@ -3773,7 +3790,7 @@ public final class PipiLife extends JavaPlugin implements Listener {
             drawStationStorage(player, holder, craftPage, craftSelection);
             int catalogPage = catalogPage(player);
             town.catalogPage(player, catalogPage).forEach((slot, key) -> inventory.setItem(slot, town.recipeIcon(player, key)));
-            inventory.setItem(23, statusIcon(Material.BOOK, "제작 목록", (catalogPage + 1) + "," + town.catalogPages(player)));
+            inventory.setItem(23, statusIcon(Material.BOOK, "제작 목록", (catalogPage + 1) + "," + town.catalogPages(player), Integer.toString(town.visibleCatalog(player).size()), Integer.toString(TownSystems.CATALOG_SLOTS.length)));
             
         }
         if (facility != null && facility.staffed()) {
@@ -4354,6 +4371,7 @@ public final class PipiLife extends JavaPlugin implements Listener {
     public void respawnToResidence(PlayerRespawnEvent event) {
         Player player = event.getPlayer();
         if (sorrow != null && sorrow.respawn(event)) return;
+        if (ahamkaraEntry != null && ahamkaraEntry.respawn(event)) return;
         if (raid != null && raid.respawn(event)) return;
         if (!canTravel(player)) return;
         Location home = homeFor(player);
@@ -4591,6 +4609,7 @@ public final class PipiLife extends JavaPlugin implements Listener {
         int added = 0;
         for (TownMap.Npc n : townMap.npcSpots()) if (town.spawnTownNpc(world, n.role(), n.x(), n.y(), n.z(), n.yaw())) added++;
         if (chiefHouse != null) { String built = chiefHouse.build(world, false); if (built != null) getLogger().info(built); }   // 촌장의 집 (once)
+        String hall = CasinoHall.build(this, world, false); if (hall != null) getLogger().info(hall);   // 지하 도박장 (once)
         if (chief != null) chief.schedule(world, 0);   // 촌장 (in the house, a few seconds later)
         if (npcModels != null) npcModels.schedule(world, 0);   // 3D looks for the town NPCs
         World v2 = Bukkit.getWorld(Village2.WORLD);
@@ -4702,6 +4721,9 @@ public final class PipiLife extends JavaPlugin implements Listener {
     void tutorialCrafted(Player player, String recipe) { if (tutorial != null) tutorial.crafted(player, recipe); }
     /** 퀘스트 패널용 튜토리얼 목록 (첫 줄은 제목). 튜토리얼 중이 아니면 null. */
     List<String> tutorialQuest(Player player) { return tutorial == null ? null : tutorial.questLines(player); }
+
+    Cosmetics cosmetics() { return cosmetics; }
+    void refreshMountLook(Player player) { if (mounts != null) mounts.relook(player); }
 
     boolean store(String path, Object value) {
         Object previous = data.get(path);

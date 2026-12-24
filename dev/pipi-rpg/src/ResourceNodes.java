@@ -20,7 +20,7 @@ import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.inventory.ItemStack;
 
 /**
- * Hand-built resource region: amber rock piles, 홍옥석 광석, redwood trees and cabbage crops (PipiFacilities mod blocks).
+ * Hand-built resource region: amber rock piles, 홍옥석 광석, redwood trees, cabbage and chili crops (PipiFacilities mod blocks).
  * Survival players harvest them, the block is replaced / removed and put back after a configurable delay.
  * Creative players break and place them normally (building). Pending restores survive restarts (resource-nodes.yml).
  */
@@ -117,6 +117,11 @@ final class ResourceNodes implements Listener {
             drop(center, item("cabbage_seed", 1));
             xp(center);
             addPending(block, now + seconds("cabbage-respawn-seconds", 600) * 1000L);
+            block.setType(Material.AIR, false);
+        } else if (is(block, "chili_crop")) {   // 고추: one chili, then the plant grows back
+            drop(center, item("chili", 1));
+            xp(center);
+            addPending(block, now + seconds("chili-respawn-seconds", 180) * 1000L);
             block.setType(Material.AIR, false);
         }
         // rock_pile and redwood leaves: cancelled above, nothing else happens.
