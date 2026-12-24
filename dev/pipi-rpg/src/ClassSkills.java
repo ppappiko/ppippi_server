@@ -75,13 +75,14 @@ final class ClassSkills implements Listener {
         {"w_heal", "w_rage", "w_fort"}, {"a_heal", "a_focus", "a_spirit", "a_tiger", "a_turtle"}, {"m_heal", "m_focus", "m_reset"}};
     /** Ultimate ids per class (key 5, slot 4). m_moon (만월의 추억) replaced m_dragon; 청룡의 진노 moved to the archer as a boss skill. */
     private static final String[][] ULTS = {{"w_ult", "w_tiger", "w_meteor"}, {"a_ult", "a_wolf", "a_dragon"}, {"m_cannon", "m_moon"}};
-    /** Raid skill books: raid key -> the 3 skills (warrior / archer / mage) a book can teach; right-click picks one unlearned at random. */
+    /** Raid skill books: raid key -> the skills a book can teach (3 = one per class, 아함카라 5); right-click picks one unlearned at random. */
     static final Map<String, List<String>> RAID_BOOKS = Map.of(
         "deepdark", List.of("w_heavy", "a_shotgun", "m_hammer"),     // 1보스 워든 (깊은 어둠)
-        "sorrow", List.of("w_iai", "a_gale", "m_bow"));              // 2보스 비탄의 군주 (통곡의 왕좌)
-    static final Map<String, String> RAID_LABEL = Map.of("deepdark", "깊은 어둠", "sorrow", "통곡의 왕좌");
-    /** Strongest skills, kept for raids that do not exist yet (3 more raids x 1 per class). */
-    static final List<String> RESERVED = List.of("w_thrust", "a_tiger", "m_mrain", "w_fort", "a_turtle", "m_spear", "w_meteor", "a_dragon", "m_reset");
+        "sorrow", List.of("w_iai", "a_gale", "m_bow"),               // 2보스 비탄의 군주 (통곡의 왕좌)
+        "ahamkara", List.of("w_thrust", "a_tiger", "m_mrain", "w_meteor", "a_dragon"));   // 3보스 아함카라 (5개)
+    static final Map<String, String> RAID_LABEL = Map.of("deepdark", "깊은 어둠", "sorrow", "통곡의 왕좌", "ahamkara", "아함카라");
+    /** Strongest skills, kept for raids that do not exist yet (2 more raids x 1 per class). */
+    static final List<String> RESERVED = List.of("w_fort", "a_turtle", "m_spear", "m_reset");
     static final Map<String, String> NAMES = Map.ofEntries(Map.entry("w_heavy", "검무"), Map.entry("a_shotgun", "산탄 사격"), Map.entry("m_hammer", "마력 망치"),
         Map.entry("w_iai", "더블어택"), Map.entry("a_gale", "질풍 화살"), Map.entry("m_bow", "마력 대궁"), Map.entry("w_thrust", "광속 찌르기"),
         Map.entry("w_fort", "불굴"), Map.entry("w_meteor", "유성우"), Map.entry("a_tiger", "백호 강림"), Map.entry("a_turtle", "현무의 가오"),
@@ -89,13 +90,13 @@ final class ClassSkills implements Listener {
     /** Skills that must be learned (id -> where they come from); every other skill is known from the start. */
     static final Map<String, String> LOCKED = new java.util.LinkedHashMap<>();
     static {
-        for (String raid : List.of("deepdark", "sorrow")) for (String id : RAID_BOOKS.get(raid)) LOCKED.put(id, RAID_LABEL.get(raid) + " 스킬북");
+        for (String raid : List.of("deepdark", "sorrow", "ahamkara")) for (String id : RAID_BOOKS.get(raid)) LOCKED.put(id, RAID_LABEL.get(raid) + " 스킬북");
         for (String id : RESERVED) LOCKED.put(id, "추후 레이드");
     }
     static final NamespacedKey BOOK_KEY = NamespacedKey.fromString("pipilife:raid_skillbook");
     static final NamespacedKey BOOK_SKILL = NamespacedKey.fromString("pipilife:skillbook_skill");
 
-    /** One of the raid's three book skills at random (the auction lot). */
+    /** One of the raid's book skills at random (the auction lot). */
     static String randomSkill(String raid) {
         List<String> pool = RAID_BOOKS.getOrDefault(raid, RAID_BOOKS.get("deepdark"));
         return pool.get(ThreadLocalRandom.current().nextInt(pool.size()));
@@ -181,9 +182,8 @@ final class ClassSkills implements Listener {
     /** Raid skill book (loot auction): right-click teaches one random unlearned skill of the raid's three. */
     static ItemStack skillBook(PipiLife plugin, String raid) {
         List<String> pool = RAID_BOOKS.getOrDefault(raid, List.of());
-        String[] cls = {"전사", "궁수", "마법사"};
-        List<String> lore = new ArrayList<>(List.of("§7손에 들고 우클릭하면 아래 3개 중", "§7하나를 랜덤으로 배웁니다 (이미 배운 스킬 제외)"));
-        for (int i = 0; i < pool.size(); i++) lore.add("§f· " + NAMES.get(pool.get(i)) + " §8(" + cls[i] + ")");
+        List<String> lore = new ArrayList<>(List.of("§7손에 들고 우클릭하면 아래 " + pool.size() + "개 중", "§7하나를 랜덤으로 배웁니다 (이미 배운 스킬 제외)"));
+        for (String id : pool) lore.add("§f· " + NAMES.get(id) + " §8(" + (id.charAt(0) == 'w' ? "전사" : id.charAt(0) == 'a' ? "궁수" : "마법사") + ")");
         lore.add("§8" + RAID_LABEL.getOrDefault(raid, raid) + " 전리품 경매");
         Material mod = ModItems.byIdOrNull("skillbook_random");
         ItemStack it = plugin.statusIcon(mod != null ? mod : Material.ENCHANTED_BOOK, "§b스킬북 · " + RAID_LABEL.getOrDefault(raid, raid), lore.toArray(String[]::new));
@@ -220,7 +220,7 @@ final class ClassSkills implements Listener {
             return;
         }
         List<String> left = RAID_BOOKS.get(raid).stream().filter(id -> !known.contains(id)).toList();
-        if (left.isEmpty()) { p.sendMessage("§7이 스킬북의 스킬 3개를 이미 모두 배웠어요. 다른 사람에게 건네줄 수 있어요."); return; }
+        if (left.isEmpty()) { p.sendMessage("§7이 스킬북의 스킬을 이미 모두 배웠어요. 다른 사람에게 건네줄 수 있어요."); return; }
         String id = left.get(ThreadLocalRandom.current().nextInt(left.size()));
         hand.setAmount(hand.getAmount() - 1);
         known.add(id);
@@ -232,7 +232,7 @@ final class ClassSkills implements Listener {
         syncLoadouts(p);
     }
 
-    /** op: /pipilife skill learn &lt;id|all|reset&gt; [player] · /pipilife skill book &lt;deepdark|sorrow&gt; */
+    /** op: /pipilife skill learn &lt;id|all|reset&gt; [player] · /pipilife skill book &lt;deepdark|sorrow|ahamkara&gt; */
     boolean adminCommand(Player p, String[] args) {
         if (args[1].equals("book")) {
             if (!RAID_BOOKS.containsKey(args[2])) { p.sendMessage("레이드: " + String.join(", ", RAID_BOOKS.keySet())); return true; }
