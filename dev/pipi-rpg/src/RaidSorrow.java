@@ -93,6 +93,7 @@ final class RaidSorrow implements Listener {
     }
 
     static final class Session {
+        boolean paid;   // 이번 클리어로 회차 보상을 새로 받은 사람이 있음 (경매에 영혼석이 올라온다)
         int gate = 1;
         int bgmTick;
         boolean solo; // admin solo test: no party size check, pair mechanics accept one player, no reward / clear record
@@ -188,8 +189,9 @@ final class RaidSorrow implements Listener {
         c.addDefault(P + "g2.room-ogre-seconds", 15);       // 첫 구체 뒤 방마다 거인이 나오기까지
         c.addDefault(P + "g2.trickle-max", 3);              // 방마다 동시에 있는 잡몹 = 이 값 + 방 인원 (1.5초마다 보충)
         c.addDefault(P + "g2.reward.gold", 200000);
-        c.addDefault(P + "g2.reward.steel", 40);
-        c.addDefault(P + "g2.reward.level-vouchers", 3);
+        c.addDefault(P + "g2.reward.blue-diamond", 30);
+        c.addDefault(P + "g2.reward.coated-plank", 30);
+        c.addDefault(P + "g2.reward.level-vouchers", 4);
         // ---- 3관문 · 비탄의 왕관 (SorrowCrown) ----
         c.addDefault(P + "g3.time-limit-minutes", 30);
         c.addDefault(P + "g3.blessing-seconds", 60);
@@ -243,9 +245,11 @@ final class RaidSorrow implements Listener {
         c.addDefault(P + "g3.damage.axe", 500);
         c.addDefault(P + "g3.lord-scale", 4.0);              // 3관문 군주 크기 (1 = 약 2.6블록)
         c.addDefault(P + "g3.reward.gold", 300000);
-        c.addDefault(P + "g3.reward.steel", 60);
-        c.addDefault(P + "g3.reward.level-vouchers", 4);
-        c.addDefault(P + "g3.reward.soul-stone", 1);          // 비탄의 군주 영혼석 (3관문만)
+        c.addDefault(P + "g3.reward.blue-diamond", 30);
+        c.addDefault(P + "g3.reward.coated-plank", 30);
+        c.addDefault(P + "g3.reward.level-vouchers", 5);
+        c.addDefault(P + "g3.reward.first-soul-stone", 5);    // 비탄의 군주 영혼석: 3관문을 처음 깬 사람에게 1번만
+        c.addDefault(P + "g3.auction.soul-stone", 5);         // 경매에 올라오는 영혼석 개수 (이번 회차 보상을 새로 받은 사람이 있을 때만)
         c.addDefault(P + "g3.reward.accessory-count-min", 1); // 2티어 장신구 개수 (동일 확률, 3관문만)
         c.addDefault(P + "g3.reward.accessory-count-max", 3);
         c.addDefault(P + "g3.auction.accessory-chance", 5.0); // 경매에 2티어 보스 장신구 (비탄의 군주의 목걸이)가 올라올 확률 (%)
@@ -269,8 +273,9 @@ final class RaidSorrow implements Listener {
         c.addDefault(P + "g1.damage.shield", 230);
         c.addDefault(P + "g1.lord-scale", 1.6);             // 군주 그림자 크기 (1 = 약 3블록)
         c.addDefault(P + "g1.reward.gold", 120000);         // 1관문 보상 (하루 1회)
-        c.addDefault(P + "g1.reward.steel", 25);
-        c.addDefault(P + "g1.reward.level-vouchers", 2);
+        c.addDefault(P + "g1.reward.blue-diamond", 30);     // 강철 대신 (2026-12-24)
+        c.addDefault(P + "g1.reward.coated-plank", 30);
+        c.addDefault(P + "g1.reward.level-vouchers", 3);
         c.options().copyDefaults(true);
         plugin.saveConfig();
         Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1, 1);
@@ -287,7 +292,9 @@ final class RaidSorrow implements Listener {
      * 클리어 기록 회차: 하루 2번 초기화 (raid.sorrow.reset-hours, 기본 6시 · 18시, 서울 시간). A record made in the current period counts
      * as cleared; after the next reset hour the gates open again. Returns e.g. "2026-11-30@18".
      */
-    String today() {
+    String today() { return period(plugin); }
+    /** 같은 회차 계산을 워든 레이드도 쓴다 (RaidDeepDark). */
+    static String period(PipiLife plugin) {
         java.time.ZonedDateTime now = java.time.ZonedDateTime.now(ZONE);
         List<Integer> hours = new ArrayList<>();
         for (Object o : plugin.getConfig().getList(P + "reset-hours", List.of(6, 18))) if (o instanceof Number n) hours.add(Math.floorMod(n.intValue(), 24));
@@ -299,7 +306,8 @@ final class RaidSorrow implements Listener {
         if (at < 0) { day = day.minusDays(1); at = hours.get(hours.size() - 1); }   // before the first reset of the day: yesterday's last period
         return day + "@" + String.format("%02d", at);
     }
-    private String resetText() {
+    private String resetText() { return resetText(plugin); }
+    static String resetText(PipiLife plugin) {
         List<String> o = new ArrayList<>();
         for (Object x : plugin.getConfig().getList(P + "reset-hours", List.of(6, 18))) if (x instanceof Number n) o.add(Math.floorMod(n.intValue(), 24) + "시");
         return String.join(" · ", o);
@@ -522,9 +530,9 @@ final class RaidSorrow implements Listener {
         List<ItemStack> rewards = new ArrayList<>();
         String g = "g" + gate + ".";
         rewards.add(plugin.statusIcon(Material.GOLD_INGOT, "§6골드 " + fmt(Math.max(0, ci(g + "reward.gold"))), "§7" + gate + "관문 클리어 보상 (하루 1회)"));
-        try { rewards.add(town.raidItem("plate", Math.max(1, ci(g + "reward.steel")))); } catch (RuntimeException ignored) { }
+        for (String[] m : MATERIALS) if (ci(g + "reward." + m[0]) > 0) try { rewards.add(town.raidItem(m[1], ci(g + "reward." + m[0]))); } catch (RuntimeException ignored) { }
         try { rewards.add(town.levelVoucher(Math.max(1, ci(g + "reward.level-vouchers")))); } catch (RuntimeException ignored) { }
-        if (ci(g + "reward.soul-stone") > 0) try { rewards.add(town.raidItem("sorrow_soul", ci(g + "reward.soul-stone"))); } catch (RuntimeException ignored) { }
+        if (gate == 3) try { rewards.add(town.soulPreview(p, "sorrow", "sorrow_soul", ci("g3.reward.first-soul-stone"), ci("g3.auction.soul-stone"))); } catch (RuntimeException ignored) { }
         if (gate == 3) rewards.add(ClassSkills.skillBook(plugin, "sorrow"));
         for (int i = 0; i < rewards.size() && i < 9; i++) menu.inv.setItem(GATE_REWARDS + i, rewards.get(i));
         String why = gateBlocked(p);
@@ -922,7 +930,9 @@ final class RaidSorrow implements Listener {
             if (dd == null || on.isEmpty()) return;
             long start = Math.max(1, ci("auction.start"));   // 1인 클리어도 같은 최소 입찰가
             String skill = ClassSkills.randomSkill("sorrow");
-            List<RaidAuction.Lot> lots = new ArrayList<>(List.of(new RaidAuction.Lot("스킬북 · " + ClassSkills.NAMES.get(skill), ClassSkills.skillBook(plugin, "sorrow", skill), start)));
+            List<RaidAuction.Lot> lots = new ArrayList<>();
+            if (s.paid && ci("g3.auction.soul-stone") > 0) lots.add(new RaidAuction.Lot("비탄의 군주 영혼석", town.raidItem("sorrow_soul", ci("g3.auction.soul-stone")), start));
+            lots.add(new RaidAuction.Lot("스킬북 · " + ClassSkills.NAMES.get(skill), ClassSkills.skillBook(plugin, "sorrow", skill), start));
             ItemStack boss = rollBossAccessory();
             if (boss != null) lots.add(new RaidAuction.Lot("보스 장신구", boss, start));
             try { dd.startLootAuction(RAID_NAME, on, lots, 0); }
@@ -931,24 +941,40 @@ final class RaidSorrow implements Listener {
     }
 
     private void rewardGate(Session s, int gate) {
-        String day = today(), g = "g" + gate + ".";
+        String day = today();
+        s.paid = false;
         for (Player p : online(s)) {
+            boolean first = gate == 3 && !town.bossCleared(p.getUniqueId(), "sorrow");
             if (gate == 3) town.grantBossClear(List.of(p.getUniqueId()), "sorrow");   // 대장간 2티어
+            if (first && town.bossCleared(p.getUniqueId(), "sorrow")) firstSouls(p);   // 기록이 저장됐을 때만
             String path = "sorrow." + p.getUniqueId() + ".g" + gate;
             if (day.equals(plugin.data().getString(path))) { say(p, "§7이번 회차에 이미 " + gate + "관문 보상을 받았습니다. §8(" + resetText() + " 초기화)"); continue; }
             if (!plugin.store(path, day)) { say(p, "§c클리어 기록 저장에 실패했습니다. 관리자에게 문의하세요."); continue; }
+            s.paid = true;
             giveGate(p, gate);
         }
     }
+
+    /** 비탄의 군주 영혼석: 3관문을 처음 깬 사람에게 1번만. 그 뒤로는 경매에서 얻는다. */
+    private void firstSouls(Player p) {
+        int n = ci("g3.reward.first-soul-stone");
+        if (n <= 0) return;
+        give(p, town.raidItem("sorrow_soul", n));
+        say(p, "§6[첫 클리어 보상] §f비탄의 군주 영혼석 " + n + "개");
+    }
+
+    /** 재료 보상: 설정 이름, 아이템, 표시 이름. */
+    private static final String[][] MATERIALS = {{"blue-diamond", "blue_diamond", "블루 다이아몬드"}, {"coated-plank", "coated_plank", "코팅된 판자"}};
 
     /** 관리자 테스트: gate 관문 보상 그대로 지급 (하루 1회 기록은 남기지 않음, loot = 3관문 경매품 스킬북도 같이). */
     void adminReward(Player p, int gate, boolean loot) {
         giveGate(p, gate);
         if (loot && gate == 3) {
+            give(p, town.raidItem("sorrow_soul", Math.max(1, ci("g3.auction.soul-stone"))));
             give(p, ClassSkills.skillBook(plugin, "sorrow"));
             ItemStack boss = Accessories.boss(2, RAID_NAME, BOSS_NAME);
             if (boss != null) give(p, boss);
-            say(p, "§6[경매품] §f스킬북 · 통곡의 왕좌" + (boss != null ? " · " + boss.getItemMeta().getDisplayName() : ""));
+            say(p, "§6[경매품] §f비탄의 군주 영혼석 · 스킬북 · 통곡의 왕좌" + (boss != null ? " · " + boss.getItemMeta().getDisplayName() : ""));
         }
     }
 
@@ -968,12 +994,15 @@ final class RaidSorrow implements Listener {
                 long gold = Math.max(0, ci(g + "reward.gold"));
                 var sc = town.gold(p);
                 sc.setScore((int) Math.min(Integer.MAX_VALUE, sc.getScore() + gold));
-                give(p, town.raidItem("plate", Math.max(1, ci(g + "reward.steel"))));
+                StringBuilder text = new StringBuilder();
+                for (String[] m : MATERIALS) {
+                    int n = ci(g + "reward." + m[0]);
+                    if (n <= 0) continue;
+                    give(p, town.raidItem(m[1], n));
+                    text.append(" · ").append(m[2]).append(" ").append(n);
+                }
                 give(p, town.levelVoucher(Math.max(1, ci(g + "reward.level-vouchers"))));
-                int souls = ci(g + "reward.soul-stone");
-                if (souls > 0) give(p, town.raidItem("sorrow_soul", souls));
-                say(p, "§6[" + gate + "관문 보상] §f골드 " + fmt(gold) + " · 강철 " + ci(g + "reward.steel") + " · 레벨 +1 교환권 " + ci(g + "reward.level-vouchers")
-                    + (souls > 0 ? " · 비탄의 군주 영혼석 " + souls : ""));
+                say(p, "§6[" + gate + "관문 보상] §f골드 " + fmt(gold) + text + " · 레벨 +1 교환권 " + ci(g + "reward.level-vouchers"));
             } catch (RuntimeException ex) {
                 plugin.getLogger().severe("sorrow reward failed for " + p.getName() + ": " + ex);
                 say(p, "§c보상 지급 중 오류가 발생했습니다. 관리자에게 문의하세요.");

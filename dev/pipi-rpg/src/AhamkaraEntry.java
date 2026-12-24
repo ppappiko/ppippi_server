@@ -147,7 +147,7 @@ final class AhamkaraEntry implements Listener {
             head.setItemMeta(meta);
             menu.inv.setItem(MEMBERS + i, head);
         }
-        List<ItemStack> loot = rewards.preview(section);
+        List<ItemStack> loot = rewards.preview(p, section);
         for (int i = 0; i < loot.size() && i < 9; i++) menu.inv.setItem(REWARDS + i, loot.get(i));
         String why = blocked(p);
         menu.inv.setItem(ENTER, why == null ? plugin.statusIcon(Material.LIME_DYE, "§a" + section + "구간 입장", "§7파티원 전원이 찬성하면 이동합니다",

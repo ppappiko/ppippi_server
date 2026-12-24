@@ -1643,7 +1643,7 @@ final class TownSystems implements Listener {
         return tagged(Material.PAPER, "ahamkara_soul_stone", "아함카라의 영혼석", count);
     }
 
-    /** 아함카라의 영혼석 (mod item) with the plugin tag: 5티어 연구 개방 재료. 아직 얻는 곳은 없고 관리자 지급만 된다. */
+    /** 아함카라의 영혼석 (mod item) with the plugin tag: 5티어 연구 개방 재료. 아함카라 구간 보상 (AhamkaraRewards). */
     private ItemStack ahamkaraSoulStoneItem(int count) {
         Material mod = ModItems.byIdOrNull("ahamkara_soul_stone");
         ItemStack item = plugin.statusIcon(mod != null ? mod : Material.PAPER, "아함카라의 영혼석",
@@ -3441,12 +3441,30 @@ final class TownSystems implements Listener {
     UUID partyLeader(Player player) { return partySystem.leader(player); }
 
     /** Reward stacks: "plate" (강철), "iron_core" (철 코어), "soul" (워든의 영혼석). Falls back to plain tagged items when the mod item is missing. */
+    /** 입장 창의 영혼석 칸: 아직 못 깬 사람은 첫 클리어 개수, 깬 사람은 경매 개수. */
+    ItemStack soulPreview(Player viewer, String boss, String kind, int first, int auction) {
+        boolean fresh = !bossCleared(viewer.getUniqueId(), boss) && first > 0;
+        ItemStack item = raidItem(kind, fresh ? first : auction);
+        var meta = item.getItemMeta();
+        List<String> lore = new ArrayList<>(meta.hasLore() ? meta.getLore() : List.of());
+        lore.add(fresh ? "§e처음 깼을 때 1번만 " + first + "개" : "§7첫 클리어 보상 받음");
+        lore.add("§7클리어 뒤 파티 경매에 " + auction + "개");
+        meta.setLore(lore);
+        item.setItemMeta(meta);
+        return item;
+    }
+
     ItemStack raidItem(String kind, int amount) {
         ItemStack item;
         try {
             item = switch (kind) {
                 case "plate" -> taggedItem("plate", "강철");
                 case "iron_core" -> taggedItem("iron_core", "철 코어");
+                case "redwood_plank" -> taggedItem(kind, "홍서나무 판자");
+                case "red_jade_ingot" -> taggedItem(kind, "홍옥석 주괴");
+                case "blue_diamond" -> taggedItem(kind, "블루 다이아몬드");
+                case "coated_plank" -> taggedItem(kind, "코팅된 판자");
+                case "ahamkara_soul" -> ahamkaraSoulStoneItem(1);
                 case "sorrow_soul" -> sorrowSoulStoneItem(1);
                 default -> wardenSoulStoneItem(1);
             };

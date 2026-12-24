@@ -168,7 +168,7 @@ final class RaidDeepDark implements Listener {
         c.addDefault(P + "reward.gold", 260000);
         c.addDefault(P + "reward.steel", 60);
         c.addDefault(P + "reward.soul-stone", 5);             // 전리품 경매 1번 물품: 워든의 영혼석 개수
-        c.addDefault(P + "reward.clear-soul-stones", 5);     // 클리어 보상 (전원): 워든의 영혼석 개수
+        c.addDefault(P + "reward.clear-soul-stones", 5);     // 워든의 영혼석: 처음 깬 사람에게 1번만 (그 뒤로는 경매)
         c.addDefault(P + "reward.level-vouchers", 5);
         // 1티어 장신구 (전원): count-min~max 개 (동일 확률), 각각 부위 랜덤 + 옵션 3줄 (줄마다 레어 97% / 에픽 3%)
         c.addDefault(P + "reward.accessory-count-min", 1);
@@ -458,10 +458,10 @@ final class RaidDeepDark implements Listener {
         }
         List<ItemStack> rewards = new ArrayList<>();
         long gold = Math.max(0, plugin.getConfig().getLong(P + "reward.gold"));
-        rewards.add(plugin.statusIcon(Material.GOLD_INGOT, "§6골드 " + fmt(gold), "§7클리어 보상 (전원)"));
+        rewards.add(plugin.statusIcon(Material.GOLD_INGOT, "§6골드 " + fmt(gold), "§7클리어 보상 (전원) · 회차당 1번", "§8" + RaidSorrow.resetText(plugin) + " 초기화" + (paidThisPeriod(p) ? " · 이번 회차 보상 받음" : "")));
         try { rewards.add(town.raidItem("plate", Math.max(1, ci("reward.steel")))); } catch (RuntimeException ignored) { }
         try { rewards.add(town.levelVoucher(Math.max(1, ci("reward.level-vouchers")))); } catch (RuntimeException ignored) { }
-        try { rewards.add(town.raidItem("soul", Math.max(1, ci("reward.clear-soul-stones")))); } catch (RuntimeException ignored) { }
+        try { rewards.add(town.soulPreview(p, "warden", "soul", ci("reward.clear-soul-stones"), Math.max(1, ci("reward.soul-stone")))); } catch (RuntimeException ignored) { }
         int[] acc = accessoryRange("reward.accessory-count-min", "reward.accessory-count-max");
         rewards.add(plugin.statusIcon(Material.ECHO_SHARD, "§91티어 장신구 " + acc[0] + "~" + acc[1] + "개",
             "§7클리어 보상 (전원) · 부위 랜덤 · 옵션 3줄", "§7줄마다 §9레어 97% §7/ §5에픽 3%",
@@ -1086,7 +1086,8 @@ final class RaidDeepDark implements Listener {
         boolean solo = on.size() < 2;
         long first = ci("auction.start"), other = ci("auction.start");   // 1인 클리어도 파티와 같은 최소 입찰가 (solo-start-* 는 더 이상 쓰지 않음)
         List<RaidAuction.Lot> lots = new ArrayList<>();
-        lots.add(new RaidAuction.Lot("워든의 영혼석", town.raidItem("soul", Math.max(1, ci("reward.soul-stone"))), Math.max(1, first)));
+        // 영혼석은 이번 회차 보상을 새로 받는 사람이 있을 때만 (보상 지급보다 먼저 불린다)
+        if (on.stream().anyMatch(p -> !paidThisPeriod(p))) lots.add(new RaidAuction.Lot("워든의 영혼석", town.raidItem("soul", Math.max(1, ci("reward.soul-stone"))), Math.max(1, first)));
         String skill = ClassSkills.randomSkill("deepdark");
         lots.add(new RaidAuction.Lot("스킬북 · " + ClassSkills.NAMES.get(skill), ClassSkills.skillBook(plugin, "deepdark", skill), Math.max(1, other)));
         if (ThreadLocalRandom.current().nextDouble(100) < plugin.getConfig().getDouble(P + "auction.accessory-chance")) {
@@ -1151,12 +1152,21 @@ final class RaidDeepDark implements Listener {
 
 
     private void rewards(Session s) {
-        for (Player p : online(s)) rewardPlayer(p);
+        for (Player p : online(s)) {
+            String owed = owedSouls(p.getUniqueId());
+            // 회차당 1번 (다른 레이드와 같은 회차: 6시 · 18시)
+            if (paidThisPeriod(p)) { say(p, "§7이번 회차에 이미 클리어 보상을 받았습니다. §8(" + RaidSorrow.resetText(plugin) + " 초기화)"); continue; }
+            if (!plugin.store(paidPath(p), RaidSorrow.period(plugin))) { say(p, "§c클리어 기록 저장에 실패했습니다. 관리자에게 문의하세요."); continue; }
+            rewardPlayer(p, plugin.data().getBoolean(owed) && plugin.store(owed, null));
+        }
     }
+    private static String paidPath(Player p) { return "deepdark." + p.getUniqueId() + ".clear"; }
+    private boolean paidThisPeriod(Player p) { return RaidSorrow.period(plugin).equals(plugin.data().getString(paidPath(p))); }
+    private static String owedSouls(UUID id) { return "town." + id + ".owed-souls.warden"; }
 
     /** 관리자 테스트: 클리어 보상 그대로 지급 (loot = 경매품인 영혼석·스킬북도 같이). 클리어 기록은 건드리지 않음. */
     void adminReward(Player p, boolean loot) {
-        rewardPlayer(p);
+        rewardPlayer(p, true);
         if (!loot) return;
         give(p, town.raidItem("soul", Math.max(1, ci("reward.soul-stone"))));
         give(p, ClassSkills.skillBook(plugin, "deepdark"));
@@ -1166,7 +1176,7 @@ final class RaidDeepDark implements Listener {
             + (boss != null ? " · " + boss.getItemMeta().getDisplayName() : ""));
     }
 
-    private void rewardPlayer(Player p) {
+    private void rewardPlayer(Player p, boolean firstClear) {
         long gold = Math.max(0, plugin.getConfig().getLong(P + "reward.gold"));
         {
             try {
@@ -1174,10 +1184,10 @@ final class RaidDeepDark implements Listener {
                 sc.setScore((int) Math.min(Integer.MAX_VALUE, sc.getScore() + gold));
                 give(p, town.raidItem("plate", ci("reward.steel")));
                 give(p, town.levelVoucher(ci("reward.level-vouchers")));
-                int souls = ci("reward.clear-soul-stones");
+                int souls = firstClear ? ci("reward.clear-soul-stones") : 0;
                 if (souls > 0) give(p, town.raidItem("soul", souls));
                 say(p, "§6[클리어 보상] §f골드 " + fmt(gold) + " · 강철 " + ci("reward.steel") + " · 레벨 +1 교환권 " + ci("reward.level-vouchers")
-                    + (souls > 0 ? " · 워든의 영혼석 " + souls : ""));
+                    + (souls > 0 ? " · 워든의 영혼석 " + souls + " §e(첫 클리어)" : ""));
             } catch (RuntimeException ex) {
                 plugin.getLogger().severe("raid reward failed for " + p.getName() + ": " + ex);
                 say(p, "§c보상 지급 중 오류가 발생했습니다. 관리자에게 문의하세요.");
@@ -2241,6 +2251,8 @@ final class RaidDeepDark implements Listener {
             unGhostAll(s);
             s.deathAt.clear();
             if (plugin.extras != null) plugin.extras.firstClear("warden", online(s));   // 서버 최초 클리어 칭호 (기록 전에)
+            // 영혼석은 첫 클리어 때 1번: 아직 안 받은 사람을 처치 기록 전에 표시해 두고 보상 때 준다 (나가 있던 파티원은 다음 클리어 때)
+            for (UUID id : s.members) if (!town.bossCleared(id, "warden")) plugin.store(owedSouls(id), true);
             try { town.grantBossClear(new ArrayList<>(s.members), "warden"); } // 보스 처치 기록 (대장간 보스 탭)
             catch (RuntimeException ex) { plugin.getLogger().severe("warden clear record failed: " + ex); }
             for (Player p : online(s)) {

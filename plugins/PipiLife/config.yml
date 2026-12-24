@@ -121,13 +121,15 @@ raid:
         axe: 500
       lord-scale: 4.0
       reward:
-        soul-stone: 1
+        first-soul-stone: 5
         gold: 300000
-        steel: 60
-        level-vouchers: 4
+        blue-diamond: 30
+        coated-plank: 30
+        level-vouchers: 5
         accessory-count-min: 1
         accessory-count-max: 3
       auction:
+        soul-stone: 5
         accessory-chance: 5.0
     enabled: true
     min-players: 2
@@ -165,8 +167,9 @@ raid:
       lord-scale: 1.6
       reward:
         gold: 120000
-        steel: 25
-        level-vouchers: 2
+        blue-diamond: 30
+        coated-plank: 30
+        level-vouchers: 3
     g2:
       wave:
         runners: 2
@@ -219,8 +222,9 @@ raid:
       lord-scale: 2.2
       reward:
         gold: 150000
-        steel: 30
-        level-vouchers: 2
+        blue-diamond: 30
+        coated-plank: 30
+        level-vouchers: 4
   deepdark:
     recommended-item-level: 160
     vote-seconds: 15
