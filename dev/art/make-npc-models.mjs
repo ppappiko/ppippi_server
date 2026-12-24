@@ -281,3 +281,68 @@ npc("npc_alchemist", { s: "#e6b896", S: "#c49474", p: "#4a3a6a", P: "#352850", y
   for (const [x, y, z, sz] of [[9.8, 18.8, -6.6, .7], [10.4, 19.8, -6.2, .5], [9.6, 20.6, -6.4, .4]]) part([x, y, z], [x + sz, y + sz, z + sz], { all: "c" }, { glow: true });
   part([-3.6, 12.4, -5.4], [-.4, 16.6, -5], { all: "P" }, { rot: { axis: "x", angle: 22.5, origin: [-2, 23, 2] } });
 });
+
+// ================================================================ 지하 도박장 (Casino.java): the owner, a slot machine with its lever, two fighting cocks
+npc("casino_owner", { s: "#d9a27c", S: "#b57f5c", h: "#2a2024", H: "#3a2d33", v: "#7a1f2c", V: "#5a1420", w: "#efe6d6", W: "#cfc3ae", k: "#1b181d", K: "#2b272e", y: "#e2b23c", Y: "#a87a1e", r: "#c33a3a", e: "#161218", p: "#4a2f55", g: "#3c8f5c" }, part => {
+  for (const [x, t] of [[0, 0], [4, 1]]) { part([x + .1, 0, 0], [x + 3.9, 12, 4], { all: bands(["k", 9], ["K", 1], ["e", 2]), d: "e" }); part([x - .1, 0, -1], [x + 4.1, 2, 4.1], { all: "e", u: "K" }); }
+  part([0, 12, 0], [8, 24, 4], { n: ["wwvkkvww", "vwwrrwwv", "vvwrrwvv", "vvvwwvvv", "vvVyyVvv", "vvVvvVvv", "vvVyyVvv", "yvVvvVvv", "vyyyyVvv", "vvVyyVvv", "VVVVVVVV", "kkkyykkk"], s: bands(["V", 10], ["k", 2]), e: bands(["v", 10], ["k", 2]), w: bands(["v", 10], ["k", 2]), u: "v", d: "k" });
+  part([-4, 12, 0], [0, 24, 4], { all: sleeve("w", "y", "s"), u: "w", d: "s" }, { rot: { axis: "x", angle: 22.5, origin: [-2, 23, 2] } });
+  part([8, 12, 0], [12, 24, 4], { all: sleeve("w", "y", "s"), u: "w", d: "s" }, { rot: { axis: "x", angle: 45, origin: [10, 23, 2] } });
+  part([-4.3, 17, -.3], [.1, 18.4, 4.3], { all: "k" }, { rot: { axis: "x", angle: 22.5, origin: [-2, 23, 2] } }); part([7.9, 17, -.3], [12.3, 18.4, 4.3], { all: "k" }, { rot: { axis: "x", angle: 45, origin: [10, 23, 2] } });
+  part([0, 24, -2], [8, 32, 6], { n: ["hhhhhhhh", "hssssssh", "skkssKKs", "skessweS", "sssSSsss", "shhhhhhs", "shsrrshs", "ssshhsss"], s: "h", e: headSide("h", "s", "S"), w: headSide("h", "s", "S"), u: "h", d: "S" });
+  part([3, 27, -3], [5, 29.2, -2], { all: "s", d: "S" });
+  part([.6, 26.2, -2.7], [7.4, 27.3, -2], { all: "h", n: ["hHhhhhHh"] });
+  // fedora with a red band
+  part([-2.2, 31, -4.2], [10.2, 32, 8.2], { all: "k", u: (i, j, w, h) => i === 0 || j === 0 || i === w - 1 || j === h - 1 ? "k" : "K" });
+  part([-.3, 32, -2.3], [8.3, 33.4, 6.3], { all: "r" }); part([-.2, 33.4, -2.2], [8.2, 36, 6.2], { all: "k", u: (i, j, w) => i > 2 && i < w - 3 ? "e" : "K" });
+  // a fan of cards in the right hand
+  for (const [a, x, c] of [[-22.5, 7.4, "r"], [0, 9, "k"], [22.5, 10.6, "r"]]) part([x, 17.6, -8.6], [x + 2.6, 22, -8.3], { n: ["wwww", "wccw", "wccw", "wwww"].map(q => q.replaceAll("c", c)), s: ["yYyY", "YyYy", "yYyY", "YyYy"], all: "w" }, { rot: { axis: "z", angle: a, origin: [10.2, 16, -8.4] } });
+});
+npc("casino_slot", { r: "#a3222e", R: "#74141f", q: "#c93a42", y: "#eab93e", Y: "#a5731b", k: "#17151c", K: "#2a2731", w: "#f1ead9", W: "#c9bfa8", c: "#58d6d0", g: "#5fd06a", l: "#fff2a8", L: "#ffb347", d: "#453a4a" }, part => {
+  const side = (i, j, w, h) => i === 0 || i === w - 1 ? "Y" : j % 9 === 8 ? "R" : "r";
+  part([-7, 0, -4], [15, 3, 9], { all: "K", u: "k" });                                                        // plinth
+  part([-6.4, 3, -3.4], [14.4, 13, 9], { n: (i, j, w, h) => i < 1 || i > w - 2 || j < 1 ? "y" : (Math.abs(i - 10) + Math.abs(j - 5)) < 5 ? (Math.abs(i - 10) + Math.abs(j - 5)) < 3 ? "l" : "y" : (i + j) % 6 === 0 ? "R" : "r", e: side, w: side, s: "R" });
+  part([-7.4, 13, -5.4], [15.4, 15, 9], { all: "y", u: "W", n: (i) => i % 3 ? "y" : "Y" });                    // tray
+  part([-1, 15, -5.2], [3, 15.8, -3.6], { all: "g", u: "g" }, { glow: true }); part([5, 15, -5.2], [9, 15.8, -3.6], { all: "q", u: "q" }, { glow: true });
+  part([-6.4, 15, -2.6], [14.4, 30, 9], { n: (i, j, w, h) => i < 1 || i > w - 2 ? "y" : "R", e: side, w: side, s: "R", u: "R" });
+  part([-5.4, 17.4, -3.2], [13.4, 27.6, -2.6], { all: "y", n: (i, j, w, h) => i < 1 || j < 1 || i > w - 2 || j > h - 2 ? "y" : "k" });   // reel frame
+  for (const x of [-4.4, 1.35, 7.1]) part([x, 18.6, -3.4], [x + 5.5, 26.4, -3.1], { all: "W", n: (i, j, w, h) => j === 0 || j === h - 1 ? "W" : "w" }, { glow: true });
+  // marquee with bulbs
+  part([-7.2, 30, -3.6], [15.2, 35.6, 7], { all: "R", n: (i, j, w, h) => (i === 0 || j === 0 || i === w - 1 || j === h - 1) ? ((i + j) & 1 ? "l" : "L") : "777".length && [3, 4, 9, 10, 11, 16, 17].includes(i) && j === 2 ? "y" : "r", u: "Y" }, { glow: true });
+  for (const [x, c] of [[2, "c"], [4, "l"], [6, "c"]]) part([x - .8, 35.6, 0], [x + .8, 36.5, 1.6], { all: c }, { glow: true });
+  part([-8, 18, 0], [-6.4, 24, 4], { all: "Y" });                                                             // lever box
+});
+npc("casino_lever", { m: "#b9bfca", M: "#7d8494", r: "#e0343c", R: "#a81f2a", h: "#ff8a86" }, part => {
+  const o = 8 / K; part([3.4, o - .8, 1.4], [4.6, o + 9, 2.6], { all: (i) => i ? "M" : "m" }); part([2.4, o + 9, .4], [5.6, o + 12.2, 3.6], { all: (i, j) => i === 0 && j === 0 ? "h" : j > 1 ? "R" : "r" }); part([2.8, o - 1.4, .8], [5.2, o + 1, 3.2], { all: "M" });
+});
+// The whole bird is the picture in the betting window; in the ring CockBrawl.java moves its parts, each centred on its own joint (COCK_PIVOT = PIVOT there).
+const COCK_PIVOT = { body: [4, 9, 2], head: [4, 12.5, -2], leg: [2.1, 6.4, 2.1], wingl: [0, 12, 2], wingr: [8, 12, 2] };
+for (const [id, L] of [["casino_cock_red", { a: "#c8501e", A: "#8f2f14", b: "#e88a2a", B: "#f4b84a", t: "#7a1d22", T: "#b03028", f: "#5a1a18", c: "#e02a2a", C: "#a5161c", k: "#f0b030", n: "#d8332e", N: "#9c1c1c", e: "#17121a", w: "#fff6e0", l: "#e8a030" }], ["casino_cock_blue", { a: "#2f56a8", A: "#1c3470", b: "#5c92d8", B: "#a9d2f2", t: "#16244e", T: "#2a86a8", f: "#101a38", c: "#e02a2a", C: "#a5161c", k: "#f0c050", n: "#e8eef6", N: "#a9b8cc", e: "#17121a", w: "#ffffff", l: "#e0a63a" }]]) {
+    const fe = (m, d) => (i, j) => (i + (j >> 1) * 2) % 4 === 3 || j % 3 === 2 && (i & 1) ? d : m;
+  const legs = (part, one) => {
+    for (const x of one ? [1.4] : [1.4, 5.2]) { part([x, 0, 1.4], [x + 1.4, 5.5, 2.8], { all: "l" }); part([x - .9, 0, -1.4], [x + 2.3, .9, 2], { all: "l" }); part([x + .2, 1.6, 2.8], [x + 1, 2.4, 4.4], { all: "w" }); part([x - .7, 4.6, .6], [x + 2.1, 7.4, 3.8], { all: fe("A", "f") }); }
+  };
+  const wings = (part, side) => {
+    for (const x of side === "l" ? [-1.4] : side === "r" ? [8] : [-1.4, 8]) { part([x, 7.4, -1], [x + 1.4, 12.4, 6.4], { all: fe("A", "f"), u: "a" }); part([x + (x < 0 ? -.4 : .4), 7.4, 3], [x + 1.4 + (x < 0 ? -.4 : .4), 10, 8.4], { all: fe("T", "t") }); }
+  };
+  const head = part => {
+    part([1.2, 12, -4.2], [6.8, 17.4, .8], { all: fe("B", "b") }, { rot: { axis: "x", angle: 0, origin: [4, 12, 0] } });   // hackle
+    part([1.5, 17, -5.6], [6.5, 21.6, -.2], { all: fe("b", "a"), n: "b", e: (i, j) => j === 1 && i === 1 ? "e" : j === 1 && i === 2 ? "w" : "b", w: (i, j, w) => j === 1 && i === w - 2 ? "e" : j === 1 && i === w - 3 ? "w" : "b", u: "a" });
+    part([1.3, 20.4, -5.4], [6.7, 21, -2.4], { all: "A" });
+    part([2.7, 18, -8.4], [5.3, 19.8, -5.6], { all: "k", n: "k" }); part([3, 17.4, -7.4], [5, 18, -5.6], { all: "l" });
+    for (const [z, h] of [[-5, 1.6], [-3.6, 2.8], [-2.2, 2.4], [-.8, 1.4]]) part([3.3, 21.4, z], [4.7, 21.6 + h, z + 1.3], { all: (i, j) => j ? "C" : "c" });
+    for (const x of [2.2, 4.6]) part([x, 15.4, -6.6], [x + 1.2, 17.6, -5.6], { all: "c" });
+  };
+  const body = part => {
+    part([0, 6, -2.4], [8, 13, 7], { all: fe("a", "A"), n: fe("b", "a"), d: "A" });                          // body
+    part([.8, 7, -3.8], [7.2, 12.6, -2.4], { all: fe("b", "a") });
+    part([.7, 11.4, -4.8], [7.3, 13.4, 1.4], { all: "n", n: "nnNnnNnn" && ((i, j) => i === 3 ? "N" : "n") }); part([3, 8.6, -5.2], [5, 11.6, -4.6], { all: "n", n: (i, j) => j > 1 ? "N" : "n" });   // kerchief in its corner's colour
+    for (const [x, a, h] of [[1, 22.5, 9], [3.2, 45, 11], [5.6, 22.5, 9]]) part([x, 11, 6.2], [x + 1.6, 11 + h, 9], { all: (i, j, w, q) => j < q * .4 ? "T" : (i & 1) ? "t" : "f" }, { rot: { axis: "x", angle: a, origin: [4, 11, 6.4] } });
+  };
+  npc(id, L, part => { legs(part); body(part); wings(part); head(part); });
+  const joint = (name, build) => npc(id + "_" + name, L, part => {
+    const [px, py, pz] = COCK_PIVOT[name], to = ([x, y, z]) => [x - px + 4, y - py + 8 / K, z - pz + 2];
+    build((from, end, faces, o = {}) => part(to(from), to(end), faces, o.rot ? { ...o, rot: { ...o.rot, origin: to(o.rot.origin) } } : o));
+  });
+  joint("body", body); joint("head", head); joint("leg", part => legs(part, true)); joint("wingl", part => wings(part, "l")); joint("wingr", part => wings(part, "r"));
+}

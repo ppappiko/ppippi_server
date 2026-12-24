@@ -378,7 +378,7 @@ final class PartySystem implements Listener {
             case "world" -> "야생";
             case "world_nether" -> "네더";
             case "world_the_end" -> "엔드";
-            default -> n.startsWith("pipi_sorrow") ? "통곡의 왕좌" : n.contains("deep") ? "깊은 어둠" : n.startsWith("pipi_tutorial") || n.startsWith("pipi_isle") ? "튜토리얼" : n.startsWith("pipi_wild") || n.startsWith("wild") ? "야생" : n.replace(",", "").replace(";", "");
+            default -> n.startsWith("pipi_sorrow") ? "통곡의 왕좌" : n.startsWith("pipi_ahamkara") ? "아함카라" : n.contains("deep") ? "깊은 어둠" : n.startsWith("pipi_tutorial") || n.startsWith("pipi_isle") ? "튜토리얼" : n.startsWith("pipi_wild") || n.startsWith("wild") ? "야생" : n.replace(",", "").replace(";", "");
         };
     }
 

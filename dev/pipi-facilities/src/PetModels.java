@@ -32,6 +32,12 @@ public final class PetModels {
   return m;
  }
 
+ /** The model this pet is drawn with: its 치장 skin when it wears one (and the mod has it), else its own. */
+ public static Model of(PipiPets.Pet pet,String skin){
+  Model m=pet.look().startsWith("skin_")&&pet.look().matches("[a-z0-9_]+")?get(pet.look()):null;
+  return m!=null?m:get(skin);
+ }
+
  // ---------------------------------------------------------------- data
 
  static final class Face{float u1,v1,u2,v2;int rot;}
@@ -71,6 +77,13 @@ public final class PetModels {
    draw(key,timeSeconds,anims.getOrDefault(name,anims.get("idle")),0,scale,pose,vc,overlay,light);
   }
 
+  /** Same, with these bones also turned towards a fixed pose: {rx, ry, rz, weight 0..1} (통곡의 군주 raising a hand to its face). */
+  public void draw(Object key,float timeSeconds,String name,Map<String,Float> scale,Map<String,float[]> turn,PoseStack pose,VertexConsumer vc,int overlay,int light){
+   this.turn=turn;
+   try{draw(key,timeSeconds,anims.getOrDefault(name,anims.get("idle")),0,scale,pose,vc,overlay,light);}finally{this.turn=null;}
+  }
+  private Map<String,float[]> turn;
+
   private void draw(Object key,float timeSeconds,Anim anim,int action,Map<String,Float> scale,PoseStack pose,VertexConsumer vc,int overlay,int light){
    State st=states.computeIfAbsent(key,k->new State());
    float now=timeSeconds;
@@ -88,7 +101,27 @@ public final class PetModels {
    }
    st.last=copy(pose9);
    if(scale!=null&&!scale.isEmpty())for(int i=0;i<n;i++){Float v=scale.get(bones.get(i).name);if(v!=null){pose9[i][6]=v;pose9[i][7]=v;pose9[i][8]=v;}}
+   if(turn!=null)for(int i=0;i<n;i++){float[] v=turn.get(bones.get(i).name);if(v!=null)for(int k=0;k<3;k++)pose9[i][k]+=(v[k]-pose9[i][k])*v[3];}
    for(Bone b:roots)drawBone(b,pose9,action,pose,vc,overlay,light);
+  }
+
+  /** One bone and everything in it, unposed, in model coordinates (치장 parts are hung on the player's own bones). */
+  public void drawPart(String bone,PoseStack pose,VertexConsumer vc,int overlay,int light){
+   for(Bone b:roots)if(b.name.equals(bone)){
+    if(rest==null){rest=new float[bones.size()][];for(int i=0;i<rest.length;i++)rest[i]=new float[]{0,0,0,0,0,0,1,1,1};}
+    drawBone(b,rest,0,pose,vc,overlay,light);
+   }
+  }
+  private float[][] rest;
+  /** {x,y,z,X,Y,Z} of these root bones (all of them when none is named), cube rotations and action-only bones left out. */
+  public float[] bounds(String... names){
+   float[] r={1e9f,1e9f,1e9f,-1e9f,-1e9f,-1e9f};
+   for(Bone b:roots)if(names.length==0||java.util.List.of(names).contains(b.name))grow(b,r);
+   return r;
+  }
+  private static void grow(Bone b,float[] r){
+   if(b.name.endsWith("_work")||b.name.endsWith("_eat")||b.name.endsWith("_ride"))return;
+   for(Object c:b.children)if(c instanceof Bone cb)grow(cb,r);else{Cube q=(Cube)c;for(int i=0;i<3;i++){r[i]=Math.min(r[i],q.from[i]);r[i+3]=Math.max(r[i+3],q.to[i]);}}
   }
 
   /** The next draw starts its animation from the beginning, even when it is the one already playing. */
@@ -235,6 +268,11 @@ public final class PetModels {
   try(InputStream in=res.get().open();InputStreamReader rd=new InputStreamReader(in,StandardCharsets.UTF_8)){
    root=JsonParser.parseReader(rd).getAsJsonObject();
   }
+  return parse(root,skin);
+ }
+
+ /** The texture is registered here unless there is no game around (tests). */
+ static Model parse(JsonObject root,String skin) throws Exception{
   float rw=64,rh=64;
   if(root.has("resolution")){JsonObject r=root.getAsJsonObject("resolution");rw=num(r.get("width"),64);rh=num(r.get("height"),64);}
   JsonArray texs=root.getAsJsonArray("textures");
@@ -242,9 +280,8 @@ public final class PetModels {
   String src=texs.get(0).getAsJsonObject().get("source").getAsString();
   int comma=src.indexOf(',');
   byte[] png=Base64.getMimeDecoder().decode(src.substring(comma+1));
-  NativeImage img=NativeImage.read(new java.io.ByteArrayInputStream(png));
   ResourceLocation texLoc=ResourceLocation.fromNamespaceAndPath("pipifacilities","dynamic/pet_"+skin);
-  Minecraft.getInstance().getTextureManager().register(texLoc,new DynamicTexture(img));
+  if(Minecraft.getInstance()!=null)Minecraft.getInstance().getTextureManager().register(texLoc,new DynamicTexture(NativeImage.read(new java.io.ByteArrayInputStream(png))));
   Model m=new Model(texLoc,rw,rh);
 
   JsonArray els=root.getAsJsonArray("elements");

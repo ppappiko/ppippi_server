@@ -1,0 +1,12 @@
+<!doctype html><meta charset=utf-8><style>body{margin:0;background:#2a2036}canvas{display:block;image-rendering:pixelated}</style><canvas id=c width=1080 height=690></canvas><script>
+const g=c.getContext('2d'),K=4,ic={};g.imageSmoothingEnabled=false;
+const col=v=>`rgba(${v>>>16&255},${v>>>8&255},${v&255},${(v>>>24)/255})`;
+const fill=(a,b,x,y,v)=>{g.fillStyle=col(v);g.fillRect(a,b,x-a,y-b)},out=(x,y,w,h,v)=>{fill(x,y,x+w,y+1,v);fill(x,y+h-1,x+w,y+h,v);fill(x,y+1,x+1,y+h-1,v);fill(x+w-1,y+1,x+w,y+h-1,v)};
+const W=t=>[...t].reduce((s,q)=>s+(q==' '?4:q.charCodeAt(0)>255?9:6),0);
+const str=(t,x,y,v,sh,k=1)=>{g.textBaseline='top';g.font=`${9*k}px "Malgun Gothic"`;for(const [d,cc] of sh?[[1,'#222'],[0,col(v)]]:[[0,col(v)]]){let X=x+d;g.fillStyle=cc;for(const q of t){g.fillText(q,X,y+d-.5);X+=W(q)*k}}};
+const icon=(n,x,y,s)=>g.drawImage(ic[n],x,y,s,s);
+function skill(x,y,w,h,tab,i,key,name,note,edge,lit){fill(x,y,x+w,y+h,0xd0081422);fill(x,y,x+w,y+tab,lit?0xd02a4a58:0xd0122636);out(x,y,w,h,edge);fill(x,y+tab,x+w,y+tab+1,edge);if(lit)out(x-1,y-1,w+2,h+2,(edge&0xffffff|0x80000000)>>>0);str(key,x+3,y+2,0xffd4f6fa,0,.75);if(note)str(note,x+w-3-Math.ceil(W(note)*.75),y+2,0xffffe08a,0,.75);icon(i,x+2,y+tab+2,17);str(name,x+22,y+tab+7,0xffffffff,1)}
+function bar(oy,secs,near,fire){const L=9,w=108,R=L+w+34,top=oy+15,tab=8,slot=20,y=top-tab,h=28,hu=secs<=15;fill(L,y,L+w,y+h,0xd0081422);out(L,y,w,h,hu?0xffff6a5a:0xff3fb4c8);icon('e_orb',L+2,y+2,24);str('소원의 정수',L+30,y+4,0xffa8f4f6,1);const t=secs+'초';str(t,L+w-4-W(t),y+4,hu?0xffff7a6a:0xffffffff,1);const bx=L+30,bw=w-34,by=y+h-9;fill(bx-1,by-1,bx+bw+1,by+5,0xff04090f);const f=Math.round(bw*secs/90);fill(bx,by,bx+f,by+4,hu?0xffd8483c:0xff2ba9c2);fill(bx,by,bx+f,by+1,hu?0xffff9a86:0xff8cf0ee);
+const sw=(w-2)/2;skill(R,y,sw,h,tab,'e_laser','좌클릭','레이저','',fire?0xffe6ffff:0xff3fb4c8,fire);skill(R+w-sw,y,sw,h,tab,'e_release','Q','방출',near?'문양 앞':'',near?0xffffc84a:0xff3fb4c8,near);g.drawImage(ic.heart,L+w+3,top-15,28,28);str('2048/2048',L+w+6,top-6,0xffffffff,1,.42);fill(L,top+22,R+w,top+26,0xc0080a0e)}
+const P='/dev/pipi-travel/assets/pipitravel/textures/gui/';Promise.all([['e_orb','skills/e_orb'],['e_laser','skills/e_laser'],['e_release','skills/e_release'],['heart','hud/heart_full']].map(([n,p])=>new Promise(r=>{const i=ic[n]=new Image;i.onload=r;i.onerror=r;i.src=P+p+'.png'}))).then(()=>{g.scale(K,K);bar(4,87,false,false);bar(60,52,false,true);bar(116,12,true,false);document.title='ok'})
+</script>

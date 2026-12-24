@@ -45,13 +45,15 @@ final class AhamkaraRewards {
 
     /** 구간 클리어: 살아 있든 아니든 레이드 월드에 있는 파티 전원에게 2초 뒤 지급. */
     void cleared(List<Player> party, int section, boolean solo) {
-        List<Player> on = new ArrayList<>();
-        for (Player p : party) if (p != null && p.isOnline()) on.add(p);
+        List<Player> on = new ArrayList<>(), all = solo || whole == null ? null : whole.apply(party);
+        for (Player p : all == null ? party : all) if (p != null && p.isOnline()) on.add(p);
         if (solo) { for (Player p : on) p.sendMessage(NAME + "§e[혼자 시험] §7보상과 클리어 기록은 없습니다."); return; }
+        if (section == 2 && plugin.extras != null) plugin.extras.firstClear("ahamkara", on);   // 서버 최초 클리어 칭호
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             String day = today();
             for (Player p : on) {
                 if (!p.isOnline()) continue;
+                if (section == 2) town.grantBossClear(List.of(p.getUniqueId()), "ahamkara");   // 대장간 3티어
                 String path = "ahamkara." + p.getUniqueId() + ".s" + section;
                 if (day.equals(plugin.data().getString(path))) { p.sendMessage(NAME + "§7이번 회차에 이미 " + section + "구간 보상을 받았습니다. §8(" + resetText() + " 초기화)"); continue; }
                 if (!plugin.store(path, day)) { p.sendMessage(NAME + "§c클리어 기록 저장에 실패했습니다. 관리자에게 문의하세요."); continue; }
@@ -59,6 +61,23 @@ final class AhamkaraRewards {
             }
         }, 40L);
         if (section == 2) Bukkit.getScheduler().runTaskLater(plugin, () -> auction(on), 70L);
+    }
+
+    /** AhamkaraEntry: the party with its fallen members; null for tests. */
+    void whole(java.util.function.UnaryOperator<List<Player>> f) { whole = f; }
+    private java.util.function.UnaryOperator<List<Player>> whole;
+
+    /** 입장 창의 기대 보상. */
+    List<ItemStack> preview(int section) {
+        String s = "s" + section + ".";
+        List<ItemStack> out = new ArrayList<>();
+        out.add(plugin.statusIcon(org.bukkit.Material.GOLD_INGOT, "§6골드 " + fmt(Math.max(0, ci(s + "reward.gold"))), "§7" + section + "구간 보상 (회차당 1번)"));
+        try { out.add(town.raidItem("plate", Math.max(1, ci(s + "reward.steel")))); } catch (RuntimeException ignored) { }
+        try { out.add(town.levelVoucher(Math.max(1, ci(s + "reward.level-vouchers")))); } catch (RuntimeException ignored) { }
+        int a = Math.max(0, ci(s + "reward.accessory-count-min")), b = Math.max(0, ci(s + "reward.accessory-count-max"));
+        if (Math.max(a, b) > 0) out.add(plugin.statusIcon(org.bukkit.Material.AMETHYST_SHARD, "§d2단계 장신구 " + Math.min(a, b) + "~" + Math.max(a, b) + "개", "§7부위와 옵션은 무작위"));
+        if (section == 2 && plugin.getConfig().getDouble(P + "s2.auction.accessory-chance") > 0) out.add(plugin.statusIcon(org.bukkit.Material.NETHER_STAR, "§6보스 전용 장신구", "§7클리어 뒤 파티 경매"));
+        return out;
     }
 
     /** 관리자: 구간 보상 그대로 (기록 없음). */
@@ -132,7 +151,7 @@ final class AhamkaraRewards {
         return day + "@" + String.format("%02d", at);
     }
 
-    private String resetText() {
+    String resetText() {
         List<String> o = new ArrayList<>();
         for (int x : hours()) o.add(x + "시");
         return String.join(" · ", o);

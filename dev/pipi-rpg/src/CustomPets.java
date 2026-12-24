@@ -50,7 +50,7 @@ final class CustomPets implements Listener {
   p.sendMessage("§a미리보기 펫 "+n+"마리를 지웠습니다."+(r>=0?" §7(반경 "+(int)r+"칸)":" §7(불러와진 모든 월드)"));
   return true;
  }
- private static class Worker { LivingEntity entity;int food=100;long mealUntil,visitAfter;boolean visiting;TextDisplay label;String shown;Location wander,look;long arrivedAt;int wanderAction;boolean still; Worker(LivingEntity e){entity=e;} }
+ private static class Worker { LivingEntity entity;int food=100;long mealUntil,visitAfter;boolean visiting;TextDisplay label;String shown;Location wander,look;long arrivedAt;int wanderAction;boolean still;String dress=""; Worker(LivingEntity e){entity=e;} }
  /** Ranch grazing (scene task 5): just walk around between random spots inside the ranch (short pause at each, no work or eat motion); not working (returning from a meal, no food, full) = walk back inside the ranch first, then stand still. */
  private static final int RANCH_TASK=5;
  /** Farther than this from the ranch centre = outside the fence ring (radius 6). */
@@ -263,12 +263,21 @@ final class CustomPets implements Listener {
  private boolean chunkLoaded(Location l){return l.getWorld()!=null&&l.getWorld().isChunkLoaded(l.getBlockX()>>4,l.getBlockZ()>>4);}
  private void tickScene(PipiLife.PetScene scene,Set<String>wanted,long now){
    if(!ready(scene.species())||!chunkLoaded(scene.station()))return;wanted.add(scene.key());Worker worker=workers.get(scene.key());if(worker==null||!worker.entity.isValid()){if(worker!=null)dropLabel(worker);LivingEntity e=spawn(scene.station(),scene.species(),true);if(e==null)return;if(scene.shiny())setShiny(e,true);worker=new Worker(e);workers.put(scene.key(),worker);}
+   dress(worker,scene);
    worker.visiting=scene.feeder()!=null;
    String status=scene.status();if("작업 중".equals(status)&&!scene.working())status="대기 중";label(worker,status);
    worker.food=scene.food();Location target=worker.visiting?scene.feeder():scene.station();if(target==null)target=scene.station();var e=worker.entity;
    boolean ranch=scene.task()==RANCH_TASK&&!worker.visiting;if(ranch){ranchTarget(worker,scene,now);target=worker.wander;}else{worker.wander=null;worker.still=false;}
    int action=ranch?worker.wanderAction:scene.working()?2:0;if(worker.visiting&&scene.eating()&&arrived(e,target))action=3;
    try{Object nms=e.getClass().getMethod("getHandle").invoke(e);Class.forName("dev.pipi.facilities.PipiPets").getMethod("worker",Object.class,int.class,double.class,double.class,double.class,int.class,String.class).invoke(null,nms,action,target.getX(),target.getY(),target.getZ(),scene.task(),scene.soundGroup());Location focus=worker.visiting?target.clone().add(0,0,1):ranch?(worker.look!=null?worker.look:target.clone().add(0,0,1)):scene.focus();Class.forName("dev.pipi.facilities.PipiPets").getMethod("face",Object.class,double.class,double.class).invoke(null,nms,focus.getX(),focus.getZ());}catch(ReflectiveOperationException ex){if(!warned){warned=true;plugin.getLogger().warning("펫 작업 동작 연결 실패: "+ex);}}
+ }
+ /** 치장: a working pet wears the skin its owner picked, the same one as when ridden (scene key = "<owner>:<pet entry>"). Follows wardrobe changes within a tick. */
+ private void dress(Worker w,PipiLife.PetScene scene){
+  if(plugin.cosmetics()==null)return;
+  int cut=scene.key().indexOf(':');if(cut<0)return;
+  String look=plugin.cosmetics().mountLook(scene.key().substring(0,cut),scene.species());
+  if(look.equals(w.dress))return;
+  try{Object nms=w.entity.getClass().getMethod("getHandle").invoke(w.entity);Class.forName("dev.pipi.facilities.PipiPets").getMethod("look",Object.class,String.class).invoke(null,nms,look);w.dress=look;}catch(ReflectiveOperationException ex){if(!warned){warned=true;plugin.getLogger().warning("펫 스킨 연결 실패: "+ex);}}
  }
  private boolean arrived(LivingEntity e,Location target){try{Object nms=e.getClass().getMethod("getHandle").invoke(e);return (boolean)Class.forName("dev.pipi.facilities.PipiPets").getMethod("reached",Object.class,double.class,double.class,double.class).invoke(null,nms,target.getX(),target.getY(),target.getZ());}catch(ReflectiveOperationException ex){return false;}}
  private void workAudio(java.util.List<PipiLife.PetScene> scenes){

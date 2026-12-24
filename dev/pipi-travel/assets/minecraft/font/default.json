@@ -1,0 +1,49 @@
+{
+ "providers": [
+  {
+   "type": "bitmap",
+   "file": "pipitravel:font/title_rich_s.png",
+   "height": 10,
+   "ascent": 8,
+   "chars": [
+    "\ue7a0"
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "pipitravel:font/title_power_s.png",
+   "height": 10,
+   "ascent": 8,
+   "chars": [
+    "\ue7a1"
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "pipitravel:font/title_warden_s.png",
+   "height": 10,
+   "ascent": 8,
+   "chars": [
+    "\ue7a2"
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "pipitravel:font/title_sorrow_s.png",
+   "height": 10,
+   "ascent": 8,
+   "chars": [
+    "\ue7a3"
+   ]
+  },
+  {
+   "type": "bitmap",
+   "file": "pipitravel:font/title_ahamkara_s.png",
+   "height": 10,
+   "ascent": 8,
+   "chars": [
+    "\ue7a4"
+   ]
+  }
+ ]
+}

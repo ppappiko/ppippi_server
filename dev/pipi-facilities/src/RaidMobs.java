@@ -36,12 +36,15 @@ public final class RaidMobs {
  /** 아함카라 (세 번째 레이드 보스, pets/ahamkara.bbmodel, dev/art/make-ahamkara-boss.mjs): no AI; PipiLife AhamkaraGate places it, names its animation and lights its eyes (EYES). */
  static final DeferredHolder<EntityType<?>,EntityType<Ghoul>> AHAMKARA=PipiPets.TYPES.register("ahamkara",()->EntityType.Builder.of(Ghoul::new,MobCategory.MONSTER).sized(6f,14f).fireImmune().clientTrackingRange(12).updateInterval(1).build("pipifacilities:ahamkara"));
 
+ /** 비탄의 군주 (통곡의 왕좌, pets/boss_lord.bbmodel, dev/art/make-sorrow-lord.mjs): only its looks. No AI, cannot be hit; PipiLife SorrowLord places it and names its motion, the hitboxes are the plugin's. */
+ static final DeferredHolder<EntityType<?>,EntityType<Ghoul>> LORD=PipiPets.TYPES.register("sorrow_lord",()->EntityType.Builder.of(Ghoul::new,MobCategory.MONSTER).sized(.5f,1f).fireImmune().clientTrackingRange(12).updateInterval(1).build("pipifacilities:sorrow_lord"));
+
  static DeferredHolder<EntityType<?>,EntityType<Ghoul>> register(String id,float w,float h){
   return PipiPets.TYPES.register(id,()->EntityType.Builder.of(Ghoul::new,MobCategory.MONSTER).sized(w,h).fireImmune().clientTrackingRange(10).build("pipifacilities:"+id));
  }
  static void init(IEventBus bus){bus.addListener(RaidMobs::attributes);}
  static void attributes(EntityAttributeCreationEvent e){
-  put(e,RUNNER.get(),.33);put(e,BOMBER.get(),.2);put(e,ACOLYTE.get(),.25);put(e,KNIGHT.get(),.21);put(e,WIZARD.get(),.23);put(e,KEEPER.get(),.22);put(e,TENTACLE.get(),0);put(e,OGRE.get(),.24);put(e,VOID_DRAGON.get(),0);put(e,AHAMKARA.get(),0);put(e,SERVANT.get(),.31);put(e,ARCHER.get(),.24);put(e,CAPTAIN.get(),.25);
+  put(e,RUNNER.get(),.33);put(e,BOMBER.get(),.2);put(e,ACOLYTE.get(),.25);put(e,KNIGHT.get(),.21);put(e,WIZARD.get(),.23);put(e,KEEPER.get(),.22);put(e,TENTACLE.get(),0);put(e,OGRE.get(),.24);put(e,VOID_DRAGON.get(),0);put(e,AHAMKARA.get(),0);put(e,SERVANT.get(),.31);put(e,ARCHER.get(),.24);put(e,CAPTAIN.get(),.25);put(e,LORD.get(),0);
  }
  private static void put(EntityAttributeCreationEvent e,EntityType<Ghoul> t,double speed){
   e.put(t,Monster.createMonsterAttributes().add(Attributes.MAX_HEALTH,100).add(Attributes.MOVEMENT_SPEED,speed).add(Attributes.ATTACK_DAMAGE,1)
@@ -52,7 +55,7 @@ public final class RaidMobs {
  /** kind: runner, bomber, acolyte, knight, wizard, keeper. Returns the new NMS entity (already added to the level). */
  public static Object spawn(Object level,String kind,double x,double y,double z,float yaw){
   ServerLevel world=(ServerLevel)level;
-  EntityType<Ghoul> type=switch(kind){case "bomber"->BOMBER.get();case "acolyte"->ACOLYTE.get();case "knight"->KNIGHT.get();case "wizard"->WIZARD.get();case "keeper"->KEEPER.get();case "tentacle"->TENTACLE.get();case "ogre"->OGRE.get();case "void_dragon"->VOID_DRAGON.get();case "ahamkara"->AHAMKARA.get();case "husk_servant"->SERVANT.get();case "husk_archer"->ARCHER.get();case "husk_captain"->CAPTAIN.get();default->RUNNER.get();};
+  EntityType<Ghoul> type=switch(kind){case "bomber"->BOMBER.get();case "acolyte"->ACOLYTE.get();case "knight"->KNIGHT.get();case "wizard"->WIZARD.get();case "keeper"->KEEPER.get();case "tentacle"->TENTACLE.get();case "ogre"->OGRE.get();case "void_dragon"->VOID_DRAGON.get();case "ahamkara"->AHAMKARA.get();case "husk_servant"->SERVANT.get();case "husk_archer"->ARCHER.get();case "husk_captain"->CAPTAIN.get();case "sorrow_lord"->LORD.get();default->RUNNER.get();};
   Ghoul g=type.create(world);
   if(g==null)throw new IllegalStateException("cannot create "+kind);
   g.moveTo(x,y,z,yaw,0);g.yBodyRot=yaw;g.yHeadRot=yaw;g.setPersistenceRequired();
@@ -80,13 +83,17 @@ public final class RaidMobs {
   public String skin(){return EntityType.getKey(getType()).getPath();}
   /** Distance it likes to keep from its target (0 = melee). */
   double range(){var t=getType();return t==KNIGHT.get()?9:t==ACOLYTE.get()?10:t==WIZARD.get()?12:t==ARCHER.get()?11:0;}
-  boolean dragon(){return getType()==VOID_DRAGON.get()||getType()==AHAMKARA.get();}
+  boolean dragon(){return getType()==VOID_DRAGON.get()||getType()==AHAMKARA.get()||lord();}
+  boolean lord(){return getType()==LORD.get();}
+  /** a dying hive mob is only a picture: hits go through it */
+  @Override public boolean isPickable(){return !lord()&&!(action()==4&&skin().startsWith("hive_"))&&super.isPickable();}
+  @Override public boolean hurt(net.minecraft.world.damagesource.DamageSource s,float d){return !lord()&&super.hurt(s,d);}
   @Override protected void registerGoals(){if(dragon())return;goalSelector.addGoal(0,new FloatGoal(this));goalSelector.addGoal(1,new Chase(this));goalSelector.addGoal(6,new RandomLookAroundGoal(this));}
   @Override public boolean isPushable(){return getType()!=TENTACLE.get()&&!dragon()&&super.isPushable();}
   @Override public void tick(){super.tick();if(!level().isClientSide&&actUntil>0&&tickCount>=actUntil){actUntil=0;entityData.set(ACTION,0);}}
   @Override protected void pushEntities(){if(!dragon())super.pushEntities();}
   /** the wings, neck and tail reach far out of the hitbox: do not cull them at the edge of the screen */
-  @Override public net.minecraft.world.phys.AABB getBoundingBoxForCulling(){return getType()==AHAMKARA.get()?getBoundingBox().inflate(16,10,16):dragon()?getBoundingBox().inflate(10,6,10):super.getBoundingBoxForCulling();}
+  @Override public net.minecraft.world.phys.AABB getBoundingBoxForCulling(){return lord()?getBoundingBox().inflate(3.5*getScale(),4.5*getScale(),3.5*getScale()):getType()==AHAMKARA.get()?getBoundingBox().inflate(16,10,16):dragon()?getBoundingBox().inflate(10,6,10):super.getBoundingBoxForCulling();}
   @Override public boolean doHurtTarget(Entity target){return false;}
   @Override public boolean removeWhenFarAway(double d){return false;}
   @Override public void checkDespawn(){}

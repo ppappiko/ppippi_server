@@ -19,10 +19,10 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import org.lwjgl.glfw.GLFW;
 
 /**
- * 퀘스트 창 (U): tabs 메인 · 직업 · 생활 · 일일, the quests of the tab on the left (main grouped by chapter) and the selected one
- * on the right: who gives it, the story text, objectives with progress, rewards, 추적 / 보상 받기. Same look as the other
+ * 퀘스트 창 (U): tabs 메인 · 전투 · 생활 · 일일, the quests of the tab on the left (main grouped by chapter) and the selected one
+ * on the right: who gives it, the story text, objectives with progress, 하는 법 (numbered steps), rewards, 추적 / 보상 받기; the text scrolls under the wheel. Same look as the other
  * PipiTravel windows. Data: PIPI_QLOG:&lt;json&gt; from PipiLife QuestSystem (asked with /pipilife quest log when opened and
- * every 2 s while open); actions: /pipilife quest track|claim &lt;id&gt;.
+ * every 3 s while open); actions: /pipilife quest track|claim &lt;id&gt;.
  */
 final class QuestScreen extends Screen {
     static final KeyMapping KEY = new KeyMapping("퀘스트 창", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_U, "PipiTravel");
@@ -30,7 +30,7 @@ final class QuestScreen extends Screen {
     private static final int WIDTH = 600, HEIGHT = 340;
     private static final int TEXT = 0xFFE7EEF6, MUTED = 0xFF9AAEC3, BLUE = 0xFF87BEE8, GOLD = 0xFFE5BB7C, DIM = 0xFF54677A, GREEN = 0xFF8FE3A0;
     private static final int LIST_X = 18, LIST_Y = 70, LIST_W = 286, LIST_H = 236, SIDE_X = 314, SIDE_W = 268;
-    private static final String[] TABS = {"메인", "직업", "생활", "일일"}, KEYS = {"main", "class", "life", "daily"};
+    private static final String[] TABS = {"메인", "전투", "생활", "일일"}, KEYS = {"main", "class", "life", "daily"};
     private static final int ROW_H = 18, HEAD_H = 16;
 
     private record Obj(String text, int cur, int need) {}
@@ -40,7 +40,9 @@ final class QuestScreen extends Screen {
     private static int tab = 0;
     private static String selectedId = "";
     private float scale, originX, originY;
-    private double scroll;
+    private double scroll, detailScroll;
+    private int detailHeight;
+    private String detailId = "";
     private int ticks;
 
     QuestScreen() { super(Component.literal("퀘스트")); }
@@ -88,7 +90,7 @@ final class QuestScreen extends Screen {
         if (selectedId.isEmpty()) selectedId = track;
     }
 
-    @Override public void tick() { if (++ticks % 40 == 0) send("pipilife quest log"); }
+    @Override public void tick() { if (++ticks % 60 == 0) send("pipilife quest log"); }
     @Override public boolean isPauseScreen() { return false; }
     @Override public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float delta) { }
 
@@ -99,7 +101,7 @@ final class QuestScreen extends Screen {
         List<Row> out = new ArrayList<>();
         String last = null;
         for (Q q : DATA.getOrDefault(KEYS[tab], List.of())) {
-            if (tab == 0 && !q.chapter.isEmpty() && !q.chapter.equals(last)) { out.add(new Row(q.chapter, null)); last = q.chapter; }
+            if (!q.chapter.isEmpty() && !q.chapter.equals(last)) { out.add(new Row(q.chapter, null)); last = q.chapter; }
             out.add(new Row(null, q));
         }
         return out;
@@ -172,15 +174,21 @@ final class QuestScreen extends Screen {
     }
 
     private void drawDetail(GuiGraphics g, Q q, double mx, double my) {
-        int x = SIDE_X + 10, y = LIST_Y + 9, w = SIDE_W - 20;
+        if (!q.id.equals(detailId)) { detailId = q.id; detailScroll = 0; }
+        int x = SIDE_X + 10, w = SIDE_W - 20;
         String head = !q.chapter.isEmpty() ? q.chapter : TABS[tab] + " 퀘스트";
-        g.drawString(font, head, x, y, GOLD, false);
-        g.drawString(font, font.plainSubstrByWidth(q.title, w), x, y + 13, TEXT, false);
-        y += 30;
+        g.drawString(font, font.plainSubstrByWidth(head, w), x, LIST_Y + 9, GOLD, false);
+        g.drawString(font, font.plainSubstrByWidth(q.title, w), x, LIST_Y + 22, TEXT, false);
         if (q.state.equals("locked")) {
-            g.drawString(font, "앞의 퀘스트를 마치면 열립니다.", x, y, DIM, false);
+            g.drawString(font, "앞의 퀘스트를 마치면 열립니다.", x, LIST_Y + 40, DIM, false);
             return;
         }
+        // 설명 · 목표 · 하는 법 · 보상: 길면 휠로 내린다
+        int top = LIST_Y + 36, view = LIST_H - 36 - 36;
+        w -= 6;
+        detailScroll = Math.clamp(detailScroll, 0, Math.max(0, detailHeight - view));
+        int y = top + 2 - (int) detailScroll, from = y;
+        g.enableScissor((int) (originX + (SIDE_X + 1) * scale), (int) Math.ceil(originY + top * scale), (int) (originX + (SIDE_X + SIDE_W - 1) * scale), (int) (originY + (top + view) * scale));
         g.drawString(font, "— " + q.giver, x, y, BLUE, false); y += 12;
         for (var line : font.split(Component.literal(q.desc), w)) { g.drawString(font, line, x, y, MUTED, false); y += 10; }
         y += 6;
@@ -191,13 +199,23 @@ final class QuestScreen extends Screen {
             if (o.need > 1) {
                 String n = Math.min(o.cur, o.need) + " / " + o.need;
                 g.drawString(font, n, x + w - font.width(n), y, ok ? GREEN : BLUE, false);
-                int bw = w, by = y + 10;
-                g.fill(x, by, x + bw, by + 3, 0xFF0A1520);
-                g.fill(x, by, x + (int) Math.round(bw * Math.min(1, o.cur / (double) o.need)), by + 3, ok ? 0xFF5FBF74 : BLUE);
+                int by = y + 10;
+                g.fill(x, by, x + w, by + 3, 0xFF0A1520);
+                g.fill(x, by, x + (int) Math.round(w * Math.min(1, o.cur / (double) o.need)), by + 3, ok ? 0xFF5FBF74 : BLUE);
                 y += 16;
             } else y += 12;
         }
-        y += 4;
+        y += 6;
+        if (!q.how.isEmpty()) {
+            g.drawString(font, "하는 법", x, y, GOLD, false); y += 13;
+            for (int i = 0; i < q.how.size(); i++) {
+                if (q.how.size() > 1) { panel(g, x, y - 2, 12, 12, 0xFF243D53, BLUE); g.drawCenteredString(font, Integer.toString(i + 1), x + 6, y, TEXT); }
+                int in = q.how.size() > 1 ? 17 : 0;
+                for (var line : font.split(Component.literal(q.how.get(i)), w - in)) { g.drawString(font, line, x + in, y, TEXT, false); y += 10; }
+                y += 5;
+            }
+            y += 3;
+        }
         if (!q.rewards.isEmpty()) {
             g.drawString(font, "보상", x, y, GOLD, false); y += 12;
             int rx = x;
@@ -208,20 +226,16 @@ final class QuestScreen extends Screen {
                 g.drawString(font, r, rx + 5, y + 4, TEXT, false);
                 rx += tw + 4;
             }
-            y += 18;
+            y += 20;
         }
-        // 이렇게 하세요: 남는 자리에 80% 크기로, 버튼 위까지만
-        if (!q.how.isEmpty() && y + 24 < LIST_Y + LIST_H - 34) {
-            y += 5;
-            g.drawString(font, "이렇게 하세요", x, y, BLUE, false); y += 12;
-            for (String h : q.how) for (var line : font.split(Component.literal(h), (int) (w / .8f))) {
-                if (y + 8 > LIST_Y + LIST_H - 32) break;
-                g.pose().pushPose(); g.pose().translate(x, y, 0); g.pose().scale(.8f, .8f, 1);
-                g.drawString(font, line, 0, 0, TEXT, false);
-                g.pose().popPose();
-                y += 9;
-            }
+        g.disableScissor();
+        detailHeight = y - from + 4;
+        if (detailHeight > view) {
+            int bar = Math.max(18, view * view / detailHeight), at = top + (int) ((view - bar) * detailScroll / (detailHeight - view)), bx = SIDE_X + SIDE_W - 6;
+            g.fill(bx, top, bx + 3, top + view, 0xFF0A1520);
+            g.fill(bx, at, bx + 3, at + bar, 0xFF4B6C87);
         }
+        w += 6;
         int by = LIST_Y + LIST_H - 30, bw = (w - 6) / 2;
         boolean canTrack = q.state.equals("active") || q.state.equals("ready");
         if (canTrack) button(g, x, by, bw, 20, q.id.equals(track) ? "추적 중" : "추적하기", inside(mx, my, x, by, bw, 20), q.id.equals(track) ? 0xFF42566B : BLUE);
@@ -230,7 +244,8 @@ final class QuestScreen extends Screen {
     }
 
     @Override public boolean mouseScrolled(double mouseX, double mouseY, double horizontal, double vertical) {
-        scroll -= vertical * 24;
+        double x = (mouseX - originX) / scale;
+        if (x >= SIDE_X) detailScroll -= vertical * 20; else scroll -= vertical * 24;
         return true;
     }
 

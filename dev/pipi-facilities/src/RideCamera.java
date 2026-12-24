@@ -28,7 +28,7 @@ public final class RideCamera {
         if (mc.player == null || !(mc.player.getVehicle() instanceof PipiPets.Pet pet) || !mc.options.getCameraType().isFirstPerson()) return;
         String id = BuiltInRegistries.ENTITY_TYPE.getKey(pet.getType()).getPath();
         String skin = id.startsWith("pet_") ? id.substring(4) : id;
-        PetModels.Model model = PetModels.get(skin);
+        PetModels.Model model = PetModels.of(pet, skin);
         if (model == null) return;
         float[] b = model.lastPose(pet, "body");   // {rotX, rotY, rotZ, posX, posY, posZ, ...} in renderer convention, pixels
         if (b == null) return;

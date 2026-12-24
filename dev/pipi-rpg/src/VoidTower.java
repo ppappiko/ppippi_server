@@ -1060,6 +1060,10 @@ final class VoidTower implements Listener {
             p.playSound(p.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 1f, 1f);
             if (!r.solo && vouchers > 0) give(p, town.levelVoucher(vouchers), "레벨 +1 교환권 " + vouchers + "장");
         }
+        if (!r.solo) for (Player p : r.online()) {   // 퀘스트: 깬 가장 높은 단계
+            String best = "voidtower." + p.getUniqueId() + ".best";
+            if (plugin.data().getInt(best, 0) < r.stage) plugin.store(best, r.stage);
+        }
         r.phase = Phase.DONE;
         r.endAt = r.ticks + 200;
     }

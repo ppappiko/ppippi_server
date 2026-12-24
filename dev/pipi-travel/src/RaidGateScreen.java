@@ -39,7 +39,11 @@ final class RaidGateScreen extends ContainerScreen {
     static final String SORROW_TITLE = "통곡의 왕좌 · 통곡의 비석";
     /** 경험치 던전 「공허의 탑」: same screen, the boss art is the ender dragon, plus a row of 단계 tabs under the panel (slots 27..31). */
     static final String VOID_TITLE = "공허의 탑 · 공허의 비석";
-    static boolean handles(String title) { return TITLE.equals(title) || SORROW_TITLE.equals(title) || VOID_TITLE.equals(title); }
+    /** 아함카라 (PipiLife AhamkaraEntry): the art is a picture of the dragon (dev/art/make-ahamkara-gate-art.mjs). */
+    static final String AHAMKARA_TITLE = "아함카라 · 소원의 비석";
+    private static final ResourceLocation AHAMKARA_ART = ResourceLocation.fromNamespaceAndPath("pipitravel", "textures/gui/raid_ahamkara.png");
+    private boolean ahamkara() { return AHAMKARA_TITLE.equals(title.getString()); }
+    static boolean handles(String title) { return TITLE.equals(title) || AHAMKARA_TITLE.equals(title) || SORROW_TITLE.equals(title) || VOID_TITLE.equals(title); }
     private boolean sorrow() { return SORROW_TITLE.equals(title.getString()); }
     private boolean voidTower() { return VOID_TITLE.equals(title.getString()); }
     private static final int TAB_Y = 306, TAB_H = 30;
@@ -96,18 +100,24 @@ final class RaidGateScreen extends ContainerScreen {
 
             // ---- left: sealed boss ----
             g.fillGradient(0, 0, ART_W, H, 0xff03080b, 0xff0a1d23);
-            for (int i = 0; i < 5; i++) { // faint light shafts
+            if (ahamkara()) {
+                g.pose().pushPose();
+                g.pose().scale(.5f, .5f, 1);
+                g.blit(AHAMKARA_ART, 0, 0, 0f, 0f, ART_W * 2, H * 2, ART_W * 2, H * 2);
+                g.pose().popPose();
+            }
+            for (int i = 0; i < 5 && !ahamkara(); i++) { // faint light shafts
                 int sx = 30 + i * 70, sw = 10 + (i % 2) * 8;
                 g.fillGradient(sx, 0, sx + sw, 200, 0x00000000, 0x1846e0e8);
             }
-            g.fillGradient(0, 150, ART_W, 215, 0x00000000, 0x2a2fd8e2); // sculk glow on the floor
+            g.fillGradient(0, 150, ART_W, 215, 0x00000000, ahamkara() ? 0x2aff8a2a : 0x2a2fd8e2); // sculk glow on the floor
             for (int i = 0; i < 46; i++) { // drifting soul specks
                 float px = (i * 73.13f) % ART_W, sp = 8 + (i % 7) * 3, py = H - ((t * sp + i * 41.7f) % (H + 20));
                 int a = (int) (90 + 80 * Math.sin(t * 2 + i));
                 int s = i % 5 == 0 ? 2 : 1;
-                g.fill((int) px, (int) py, (int) px + s, (int) py + s, (Math.max(0, Math.min(255, a)) << 24) | 0x5ff6ee);
+                g.fill((int) px, (int) py, (int) px + s, (int) py + s, (Math.max(0, Math.min(255, a)) << 24) | (ahamkara() ? 0xffc45a : 0x5ff6ee));
             }
-            LivingEntity e = sorrow() ? null : boss();
+            LivingEntity e = sorrow() || ahamkara() ? null : boss();
             if (sorrow()) { // floating wraith lord: body + two hands bobbing out of phase
                 float size = 4.5f, cx = ART_W / 2f, cy = 150 + (float) Math.sin(t * 1.1) * 3f;
                 icon(g, fx("sorrow_body"), Math.round(cx - 8 * size), Math.round(cy - 8 * size), size);
@@ -167,12 +177,13 @@ final class RaidGateScreen extends ContainerScreen {
             ring(g, RX + RW / 2, 51, 30, 1, 0xff3a4a66);
             g.fill(RX + 8, 51, RX + RW / 2 - 38, 52, 0xff5d5038);
             g.fill(RX + RW / 2 + 39, 51, RX + RW - 8, 52, 0xff5d5038);
-            ItemStack stele = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("pipifacilities", voidTower() ? "void_stele" : sorrow() ? "wailing_stele" : "sealed_stele")));
+            ItemStack stele = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("pipifacilities", voidTower() ? "void_stele" : sorrow() ? "wailing_stele" : ahamkara() ? "wish_stele" : "sealed_stele")));
             if (stele.is(Items.AIR)) stele = item(4);
             icon(g, stele, RX + RW / 2 - 18, 33, 2.25f);
             if (hit(x, y, RX + RW / 2 - 30, 21, 60, 60) && !item(4).isEmpty()) tip = item(4);
             // recommended level
-            row(g, 102, "권장 장비 레벨", number(infoLine("권장 장비 레벨"), LAST_NUM, 1), TEXT);
+            String need = ahamkara() ? "권장 전투력" : "권장 장비 레벨";
+            row(g, 102, need, number(infoLine(need), LAST_NUM, 1), TEXT);
             Matcher pm = NUM.matcher(infoLine("파티원"));
             int count = 0, cap = 4;
             if (pm.find()) { count = Integer.parseInt(pm.group(1)); cap = Math.max(1, Math.min(4, Integer.parseInt(pm.group(2)))); }
@@ -205,7 +216,7 @@ final class RaidGateScreen extends ContainerScreen {
             if (ok) {
                 g.fill(RX, 266, RX + RW, 294, hov ? 0xffe2b65e : 0xffa98242);
                 g.fillGradient(RX + 1, 267, RX + RW - 1, 293, hov ? 0xffc79a4c : 0xff9b7436, hov ? 0xff8f6a2c : 0xff6e5020);
-                g.drawCenteredString(font, sorrow() || voidTower() ? plain(item(49)) + "하기" : "입장하기", RX + RW / 2, 276, 0xfffff4dc); // 통곡의 왕좌: "1관문 입장" / "2관문 입장"
+                g.drawCenteredString(font, sorrow() || ahamkara() || voidTower() ? plain(item(49)) + "하기" : "입장하기", RX + RW / 2, 276, 0xfffff4dc); // 통곡의 왕좌: "1관문 입장" / "2관문 입장"
             } else {
                 g.fill(RX, 266, RX + RW, 294, 0xff3a4550);
                 g.fillGradient(RX + 1, 267, RX + RW - 1, 293, 0xff222b33, 0xff171e24);

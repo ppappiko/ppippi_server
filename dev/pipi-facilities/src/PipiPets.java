@@ -59,6 +59,8 @@ public final class PipiPets {
  public static final float SHINY_SCALE=2.7f;   // 빛나는 펫: 1.8 -> 2.7 (2026-11-27, 0.5배 더)
  /** Plugin bridge: 빛나는 개체 (same look, much bigger, constant sparkles on the client; saved with the entity). */
  public static void shiny(Object entity,boolean on){if(entity instanceof Pet pet)pet.getEntityData().set(Pet.SHINY,on);}
+ /** Plugin bridge: 치장 탈것 스킨, see Pet#look. */
+ public static void look(Object entity,String look){if(entity instanceof Pet pet)pet.getEntityData().set(Pet.LOOK,look==null?"":look);}
  public static boolean isShiny(Object entity){return entity instanceof Pet pet&&pet.isShiny();}
  public static void face(Object entity,double x,double z){if(entity instanceof Pet pet){pet.focusX=x;pet.focusZ=z;}}
  public static boolean reached(Object entity,double x,double y,double z){return entity instanceof Pet pet&&pet.reached(x,y,z);}
@@ -76,6 +78,9 @@ public final class PipiPets {
   private static final net.minecraft.network.syncher.EntityDataAccessor<Float> MOUNT_SEAT=net.minecraft.network.syncher.SynchedEntityData.defineId(Pet.class,net.minecraft.network.syncher.EntityDataSerializers.FLOAT);
   private static final net.minecraft.network.syncher.EntityDataAccessor<Boolean> SHINY=net.minecraft.network.syncher.SynchedEntityData.defineId(Pet.class,net.minecraft.network.syncher.EntityDataSerializers.BOOLEAN);
   public boolean isShiny(){return entityData.get(SHINY);}
+  /** 치장: model drawn instead of the pet's own ("skin_<pet>"), empty = its own. */
+  private static final net.minecraft.network.syncher.EntityDataAccessor<String> LOOK=net.minecraft.network.syncher.SynchedEntityData.defineId(Pet.class,net.minecraft.network.syncher.EntityDataSerializers.STRING);
+  public String look(){return entityData.get(LOOK);}
   /** Constant glitter around a 빛나는 개체: twinkles all around its (enlarged) body, a sparkle burst every 2 s. */
   private void shinySparkles(){
    double w=getBbWidth()*SHINY_SCALE*.9+.4,h=getBbHeight()*SHINY_SCALE;
@@ -90,7 +95,7 @@ public final class PipiPets {
   public int task(){return entityData.get(TASK);}
   public String soundGroup(){return entityData.get(GROUP);}
   private boolean worker;private int desired;private double tx,ty,tz;private double focusX=Double.NaN,focusZ;
-  @Override protected void defineSynchedData(net.minecraft.network.syncher.SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(ACTION,0);builder.define(TASK,0);builder.define(GROUP,"");builder.define(MOUNT,false);builder.define(MOUNT_SPEED,.3f);builder.define(MOUNT_SEAT,0f);builder.define(MOUNT_JUMP,.5f);builder.define(SHINY,false);}
+  @Override protected void defineSynchedData(net.minecraft.network.syncher.SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(ACTION,0);builder.define(TASK,0);builder.define(GROUP,"");builder.define(MOUNT,false);builder.define(MOUNT_SPEED,.3f);builder.define(MOUNT_SEAT,0f);builder.define(MOUNT_JUMP,.5f);builder.define(SHINY,false);builder.define(LOOK,"");}
   public int action(){return entityData.get(ACTION);}
   /** Render-only lift in blocks (PetRenderers): the sparrow / baby rock dragon fly low while they move or work, the dragon and the fairy lift higher while ridden. */
   public float hover,hoverO;
@@ -161,10 +166,12 @@ public final class PipiPets {
   @Override public float maxUpStep(){return isMount()?1.05f:super.maxUpStep();}
   /** Top of the model body bone (pixels, 16 = 1 block at size 1) per skin, from the .bbmodel: the rider sits on the back, not on the hitbox top. */
   static final java.util.Map<String,Float> BACK=java.util.Map.ofEntries(java.util.Map.entry("angelpig",7.5f),java.util.Map.entry("beaver",9f),java.util.Map.entry("bee",9.8f),java.util.Map.entry("beetle",9f),java.util.Map.entry("cat",9.6f),java.util.Map.entry("clockfox",9.5f),java.util.Map.entry("cloudsheep",17.8f),java.util.Map.entry("cow",13f),java.util.Map.entry("deer",14f),java.util.Map.entry("fairy",11.5f),java.util.Map.entry("fox",9f),java.util.Map.entry("frog",7f),java.util.Map.entry("hamster",10.2f),java.util.Map.entry("hedgehog",10.4f),java.util.Map.entry("hermitcrab",5f),java.util.Map.entry("mole",7f),java.util.Map.entry("monkey",11f),java.util.Map.entry("moonbear",12.5f),java.util.Map.entry("ostrich",18.4f),java.util.Map.entry("otter",8f),java.util.Map.entry("owl",9.5f),java.util.Map.entry("penguin",7.5f),java.util.Map.entry("rabbit",10.5f),java.util.Map.entry("raccoon",10f),java.util.Map.entry("redpanda",8.8f),java.util.Map.entry("rhino",17.5f),java.util.Map.entry("sparrow",8f),java.util.Map.entry("squirrel",7.5f),java.util.Map.entry("sunlizard",7.4f),java.util.Map.entry("thundersheep",13f),java.util.Map.entry("tortoise",11.5f),java.util.Map.entry("vampbat",12f),java.util.Map.entry("woodpecker",10.4f));
+  /** Seat heights of the mount skins (dev/art/make-mount-skins.mjs: top of the saddle / ball / back). */
+  static final java.util.Map<String,Float> SKIN_BACK=java.util.Map.of("skin_redpanda",10.7f,"skin_thundersheep",13f,"skin_ostrich",18.7f,"skin_penguin",8.2f,"skin_rhino",17f,"skin_tortoise",11.7f,"skin_deer",14.9f);
   @Override protected net.minecraft.world.phys.Vec3 getPassengerAttachmentPoint(Entity passenger,EntityDimensions dimensions,float scale){
    String id=net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(getType()).getPath(),skin=id.startsWith("pet_")?id.substring(4):id;
    if(getType()==FAIRY.get())return new net.minecraft.world.phys.Vec3(0,.45f+.6f+entityData.get(MOUNT_SEAT),0);   // +.6 = 플레이어 앉은 자세 보정 (서 있는 탑승)   // 요정에게 매달려 발이 살짝 뜬다
-   Float back=BACK.get(skin);
+   Float back=look().isEmpty()?BACK.get(skin):SKIN_BACK.getOrDefault(look(),BACK.get(skin));
    if(back==null)return super.getPassengerAttachmentPoint(passenger,dimensions,scale).add(0,entityData.get(MOUNT_SEAT),0);
    float px=size(skin)*getScale()*(isShiny()?SHINY_SCALE:1f)*1.014f/16f;   // same scale as PetRenderers
    float lift=getType()==TORTOISE.get()?(level().isClientSide?hover:1f):0;

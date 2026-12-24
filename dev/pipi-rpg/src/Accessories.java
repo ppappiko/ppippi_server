@@ -423,13 +423,19 @@ final class Accessories implements Listener {
             items.append(wire == null ? "-" : model(worn[i]) + "~" + wire);
         }
         Armory.sendLine(player, items.toString());
+        show(player);
+    }
+
+    /** 모두에게 외형: 치장 꾸미기 창에서 숨기면 아무것도 끼지 않은 것처럼 보낸다. */
+    void show(Player player) {
         String line = visualLine(player);
         for (Player other : Bukkit.getOnlinePlayers()) other.sendMessage(line);
     }
 
     private String visualLine(Player player) {
         StringBuilder b = new StringBuilder("PIPI_ACC:").append(player.getUniqueId());
-        for (ItemStack item : equipped(player)) b.append(':').append(item == null ? "-" : model(item));
+        boolean hidden = plugin.cosmetics() != null && plugin.cosmetics().hidesAccessories(player.getUniqueId());
+        for (ItemStack item : equipped(player)) b.append(':').append(hidden || item == null ? "-" : model(item));
         return b.toString();
     }
 

@@ -172,10 +172,24 @@ public final class CombatBar {
         return data != null && data.copyTag().getCompound("PublicBukkitValues").contains("pipilife:armory_weapon");
     }
 
+    /** 아함카라 1관문: 소원의 정수를 든 동안에는 전투 모드를 바꿀 수 없다 (the server refuses it too). */
+    private static boolean holdsEssence() {
+        var bag = client().player.getInventory();
+        for (int i = 0; i < 9; i++) {
+            var data = bag.getItem(i).get(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
+            if (data != null && data.copyTag().getCompound("PublicBukkitValues").contains("pipilife:wish_essence")) return true;
+        }
+        return false;
+    }
+
     private static void toggle() {
         lastJump = 0;
         var player = client().player;
         var bag = player.getInventory();
+        if (holdsEssence()) {
+            player.displayClientMessage(Component.literal("§b정수를 든 동안에는 전투 모드를 바꿀 수 없습니다"), true);
+            return;
+        }
         if (active()) {
             if (serverMode) client().getConnection().sendCommand("pipilife combat off");
             bag.selected = savedSlot;

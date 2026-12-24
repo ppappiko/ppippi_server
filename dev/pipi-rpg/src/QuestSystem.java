@@ -41,14 +41,14 @@ import org.bukkit.inventory.ItemStack;
  */
 final class QuestSystem implements Listener {
     record Obj(String type, String arg, int need, boolean classOnly, String text) {
-        boolean counted() { return switch (type) { case "capture", "kill", "mine", "fish", "research", "assign" -> true; default -> false; }; }
+        boolean counted() { return switch (type) { case "capture", "kill", "mine", "fish", "research", "assign", "craft", "sell", "cook" -> true; default -> false; }; }
     }
     record Quest(String id, String line, String chapter, String title, String giver, String desc, List<Obj> objs,
-                 long gold, int steel, int vouchers, List<String> items, List<String> outro) {}
+                 long gold, int steel, int vouchers, List<String> items, List<String> outro, List<String> how) {}
     record Chapter(String id, String name, List<String> intro) {}
 
     static final List<String> LINES = List.of("main", "class", "life");
-    private static final String[] LINE_NAMES = {"메인", "직업", "생활"};
+    private static final String[] LINE_NAMES = {"메인", "전투", "생활"};
     private static final int DAILY_COUNT = 3;
     private final PipiLife plugin;
     private final TownSystems town;
@@ -106,7 +106,7 @@ final class QuestSystem implements Listener {
             int need = 1;
             boolean cls = false;
             switch (type) {
-                case "capture", "kill", "mine", "fish", "research", "assign" -> { need = Math.max(1, parseInt(arg, 1)); cls = t.length > 2 && t[2].equalsIgnoreCase("class"); }
+                case "capture", "kill", "mine", "fish", "research", "assign", "craft", "sell", "cook" -> { need = Math.max(1, parseInt(arg, 1)); cls = t.length > 2 && t[2].equalsIgnoreCase("class"); }
                 default -> { }
             }
             objs.add(new Obj(type, arg, need, cls, text));
@@ -121,11 +121,13 @@ final class QuestSystem implements Listener {
         }
         List<String> outro = new ArrayList<>();
         if (m.get("outro") instanceof List<?> l) for (Object o : l) outro.add(String.valueOf(o));
+        List<String> how = new ArrayList<>();
+        if (m.get("how") instanceof List<?> l) for (Object o : l) how.add(String.valueOf(o));
         return new Quest(String.valueOf(id), line, m.get("chapter") == null ? "" : String.valueOf(m.get("chapter")), str(m, "title", String.valueOf(id)),
-            str(m, "giver", "촌장"), str(m, "desc", ""), objs, gold, steel, vouchers, items, outro);
+            str(m, "giver", "촌장"), str(m, "desc", ""), objs, gold, steel, vouchers, items, outro, how);
     }
 
-    /** 처음 하는 사람도 따라 할 수 있는 순서 안내 (퀘스트 창 설명 아래와 새 퀘스트 채팅에 보인다). */
+    /** quests.yml 에 how 가 없는 퀘스트의 한 줄 안내. */
     static String howTo(Obj o) {
         return switch (o.type) {
             case "talk" -> switch (o.arg) {
@@ -157,8 +159,9 @@ final class QuestSystem implements Listener {
             default -> "";
         };
     }
-    /** Distinct how-to lines of a quest's unfinished kinds of objectives. */
+    /** 하는 법: the numbered steps of quests.yml (how), or one line per kind of objective. */
     private static List<String> howTo(Quest q) {
+        if (!q.how.isEmpty()) return q.how;
         List<String> out = new ArrayList<>();
         for (Obj o : q.objs) { String h = howTo(o); if (!h.isEmpty() && !out.contains(h)) out.add(h); }
         return out;
@@ -221,6 +224,25 @@ final class QuestSystem implements Listener {
             case "boss" -> plugin.bossCleared(p.getUniqueId(), o.arg);
             case "sorrow" -> plugin.data().contains("sorrow." + p.getUniqueId() + ".g" + o.arg);
             case "blueprint" -> hasBlueprint(p);
+            case "facility" -> plugin.hasFacilityIn(plugin.ownedPlot(p), Facility.valueOf(o.arg.toUpperCase(java.util.Locale.ROOT)));
+            case "stage" -> town.researchStage(p) >= parseInt(o.arg, 9);
+            case "learned" -> town.researched(p, o.arg);
+            case "gearlevel" -> gear(p).stream().anyMatch(it -> town.gearLevel(it) >= parseInt(o.arg, 1));
+            case "enchant" -> gear(p).stream().anyMatch(Enchants::enchanted);
+            case "armor" -> java.util.Arrays.stream(p.getInventory().getArmorContents()).filter(it -> it != null && CombatStats.eligible(it)).count() >= parseInt(o.arg, 4);
+            case "equip" -> Armory.weaponFor(p) != null;
+            case "combat" -> Armory.inCombatMode(p);
+            case "accessory" -> java.util.Arrays.stream(Accessories.equipped(p)).anyMatch(java.util.Objects::nonNull);
+            case "party" -> town.partyOnline(p).size() >= parseInt(o.arg, 2);
+            case "level" -> p.getLevel() >= parseInt(o.arg, 1);
+            case "tower" -> plugin.data().getInt("voidtower." + p.getUniqueId() + ".best", 0) >= parseInt(o.arg, 1);
+            case "pets" -> plugin.data().getStringList("pet-storage." + p.getUniqueId() + ".slots").stream().filter(x -> !x.isEmpty()).count() >= parseInt(o.arg, 1);
+            case "ride" -> Mounts.isMount(p.getVehicle());
+            case "home" -> plugin.hasHomeWarp(p);
+            case "casino" -> Casino.inHall(p.getLocation());
+            case "title" -> !plugin.data().getString("title." + p.getUniqueId(), "").isEmpty();
+            case "cosmetic" -> !plugin.data().getStringList("cosmetics." + p.getUniqueId() + ".owned").isEmpty();
+            case "item" -> hasItem(p, o.arg);
             case "itemlevel" -> CombatStats.stats(p).ilvl() >= parseInt(o.arg, 0);   // 상태창 아이템 레벨 (장비 평균)
             case "power" -> CombatStats.stats(p).attackBonus() >= parseInt(o.arg, 0);   // 상태창 ◇ 전투력
             case "upgrade" -> { try { yield plugin.facilityLevelOf(p, Facility.valueOf(o.arg.toUpperCase(java.util.Locale.ROOT))) >= 2; } catch (IllegalArgumentException ex) { yield false; } }
@@ -238,6 +260,24 @@ final class QuestSystem implements Listener {
 
     private static String itemName(String id) {
         return switch (id) { case "deepdark_finder" -> "심층 나침반"; default -> id; };
+    }
+
+    /** "item <mod item id>:<amount>" in the bag. */
+    private static boolean hasItem(Player p, String arg) {
+        String[] a = arg.split(":");
+        Material m = ModItems.byIdOrNull(a[0]);
+        int n = 0;
+        if (m != null) for (ItemStack it : p.getInventory().getStorageContents()) if (it != null && it.getType() == m) n += it.getAmount();
+        return n >= (a.length > 1 ? parseInt(a[1], 1) : 1);
+    }
+
+    /** Worn armour, the equipped weapon and everything in the bag. */
+    private static List<ItemStack> gear(Player p) {
+        List<ItemStack> out = new ArrayList<>();
+        for (ItemStack it : p.getInventory().getContents()) if (it != null && CombatStats.eligible(it)) out.add(it);
+        ItemStack armed = Armory.weaponFor(p);
+        if (armed != null) out.add(armed);
+        return out;
     }
 
     /** A facility 청사진 (made from 도면 at the work bench) in the bag. */
@@ -353,7 +393,7 @@ final class QuestSystem implements Listener {
         for (int i = 0; i < q.outro.size(); i++) { String line = q.outro.get(i); Bukkit.getScheduler().runTaskLater(plugin, () -> { if (p.isOnline()) p.sendMessage("§6[촌장] §f" + line); }, 30L + i * 50L); }
         Quest next = current(p, q.line);
         if (next != null && !q.line.equals("daily")) p.sendMessage("§e[새 퀘스트] §f" + next.title + " §7— " + next.objs.stream().map(Obj::text).reduce((a, b) -> a + ", " + b).orElse(""));
-        if (next != null && !q.line.equals("daily")) for (String h : howTo(next)) p.sendMessage("§b  ▶ §7" + h);
+        if (next != null && !q.line.equals("daily")) p.sendMessage("§b  ▶ §7하는 법은 퀘스트 창(U)에 순서대로 적혀 있습니다.");
         pushLog(p);
         return true;
     }
@@ -466,11 +506,11 @@ final class QuestSystem implements Listener {
         JsonObject o = new JsonObject();
         o.addProperty("id", q.id);
         Chapter c = chapters.get(q.chapter);
-        o.addProperty("chapter", c == null ? "" : c.name);
+        o.addProperty("chapter", c == null ? q.chapter : c.name);
         o.addProperty("title", q.title);
         o.addProperty("giver", q.giver);
         o.addProperty("desc", state.equals("locked") ? "" : q.desc);
-        if (state.equals("active")) { JsonArray how = new JsonArray(); howTo(q).forEach(how::add); o.add("how", how); }
+        if (!state.equals("locked")) { JsonArray how = new JsonArray(); howTo(q).forEach(how::add); o.add("how", how); }
         o.addProperty("state", state);
         JsonArray objs = new JsonArray();
         for (int i = 0; i < q.objs.size(); i++) {

@@ -29,6 +29,8 @@ import org.bukkit.event.entity.EntityTargetEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.player.PlayerAnimationEvent;
+import org.bukkit.event.player.PlayerAnimationType;
 import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
@@ -80,6 +82,10 @@ final class RaidSorrow implements Listener {
         default boolean mayTarget(Entity mob, Player p) { return true; }
         void tick();
         void hit(Entity target, Player p, double dmg);
+        /** p aims at a 통곡 수정 within melee reach. */
+        default boolean aimsCrystal(Player p) { return false; }
+        /** One plain left click on the aimed 통곡 수정 (the only thing that damages one). */
+        default void melee(Player p) { }
         List<Player> alive();
         BossBar bar();
         void forget(UUID id);
@@ -129,6 +135,7 @@ final class RaidSorrow implements Listener {
         c.addDefault(P + "rules.vessel-cooldown-seconds", 50); // 눈물 성배 재사용 대기 (가호 60초보다 조금 짧게)
         c.addDefault(P + "rules.shield-range", 3.5);        // 수정 보호막 반지름: 이 안에서 쳐야 한다
         c.addDefault(P + "rules.crystal-hp", 1);             // 통곡 수정 체력: 1 = 가호자 + 일반이 함께 한 대 치면 깨진다 (인원 보정)
+        c.addDefault(P + "rules.crystal-reach", 4.0);       // 통곡 수정: 이 거리 안에서 조준하고 좌클릭해야 맞는다 (스킬 피해는 안 들어감)
         c.addDefault(P + "rules.crystal-seconds", 30);      // 시간 제한 있는 수정 (1관문)
         c.addDefault(P + "mob.hp-per-extra-player-pct", 10);
         c.addDefault(P + "mob.hp.wailer", 9000);
@@ -161,7 +168,8 @@ final class RaidSorrow implements Listener {
         c.addDefault(P + "g1.time-limit-minutes", 25);
         c.addDefault(P + "g1.phases", 4);
         c.addDefault(P + "g1.trickle-max", 3);              // (예전 구역 방식, 사용 안 함)
-        c.addDefault(P + "g1.wave-seconds", 2);             // 몬스터 소환 간격 (초)
+        c.addDefault(P + "g1.wave-seconds", 4);             // 몬스터 소환 간격 (초)
+        c.addDefault(P + "g1.wave-cap", 10);                // 동시에 있을 수 있는 잡몹 (기사 · 거인 제외)
         c.addDefault(P + "g1.wave-count", 1);               // 한 번에 소환되는 몬스터 수
         c.addDefault(P + "g1.crystal-count", 2);            // 한 번에 나오는 통곡 수정 수 (보석 자리 5곳 중 랜덤)
         c.addDefault(P + "g1.crystal-delay-seconds", 10);
@@ -462,7 +470,7 @@ final class RaidSorrow implements Listener {
         if (!plugin.canTravel(p)) return "튜토리얼을 완료한 뒤 입장할 수 있습니다";
         UUID leader = town.partyLeader(p);
         if (leader != null && !leader.equals(p.getUniqueId())) return "파티장만 입장을 신청할 수 있습니다";
-        if (sessionOf(p) != null) return "이미 레이드에 참여 중입니다";
+        if (sessionOf(p) != null || AhamkaraEntry.busy(p)) return "이미 레이드에 참여 중입니다";
         if (session != null) return "다른 파티가 도전 중입니다";
         if (town.partyOnline(p).size() < Math.max(1, ci("min-players"))) return "최소 " + Math.max(1, ci("min-players")) + "인 파티가 필요합니다";
         return null;
@@ -497,7 +505,7 @@ final class RaidSorrow implements Listener {
             boolean done = today().equals(plugin.data().getString("sorrow." + p.getUniqueId() + ".g" + g));   // 내 기록 (입장 관문은 파티장 기준)
             lore.add((g <= gate ? "§a" : "§8") + g + "관문 · " + GATE_NAMES[g] + (done ? " §7(이번 회차 클리어)" : g == gate ? " §f← 입장" : g > gate ? " §8(앞 관문 클리어 필요)" : ""));
         }
-        lore.add("§7인원 " + Math.max(1, ci("min-players")) + "~" + cap + "명 · 가호 인원 = 인원 ÷ 2");
+        lore.add("§7인원 " + Math.max(1, ci("min-players")) + "~" + cap + "명");
         menu.inv.setItem(GATE_INFO, plugin.statusIcon(Material.CRYING_OBSIDIAN, "§d" + RAID_NAME, lore.toArray(new String[0])));
         UUID leader = town.partyLeader(p);
         for (int i = 0; i < party.size() && i < cap; i++) {
@@ -556,7 +564,7 @@ final class RaidSorrow implements Listener {
         int cap = Math.max(1, ci("max-players"));
         for (Player m : town.partyOnline(leader)) {
             if (s.members.size() >= cap) break;
-            if (m.isDead() || RaidDeepDark.ghost(m) || !plugin.canTravel(m)) continue;
+            if (m.isDead() || RaidDeepDark.ghost(m) || !plugin.canTravel(m) || AhamkaraEntry.busy(m)) continue;
             s.members.add(m.getUniqueId());
         }
         if (s.members.size() < Math.max(1, ci("min-players"))) { say(leader, "§c입장 가능한 파티원이 부족합니다."); return; }
@@ -748,6 +756,34 @@ final class RaidSorrow implements Listener {
         f.hit(v, p, dmg);
     }
 
+    private final Map<UUID, Long> meleeAt = new HashMap<>();
+
+    /** 통곡 수정 is hit like a vanilla punch: left click, aimed, up close. Combat mode sends the basic attack instead of a swing, so
+     *  ClassSkills.cast asks here first; true = the click went to a crystal and no skill is fired. */
+    boolean melee(Player p, boolean swing) {
+        Session s = session;
+        if (s == null || s.stage != Stage.FIGHT || s.fight == null || !inWorld(p.getWorld()) || !s.fight.alive().contains(p)) return false;
+        Long last = meleeAt.get(p.getUniqueId());
+        if (last != null && tick - last < 6) return s.fight.aimsCrystal(p);
+        if (!s.fight.aimsCrystal(p)) return false;
+        meleeAt.put(p.getUniqueId(), (long) tick);
+        if (swing) p.swingMainHand();
+        s.fight.melee(p);
+        return true;
+    }
+
+    /** p looks at the crystal body from within rules.crystal-reach blocks. */
+    boolean aimed(Player p, Entity crystal) {
+        if (crystal == null || !crystal.isValid() || !crystal.getWorld().equals(p.getWorld())) return false;
+        org.bukkit.util.BoundingBox box = crystal.getBoundingBox().expand(.25);
+        box.expand(0, 0, 0, 0, .5, 0);   // the model is a little taller than its hitbox
+        org.bukkit.Location eye = p.getEyeLocation();
+        return box.contains(eye.toVector()) || box.rayTrace(eye.toVector(), eye.getDirection(), Math.max(2, cd("rules.crystal-reach"))) != null;
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void swing(PlayerAnimationEvent e) { if (e.getAnimationType() == PlayerAnimationType.ARM_SWING) melee(e.getPlayer(), false); }
+
     /** Set by HiveMobs around its own attacks: the exact damage of that hit. */
     static double forcedDamage = Double.NaN;
 
@@ -878,6 +914,7 @@ final class RaidSorrow implements Listener {
         s.deathAt.clear();
         for (Player p : online(s)) { unGhost(p); p.setGlowing(false); }
         if (s.solo) { for (Player p : online(s)) say(p, "§e[혼자 테스트] §7보상과 클리어 기록은 없습니다."); return; }
+        if (gate == 3 && plugin.extras != null) plugin.extras.firstClear("sorrow", online(s));   // 서버 최초 클리어 칭호
         Bukkit.getScheduler().runTaskLater(plugin, () -> { if (session == s) rewardGate(s, gate); }, 40L);
         if (gate == 3) Bukkit.getScheduler().runTaskLater(plugin, () -> {   // 전리품 경매: 통곡의 왕좌 스킬북 (딥 다크 경매 창 · 타이머 공유)
             RaidDeepDark dd = plugin.deepDarkRaid();
@@ -896,6 +933,7 @@ final class RaidSorrow implements Listener {
     private void rewardGate(Session s, int gate) {
         String day = today(), g = "g" + gate + ".";
         for (Player p : online(s)) {
+            if (gate == 3) town.grantBossClear(List.of(p.getUniqueId()), "sorrow");   // 대장간 2티어
             String path = "sorrow." + p.getUniqueId() + ".g" + gate;
             if (day.equals(plugin.data().getString(path))) { say(p, "§7이번 회차에 이미 " + gate + "관문 보상을 받았습니다. §8(" + resetText() + " 초기화)"); continue; }
             if (!plugin.store(path, day)) { say(p, "§c클리어 기록 저장에 실패했습니다. 관리자에게 문의하세요."); continue; }

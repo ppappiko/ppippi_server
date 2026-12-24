@@ -100,13 +100,15 @@ public final class HudBar {
         float[] flip = CombatBar.flipState();
         boolean skills = flip[0] == 1;
         CombatBar.updateWeapon();
+        boolean essence = EssenceHud.on();
+        if (essence) EssenceHud.draw(graphics, left0, right0, GROUP, slotTop, SLOT, TAB);
         float rowMid = slotTop + 6;
         pose.pushPose();
         pose.translate(0, rowMid, 0);
         pose.scale(1, Math.max(flip[1], 0.001f), 1);
         pose.translate(0, -rowMid, 0);
         var bag = player.getInventory();
-        for (int pos = 0; pos < 10; pos++) {
+        for (int pos = 0; pos < 10 && !essence; pos++) {
             int x = pos < 5 ? left0 + pos * STEP : right0 + (pos - 5) * STEP;
             ItemStack stack = pos == 0 ? player.getOffhandItem() : bag.getItem(pos - 1);
             boolean selected = skills ? CombatBar.skillSelected(pos) : pos > 0 && bag.selected == pos - 1;
@@ -118,7 +120,7 @@ public final class HudBar {
                 graphics.renderItemDecorations(font, stack, x + 2, slotTop + 2);
             }
         }
-        if (flip[1] < 1) {
+        if (flip[1] < 1 && !essence) {
             int alpha = (int) ((1 - flip[1]) * 200) << 24;
             graphics.fill(left0, slotTop - TAB, left0 + GROUP, slotTop + SLOT, alpha | 0x0a1420);
             graphics.fill(right0, slotTop - TAB, right0 + GROUP, slotTop + SLOT, alpha | 0x0a1420);

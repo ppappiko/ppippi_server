@@ -16,8 +16,9 @@ import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 import org.lwjgl.glfw.GLFW;
 
 /**
- * Raid HUD pieces (server: PipiLife RaidDeepDark / PartySystem, hidden chat lines cancelled here):
- *   PIPI_BOSS:name|hp|max|gates|releasedMask|locked|label|rage   + PIPI_BOSS_END  - Lost Ark style boss bar (top centre); rage -1 = hidden
+ * Raid HUD pieces (server: PipiLife RaidDeepDark / RaidBar / PartySystem, hidden chat lines cancelled here):
+ *   PIPI_BOSS:name|hp|max|gates|releasedMask|locked|label|rage|icon|mode   + PIPI_BOSS_END  - Lost Ark style boss bar (top centre) of every raid;
+ *       rage -1 = hidden, label = small line under the bar, icon = PipiFacilities item id of the emblem, mode p = progress (percent) instead of health
  *   PIPI_VOTE:enter|leave:total:left:states:myIndex:raidName       + PIPI_VOTE_END:1|0 - entry/exit vote popup under the crosshair
  *   PIPI_PINVITE:inviter:seconds                                  + PIPI_PINVITE_END  - party invite popup above the crosshair
  * Keys: Y = 찬성/수락, N = 반대/거절. While a vote / invite is unanswered a modal {@link VoteScreen} is always open
@@ -38,6 +39,10 @@ final class RaidHud {
     private static int released;
     private static boolean locked;
     private static int rage = -1;
+    private static boolean progress;
+    private static final ItemStack WARDEN_ICON = new ItemStack(Items.SCULK_SHRIEKER);
+    private static ItemStack bossIcon = WARDEN_ICON;
+    private static String bossIconId = "";
     private static double lagHp = -1;
     private static long lastFrame;
     // vote
@@ -72,6 +77,7 @@ final class RaidHud {
             else if (text.startsWith("PIPI_BOSS:")) {
                 String[] p = text.substring(10).split("\\|", -1);
                 if (p.length < 3) return;
+                if (!p[0].equals(bossName)) lagHp = -1;   // another boss: no trailing damage from the last one
                 bossName = p[0];
                 bossHp = Long.parseLong(p[1].trim());
                 bossMax = Math.max(1, Long.parseLong(p[2].trim()));
@@ -84,6 +90,14 @@ final class RaidHud {
                 locked = p.length > 5 && p[5].trim().equals("1");
                 bossLabel = p.length > 6 ? p[6] : "";
                 rage = p.length > 7 && !p[7].isBlank() ? Integer.parseInt(p[7].trim()) : -1;
+                progress = p.length > 9 && p[9].trim().equals("p");
+                String icon = p.length > 8 ? p[8].trim() : "";
+                if (!icon.equals(bossIconId)) {
+                    var id = icon.isEmpty() ? null : net.minecraft.resources.ResourceLocation.tryParse("pipifacilities:" + icon);
+                    var item = id == null ? Items.AIR : net.minecraft.core.registries.BuiltInRegistries.ITEM.get(id);
+                    bossIcon = item == Items.AIR ? WARDEN_ICON : new ItemStack(item);
+                    bossIconId = icon;
+                }
                 if (!boss || lagHp < bossHp) lagHp = bossHp;
                 boss = true;
             } else if (text.startsWith("PIPI_VOTE_END")) {
@@ -195,6 +209,17 @@ final class RaidHud {
         lastFrame = now;
         if (lagHp < bossHp) lagHp = bossHp;
         lagHp = Math.max(bossHp, lagHp - Math.max(bossMax * .002, (lagHp - bossHp) * 3.5 * dt));
+        // the line under the bar (what to do now), its own strip so the bar keeps its size
+        if (!bossLabel.isBlank()) {
+            float k = Math.min(.85f, (bw - 8) / (float) Math.max(1, font.width(bossLabel)));
+            int lw = Math.round(font.width(bossLabel) * k) + 12, lx = x0 + (bw - lw) / 2;
+            g.fill(lx, y0 + 35, lx + lw, y0 + 47, 0xcc0d0a12);
+            g.pose().pushPose();
+            g.pose().translate(lx + 6, y0 + 41 - 4 * k, 0);
+            g.pose().scale(k, k, 1f);
+            g.drawString(font, bossLabel, 0, 0, 0xfff0e6ff);
+            g.pose().popPose();
+        }
         // frame
         g.fill(x0 - 3, y0 - 3, x0 + bw + 3, y0 + 35, 0xff3a3046);
         g.fill(x0 - 2, y0 - 2, x0 + bw + 2, y0 + 34, 0xee0d0a12);
@@ -203,11 +228,11 @@ final class RaidHud {
         int ecx = x0 + 15, ecy = y0 + 16;
         ClassIcons.diamond(g, ecx, ecy, 16, 0xffb08850, 0xff1c1226);
         ClassIcons.diamond(g, ecx, ecy, 12, 0xff6a3aa8, 0xff120a1a);
-        g.renderItem(new ItemStack(Items.SCULK_SHRIEKER), ecx - 8, ecy - 8);
+        g.renderItem(bossIcon, ecx - 8, ecy - 8);
         int bx = x0 + 36, barW = bw - 36 - 34, by = y0 + 11, bh = 13;
         g.drawString(font, bossName, bx, y0, 0xffe8d9ff);
         // multi-line bar
-        double per = bossMax / (double) LINES;
+        double per = bossMax / (double) (progress ? 1 : LINES);
         int lines = bossHp <= 0 ? 0 : (int) Math.ceil(bossHp / per - 1e-9);
         double cur = lines <= 0 ? 0 : (bossHp - (lines - 1) * per) / per;
         g.fill(bx - 1, by - 1, bx + barW + 1, by + bh + 1, 0xff000000);
@@ -218,14 +243,14 @@ final class RaidHud {
             double lagFrac = lagLines > lines ? 1 : (lagHp - (lines - 1) * per) / per;
             int fw = (int) Math.round(barW * Math.clamp(cur, 0, 1)), lw = (int) Math.round(barW * Math.clamp(lagFrac, 0, 1));
             if (lw > fw) g.fill(bx + fw, by, bx + lw, by + bh, 0xffe8e0d0);
-            int col = LINE_COLORS[(lines - 1) % LINE_COLORS.length];
+            int col = progress ? 0xff8a3ac8 : LINE_COLORS[(lines - 1) % LINE_COLORS.length];
             g.fill(bx, by, bx + fw, by + bh, col);
             g.fill(bx, by, bx + fw, by + 3, 0x40ffffff);
             g.fill(bx, by + bh - 3, bx + fw, by + bh, 0x30000000);
         }
-        String hpText = "%,d / %,d".formatted(bossHp, bossMax);
+        String hpText = progress ? "진행 " + bossHp * 100 / bossMax + "%" : "%,d / %,d".formatted(bossHp, bossMax);
         g.drawCenteredString(font, hpText, bx + barW / 2, by + 3, 0xffffffff);
-        g.drawString(font, "×" + Math.max(0, lines), bx + barW + 5, by + 3, 0xffe8c579);
+        if (!progress) g.drawString(font, "×" + Math.max(0, lines), bx + barW + 5, by + 3, 0xffe8c579);
         if (rage >= 0) { // rage gauge (only sent once the boss is low enough)
             int oy = y0 + 28;
             boolean full = rage >= 100;

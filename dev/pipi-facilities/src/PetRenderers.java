@@ -22,7 +22,7 @@ public final class PetRenderers {
   if(action==0&&pet.walkAnimation.speed(partial)>.015f)action=1;
   float walk=(float)Math.sin(time*.55f),cycle=(float)Math.sin(time*.28f),peck=Math.max(0,(float)Math.sin(time*.4f));
   pose.pushPose();pose.mulPose(Axis.YP.rotationDegrees(180-yaw));{float hv=net.minecraft.util.Mth.lerp(partial,pet.hoverO,pet.hover);if(hv>0)pose.translate(0,hv+(float)Math.sin(time*.12f)*.08f*hv,0);}float big=PipiPets.size(skin);float s=big*pet.getScale()*(pet.isShiny()?PipiPets.SHINY_SCALE:1f)*1.014f/16;pose.scale(s,s,s);
-  PetModels.Model bbModel=PetModels.get(skin);
+  PetModels.Model bbModel=PetModels.of(pet,skin);
   if(bbModel!=null){
    int drawAction=pet.isVehicle()?(action==1?5:4):action;   // 탑승 중: ride / ride_idle
    bbModel.draw(pet,time/20f,drawAction,pet.hurtTime>0,pose,buffers.getBuffer(RenderType.entityCutoutNoCull(bbModel.texture)),OverlayTexture.pack(0,pet.hurtTime>0),light);

@@ -355,6 +355,8 @@ final class WarpScreen extends ContainerScreen {
 
     /** 촌장의 집 on the town map (pipi_town, house centre 0 / -38; icon by dev/art/town/chief_house.mjs). */
     private static final ResourceLocation CHIEF_HOUSE = ResourceLocation.fromNamespaceAndPath("pipitravel", "textures/gui/chief_house.png");
+    private static final ResourceLocation CASINO = ResourceLocation.fromNamespaceAndPath("pipitravel", "textures/gui/casino.png");   // dev/art/town/casino.mjs
+    private static final double CASINO_X = 81.5, CASINO_Z = 54;
     private static final double CHIEF_X = .5, CHIEF_Z = -37.5;
 
     private static void house(GuiGraphics g, int cx, int cy, boolean owned, boolean hover) {
@@ -462,6 +464,13 @@ final class WarpScreen extends ContainerScreen {
                 g.blit(CHIEF_HOUSE, chiefAt[0] - 8, chiefAt[1] - 9 - (chiefHover ? 1 : 0), 0f, 0f, 16, 16, 16, 16);
                 com.mojang.blaze3d.systems.RenderSystem.disableBlend();
             }
+            int[] casinoAt = TOWN_WORLD.equals(mapWorld()) && mapMode() ? worldToMap(CASINO_X, CASINO_Z) : null;
+            boolean casinoHover = casinoAt != null && hover == null && houseHover == null && !dropdown && hit(x, y, casinoAt[0] - 9, casinoAt[1] - 10, 18, 18);
+            if (casinoAt != null) {
+                com.mojang.blaze3d.systems.RenderSystem.enableBlend();
+                g.blit(CASINO, casinoAt[0] - 8, casinoAt[1] - 9 - (casinoHover ? 1 : 0), 0f, 0f, 16, 16, 16, 16);
+                com.mojang.blaze3d.systems.RenderSystem.disableBlend();
+            }
             for (Wp w : here) {
                 int[] p = pos(here, w);
                 crystal(g, p[0], p[1], w.open, w.here, w == hover, w.id.equals(selected));
@@ -481,6 +490,14 @@ final class WarpScreen extends ContainerScreen {
                 int tw = font.width(tip) + 10;
                 int lx = Math.max(MAP_X + 6, Math.min(MAP_X + MAP_W - 6 - tw, chiefAt[0] - tw / 2));
                 int ty = Math.max(MAP_Y + 4, chiefAt[1] - 25);
+                g.fill(lx, ty, lx + tw, ty + 13, 0xdd101820);
+                g.drawCenteredString(font, tip, lx + tw / 2, ty + 3, GOLD);
+            }
+            if (casinoHover) {
+                String tip = "지하 도박장";
+                int tw = font.width(tip) + 10;
+                int lx = Math.max(MAP_X + 6, Math.min(MAP_X + MAP_W - 6 - tw, casinoAt[0] - tw / 2));
+                int ty = Math.max(MAP_Y + 4, casinoAt[1] - 25);
                 g.fill(lx, ty, lx + tw, ty + 13, 0xdd101820);
                 g.drawCenteredString(font, tip, lx + tw / 2, ty + 3, GOLD);
             }

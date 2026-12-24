@@ -35,7 +35,12 @@ final class CraftScreen extends ContainerScreen {
     private static final int TEXT = 0xffe6eef6, MUTED = 0xff9cb1c7, CYAN = 0xff7cceca;
     private static final java.util.regex.Pattern INGREDIENT = java.util.regex.Pattern.compile("(.+) (\\d+)/(\\d+)");
     private float scale, left, top;
-    private int recipe = -1, count = 1, recipeScroll;
+    private int recipe = -1, count = 1, wanted = -1;   // wanted = recipe of the whole list that waits for its page
+    /** The whole list, over all pages of the server's menu; a page fills its part when it is open. */
+    private ItemStack[] shelf = {};
+    private double scrollTo, scrolled;                  // rows; scrolled follows scrollTo
+    private boolean dragBar;
+    private long drawnAt;
     private boolean sliding, cancelSure;
     private long pendingUntil;
 
@@ -48,7 +53,7 @@ final class CraftScreen extends ContainerScreen {
         if (previous != null) {
             recipe = previous.recipe;
             count = previous.count;
-            recipeScroll = previous.recipeScroll;
+            wanted = previous.wanted; shelf = previous.shelf; scrollTo = previous.scrollTo; scrolled = previous.scrolled; dragBar = previous.dragBar; drawnAt = previous.drawnAt;
         }
     }
 
@@ -129,25 +134,27 @@ final class CraftScreen extends ContainerScreen {
         return new int[]{1, 1, 0};
     }
 
-    private int[] catalogPages() {
+    /** Open page (from 0), pages, recipes in all, recipes on a page; null while the menu is still empty. */
+    private int[] catalog() {
         var lines = lore(item(23));
-        if (!lines.isEmpty() && item(23).is(Items.BOOK)) {
-            String[] values = lines.getFirst().split(",");
-            if (values.length == 2) try { return new int[]{Integer.parseInt(values[0]), Integer.parseInt(values[1])}; }
-            catch (NumberFormatException ignored) {}
-        }
-        return new int[]{1, 1};
+        if (lines.size() < 3 || !item(23).is(Items.BOOK)) return null;
+        try { String[] page = lines.getFirst().split(","); return new int[]{Integer.parseInt(page[0]) - 1, Integer.parseInt(page[1]), Integer.parseInt(lines.get(1)), Math.max(1, Integer.parseInt(lines.get(2)))}; }
+        catch (NumberFormatException | ArrayIndexOutOfBoundsException broken) { return null; }
     }
-    private void catalogPage(int delta) {
-        int[] cat = catalogPages();
-        int next = cat[0] + delta;
-        if (next < 1 || next > cat[1]) return;
-        if (request()) {
-            recipe = -1;
-            recipeScroll = delta < 0 ? 999 : 0;   // going back lands on the end of the previous page
-            minecraft.getConnection().sendCommand("pipilife workstation catalog " + (next - 1));
-        }
+    /** Copies the open page into the whole list, fetches a page never seen, and opens the recipe that waited for its page. */
+    private void shelve() {
+        int[] cat = catalog();
+        if (cat == null) return;
+        if (shelf.length != cat[2]) { shelf = new ItemStack[cat[2]]; java.util.Arrays.fill(shelf, ItemStack.EMPTY); }
+        var here = availableRecipes();
+        for (int i = 0; i < here.size() && cat[0] * cat[3] + i < shelf.length; i++) shelf[cat[0] * cat[3] + i] = item(RECIPES[here.get(i)]);
+        if (wanted >= shelf.length) wanted = -1;
+        if (wanted >= 0) {
+            if (wanted / cat[3] != cat[0]) fetch(wanted / cat[3]);
+            else if (wanted % cat[3] < here.size()) { recipe = here.get(wanted % cat[3]); count = 1; wanted = -1; }
+        } else if (draggedPet < 0) for (int p = 0; p < cat[1]; p++) if (p * cat[3] < shelf.length && shelf[p * cat[3]].isEmpty() && p != cat[0]) { fetch(p); break; }
     }
+    private void fetch(int page) { if (request()) minecraft.getConnection().sendCommand("pipilife workstation catalog " + page); }
 
     private void drawLumber(GuiGraphics g, int x, int y) {
         String level = name(item(4));
@@ -277,32 +284,45 @@ final class CraftScreen extends ContainerScreen {
         return net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("pipitravel", "textures/gui/task_" + name + ".png");
     }
 
-    private int maxScroll() { return Math.max(0, (availableRecipes().size() + 1) / 2 - 4); }
+    private static final int ROW = 39, BAR_TOP = BODY_Y + 5, BAR_H = BODY_H - 10;
+    private int maxScroll() { return Math.max(0, (shelf.length + 1) / 2 - 4); }
+    private int thumb() { return Math.max(20, BAR_H * 4 / Math.max(4, (shelf.length + 1) / 2)); }
+    private void dragBar(double y) { scrollTo = Math.clamp((y - BAR_TOP - thumb() / 2.0) / (BAR_H - thumb()), 0, 1) * maxScroll(); }
+    /** Recipe of the whole list under the mouse, or -1. */
+    private int recipeAt(double x, double y) {
+        if (!hit(x, y, 205, BODY_Y + 1, 304, BODY_H - 2)) return -1;
+        for (int i = Math.max(0, (int) scrolled * 2); i < Math.min(shelf.length, (int) scrolled * 2 + 12); i++)
+            if (hit(x, y, 209 + i % 2 * 150, (int) Math.round(BODY_Y + 5 + (i / 2 - scrolled) * ROW), 146, 36)) return i;
+        return -1;
+    }
 
     private void drawRecipes(GuiGraphics g, int x, int y) {
-        var choices = availableRecipes();
-        int max = maxScroll(), at = Math.clamp(recipeScroll, 0, max);
-        for (int visible = 0; visible < 8; visible++) {
-            int index = at * 2 + visible;
-            if (index >= choices.size()) break;
-            int px = 209 + visible % 2 * 150, py = BODY_Y + 5 + visible / 2 * 39;
-            ItemStack option = item(RECIPES[choices.get(index)]);
-            boolean hover = hit(x, y, px, py, 146, 36);
-            panel(g, px, py, 146, 36, hover ? 0xff1d3347 : 0xff121f2d, hover ? CYAN : 0xff243648);
+        shelve();
+        int max = maxScroll();
+        long now = System.currentTimeMillis();
+        scrollTo = Math.clamp(scrollTo, 0, max);
+        scrolled += (scrollTo - scrolled) * (1 - Math.exp(-Math.min(100, now - drawnAt) / 55.0));
+        if (Math.abs(scrollTo - scrolled) < .01) scrolled = scrollTo;
+        drawnAt = now;
+        int over = dragBar ? -1 : recipeAt(x, y);
+        g.enableScissor((int) (left + 246 * scale), (int) Math.ceil(top + (BODY_Y + 1) * scale), (int) (left + 555 * scale), (int) (top + (BODY_Y + BODY_H - 1) * scale));
+        for (int i = Math.max(0, (int) scrolled * 2); i < Math.min(shelf.length, (int) scrolled * 2 + 12); i++) {
+            int px = 209 + i % 2 * 150, py = (int) Math.round(BODY_Y + 5 + (i / 2 - scrolled) * ROW);
+            ItemStack option = shelf[i];
+            panel(g, px, py, 146, 36, i == over ? 0xff1d3347 : 0xff121f2d, i == over || i == wanted ? CYAN : 0xff243648);
             panel(g, px + 3, py + 3, 30, 30, 0xff0b1520, 0xff3a5166);
+            if (option.isEmpty()) continue;
             icon(g, option, px + 7, py + 7, 1.4f);
             g.drawString(font, font.plainSubstrByWidth(name(option), 104), px + 39, py + 14, TEXT, false);
         }
-        int[] cat = catalogPages();
-        // one long bar over every catalog page, so the list scrolls as a single list
-        int steps = Math.max(1, cat[1] * (max + 1)), step = (cat[0] - 1) * (max + 1) + at;
-        if (steps > 1) {
-            g.fill(511, BODY_Y + 5, 513, BODY_Y + BODY_H - 5, 0xff24374a);
-            int size = Math.max(16, (BODY_H - 10) / steps), top = BODY_Y + 5 + (BODY_H - 10 - size) * step / (steps - 1);
-            g.fill(511, top, 513, top + size, CYAN);
+        g.disableScissor();
+        if (max > 0) {
+            int at = BAR_TOP + (int) Math.round((BAR_H - thumb()) * scrolled / max);
+            g.fill(510, BAR_TOP, 513, BAR_TOP + BAR_H, 0xff24374a);
+            g.fill(510, at, 513, at + thumb(), dragBar || hit(x, y, 507, BAR_TOP, 9, BAR_H) ? 0xffb8f0ec : CYAN);
         }
         g.drawCenteredString(font, "제작할 아이템을 선택해 주세요.", 361, 314, 0xffe39aa6);
-        g.drawCenteredString(font, "휠을 돌려 목록을 넘깁니다", 361, 328, 0xff6f859a);
+        if (max > 0) g.drawCenteredString(font, "휠을 돌리거나 막대를 끌어 목록을 넘깁니다", 361, 328, 0xff6f859a);
     }
 
     private void drawOrder(GuiGraphics g, int x, int y, ItemStack worker, boolean assigned) {
@@ -538,13 +558,9 @@ final class CraftScreen extends ContainerScreen {
             return true;
         }
         if (recipe < 0) {
-            var choices = availableRecipes();
-            int at = Math.clamp(recipeScroll, 0, maxScroll());
-            for (int visible = 0; visible < 8; visible++) {
-                int index = at * 2 + visible;
-                if (index >= choices.size()) break;
-                if (hit(x,y,209+visible%2*150,BODY_Y+5+visible/2*39,146,36)) { recipe = choices.get(index); count = 1; return true; }
-            }
+            if (maxScroll() > 0 && hit(x, y, 507, BAR_TOP, 9, BAR_H)) { dragBar = true; dragBar(y); return true; }
+            int picked = recipeAt(x, y);
+            if (picked >= 0 && !shelf[picked].isEmpty()) { wanted = picked; shelve(); }
             return true;
         }
         if (hit(x,y,212,BTN_Y,144,22)) { recipe = -1; return true; }
@@ -572,11 +588,12 @@ final class CraftScreen extends ContainerScreen {
     private void change(int amount) { count=Math.clamp(count+amount,1,MAX_BATCH); }
     private void slider(double x) { count=1+(int)Math.round(Math.clamp((x-BAR_X)/BAR_W,0,1)*(MAX_BATCH-1)); }
     @Override public boolean mouseDragged(double x,double y,int button,double dx,double dy) {
-        if (button==0 && sliding) slider(inputX((x-left)/scale));
+        if (button==0 && dragBar) dragBar((y-top)/scale);
+        else if (button==0 && sliding) slider(inputX((x-left)/scale));
         return true;
     }
     @Override public boolean mouseReleased(double x,double y,int button) {
-        sliding=false;
+        sliding=false; dragBar=false;
         if (button != 0 || draggedPet < 0) return true;
         int source=draggedPet;
         draggedPet=-1;
@@ -608,10 +625,7 @@ final class CraftScreen extends ContainerScreen {
         if (lumber || !item(34).isEmpty() || !hit(mx,my,205,BODY_Y,311,BODY_H)) return true;
         int step = (int)Math.signum(vertical);
         if (recipe >= 0) { change(step); return true; }
-        int max = maxScroll(), at = Math.clamp(recipeScroll, 0, max);
-        if (step < 0 && at >= max) catalogPage(1);
-        else if (step > 0 && at <= 0) catalogPage(-1);
-        else recipeScroll = Math.clamp(at - step, 0, max);
+        scrollTo = Math.clamp(Math.round(scrollTo) - step, 0, maxScroll());
         return true;
     }
     @Override public boolean keyPressed(int key,int scan,int mods) {

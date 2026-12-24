@@ -146,7 +146,7 @@ final class AhamkaraRift implements Listener {
             r.in.add(p.getUniqueId());
             r.rock.put(p.getUniqueId(), 0);
             SEALED.add(p.getUniqueId());
-            p.sendTitle("§d소원의 틈", "§f구슬이 터지기 전에 길 끝의 빛에 닿으세요", 5, 60, 15);
+            p.sendTitle("§d소원의 틈", "", 5, 60, 15);
             p.playSound(p.getLocation(), Sound.BLOCK_END_PORTAL_SPAWN, .5f, 1.5f);
         }
         if (r.in.isEmpty()) { run = null; return "이동하지 못했습니다."; }
@@ -342,7 +342,7 @@ final class AhamkaraRift implements Listener {
     private void burst(Run r) {
         int t = r.boom++;
         if (t == WAVE) for (Player p : alive(r)) {
-            p.sendTitle("§4전멸", "§7소원의 구슬이 터졌습니다", 0, 60, 20);
+            p.sendTitle("§4전멸", "", 0, 60, 20);
             r.w.spawnParticle(Particle.FLASH, p.getLocation().add(0, 1, 0), 1);
             p.playSound(p.getLocation(), Sound.ENTITY_WITHER_DEATH, .7f, .6f);
             p.setHealth(0);     // 무적과 보호막도 막지 못한다

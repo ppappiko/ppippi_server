@@ -11,6 +11,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.entity.ProjectileHitEvent;
@@ -29,7 +30,7 @@ import org.bukkit.util.Vector;
  * 세 번째 레이드 아함카라의 1관문 「갈라진 소원」 (dev/plans/ahamkara-raid.md).
  * 두 팀이 붉은 방과 푸른 방에 나뉜다. 한 방 창밖에는 용이, 다른 방에는 비늘 수문장이 있다.
  *   용의 방: 촉수가 바닥에 닿아 있을 때나 불을 뿜은 뒤 빛나는 입을 겨눠 때려 기절시킨다. 기절하면 깃의 눈 10개 중 2개가 켜진다.
- *   수문장의 방: 수문장을 쓰러뜨린 사람이 정수를 든다. 전망대 옆 기둥 위에 올라간 사람만 빛나는 문양이 보인다. 동료가 알려주면 정수를 든 사람이 그 문양에 방출(Q)해 정화한다. 정수를 든 동안 평타는 작은 레이저, 다른 스킬은 막힌다.
+ *   수문장의 방: 수문장이 쓰러지면 정수가 바닥에 떨어지고, 주운 사람이 든다. 전망대 옆 기둥 위에 올라간 사람만 빛나는 문양이 보인다. 동료가 알려주면 정수를 든 사람이 그 문양에 방출(Q)해 정화한다. 정수를 든 동안 평타는 작은 레이저, 다른 스킬은 막힌다.
  *   둘 다 끝나면 용과 수문장이 방을 바꾼다. 새로 용을 만난 팀은 용을 기절시키고, 옆 방이 알려준 눈 2개를 겨눠 맞힌다. 틀린 눈 = 전멸.
  *   이번에도 둘 다 끝나면 승강기로 2층에 올라가 한 번 더. 2층까지 끝나면 관문 통과.
  * 사람이 없는 방은 서버가 대신 진행한다 (혼자 테스트). 몬스터(AhamkaraMobs)는 두 방 모두에서 계속 나와 방해만 한다.
@@ -124,10 +125,12 @@ final class AhamkaraGate implements Listener {
         double[] sore = new double[0]; int diveT, lastT; boolean riftDone, toRift, gathered; final List<WardenFx.Piece> pus = new ArrayList<>(); double heart, heartMax; WardenFx.Piece heartFx;
         int[] shown = new int[0]; final Set<Integer> hit = new HashSet<>(); int autoD = -1, autoW = -1, swapT;
         // watcher room
+        WardenFx.Piece fallen; Location fallenAt; int fallenT;   // the essence on the floor, waiting for somebody to take it
         UUID captain, holder; int essence, target = -1, adds; boolean cleansed;
         final List<double[]> spots = new ArrayList<>(); final List<Integer> ids = new ArrayList<>(); final List<WardenFx.Piece> marks = new ArrayList<>(); WardenFx.Piece ref; int captainAt = -1;
         final Set<UUID> lifted = new HashSet<>();
-        int laserAt = -99, releaseAt = -99;
+        int laserAt = -99, releaseAt = -99; String essenceHud = "";
+        final List<LivingEntity> weak = new ArrayList<>(); int weakKind; final Map<UUID, int[]> weakHit = new HashMap<>();   // unseen bodies on the blue feeler (1) or the red mouth (2)
         int y() { return top() ? TOP : FLOORS[floor]; }
         boolean top() { return step == Step.TOP || step == Step.DIVE; }
         /** the whole party is one team (top, dive, the room after the rift, the heart) */
@@ -139,7 +142,7 @@ final class AhamkaraGate implements Listener {
         public List<Player> targets(AhamkaraMobs.Foe f) { return players(this, rooms[f.zone]); }
         public int party() { return rooms[0].team.size() + rooms[1].team.size(); }
         public double floor(AhamkaraMobs.Foe f) { return y() - 3; }
-        public void killed(AhamkaraMobs.Foe f, Player by) { if (f.e.getUniqueId().equals(captain)) captainDown(this, by); }
+        public void killed(AhamkaraMobs.Foe f, Player by) { if (f.e.getUniqueId().equals(captain)) captainDown(this, f.e.getLocation()); }
     }
 
     AhamkaraGate(PipiLife plugin, AhamkaraMap map, AhamkaraMobs mobs) {
@@ -156,7 +159,9 @@ final class AhamkaraGate implements Listener {
         c.addDefault(P + "release-reach", 3.0);
         c.addDefault(P + "slam-damage-pct", 55.0);      // 촉수 내려찍기 (최대 체력 비율)
         c.addDefault(P + "tentacle-wait-seconds", 6);   // 촉수를 들고 앞에 사람이 오기를 기다리는 시간
-        c.addDefault(P + "stun-hits-per-player", 5.0);  // 기절: 방 사람마다 자기 공격력으로 이만큼 맞힌 만큼의 피해
+        c.addDefault(P + "stun-hits-per-player", 6.0);  // 그로기: 기준 전투력 x 방 인원 x 이 값만큼 평타나 스킬 피해를 넣으면 걸린다
+        c.addDefault(P + "tentacle-reach", 14.0);      // 촉수가 사람을 알아보는 거리 (찍는 자리에서 방 안쪽으로)
+        c.addDefault(P + "tentacle-wide", 7.0);        // 그 옆 폭의 절반
         c.addDefault(P + "orb-seconds", 25);            // 검은 구체가 터지기까지
         c.addDefault(P2 + "ref-power", 400.0);           // 이 레이드의 기준 전투력(1인). 기믹 체력 = 기준 x 인원 x 배수 (0 = 들어온 파티의 실제 전투력)
         c.addDefault(P + "laser-attack-scale", 1.5);      // 정수 레이저 = 든 사람 공격력 x 이 값 (laser-damage 보다 작으면 laser-damage)
@@ -165,13 +170,13 @@ final class AhamkaraGate implements Listener {
         c.addDefault(P2 + "boss-hits-per-player", 300.0); // 보스 체력 = 파티 공격력 합 x 이 값
         c.addDefault(P2 + "orb-damage-scale", .25);      // 구체 타격이 보스에 주는 피해 (공격력 배율)
         c.addDefault(P2 + "pus-hits-per-player", 2.0);   // 고름 하나를 터뜨리는 데 파티 공격력 합 x 이 값
-        c.addDefault(P2 + "pus-pop-pct", 3.0);           // 고름 하나가 터질 때 보스 최대 체력 비율 피해 (15개 = 45%)
+        c.addDefault(P2 + "pus-pop-pct", 1.0);           // 고름 하나가 터질 때 보스 최대 체력 비율 피해 (15개 = 15%)
         c.addDefault(P2 + "dive-speed", .28);            // 낙하 속도 (블록/틱)
         c.addDefault(P2 + "dive-wait-seconds", 2);       // 마법진으로 옮겨진 뒤 용이 떨어지기 시작하기까지
         c.addDefault(P2 + "last-orb-seconds", 25);       // 소원의 틈 뒤 방: 구체가 터지기까지 (그 안에 남은 5%를 깎는다)
         c.addDefault(P2 + "last-orb-scale", 1.0);        // 그 방에서 구체 타격이 주는 피해 (공격력 배율)
         c.addDefault(P2 + "heart-hits-per-player", 20.0); // 입속 심장 체력 = 파티 공격력 합 x 이 값
-        c.addDefault(P + "near-sight", 1.8);            // 정수를 든 사람이 문양을 볼 수 있는 거리
+        c.addDefault(P + "near-sight", 3.0);            // 정수를 든 사람이 문양을 볼 수 있는 거리
         c.addDefault(P + "captain-again-seconds", 4);   // 정수를 잃으면 수문장이 다시 나오기까지
         current = this;
     }
@@ -184,11 +189,12 @@ final class AhamkaraGate implements Listener {
     static boolean in(Player p) { return IN.contains(p.getUniqueId()); }
     /** Holds the essence: it is the weapon now. No other weapon or skill works, only the laser (basic attack) and the release (Q). */
     static boolean holding(Player p) { return HOLDERS.contains(p.getUniqueId()); }
+    static void noCombatSwitch(Player p) { bar(p, "§b정수를 든 동안에는 전투 모드를 바꿀 수 없습니다"); }
     /** ClassSkills.cast: a skill key of someone with the essence. slot 5 = 평타. */
     static void essenceKey(Player p, int slot) {
         AhamkaraGate g = current;
         if (g == null || g.run == null) return;
-        if (slot == 5) g.laser(g.run, p); else bar(p, "§b정수를 든 동안에는 평타(레이저)와 Q(방출)만 쓸 수 있습니다");
+        if (slot == 5) g.laser(g.run, p); else bar(p, "§b정수를 든 동안에는 쓸 수 없습니다");
     }
 
     // ---- the essence item: it becomes the weapon, it stays locked in the hand and leaves only by the release (Q)
@@ -198,7 +204,7 @@ final class AhamkaraGate implements Listener {
         ItemStack it = new ItemStack(Material.HEART_OF_THE_SEA);
         ItemMeta m = it.getItemMeta();
         m.setDisplayName("§b소원의 정수");
-        m.setLore(List.of("§7평타: 작은 광역 레이저", "§7Q: 방출 (빛나는 문양에)", "§c틀린 문양에 방출하면 죽습니다", "§8방출하기 전에는 버릴 수도, 손에서 뗄 수도 없습니다"));
+        m.setLore(List.of("§7평타: 작은 광역 레이저", "§7Q: 방출 (기둥 아래와 같은 문양 옆에서)", "§c틀린 문양에 방출하면 죽습니다", "§8방출하기 전에는 버릴 수도, 손에서 뗄 수도 없습니다"));
         m.getPersistentDataContainer().set(ESSENCE, PersistentDataType.BYTE, (byte) 1);
         m.setEnchantmentGlintOverride(true);
         it.setItemMeta(m);
@@ -224,6 +230,8 @@ final class AhamkaraGate implements Listener {
         PlayerInventory inv = p.getInventory();
         for (int i = 0; i < inv.getSize(); i++) if (isEssence(inv.getItem(i))) inv.setItem(i, null);
         if (isEssence(p.getItemOnCursor())) p.setItemOnCursor(null);
+        int weapon = Armory.combatSlot(p);
+        if (weapon >= 0) p.getInventory().setHeldItemSlot(weapon);   // still in combat mode: the weapon comes back into the hand
         ItemStack back = STASH.remove(p.getUniqueId());
         if (back != null) for (ItemStack rest : inv.addItem(back).values()) p.getWorld().dropItemNaturally(p.getLocation(), rest);
     }
@@ -231,8 +239,9 @@ final class AhamkaraGate implements Listener {
     private void letGo(Run r) {
         if (r.holder == null) return;
         HOLDERS.remove(r.holder);
+        r.essenceHud = "";
         Player h = Bukkit.getPlayer(r.holder);
-        if (h != null) unhand(h);
+        if (h != null) { unhand(h); h.sendMessage("PIPI_ESSENCE:off"); }
         r.holder = null;
     }
     /** On top of the 정해진 기둥 (the pillar by the platform, top at floor+11, map.mjs room.perch): the only place the lit symbol
@@ -241,7 +250,10 @@ final class AhamkaraGate implements Listener {
         int bx = (int) Math.floor(l.getX()) * side, bz = (int) Math.floor(l.getZ());   // the 3x3 pillar blocks: x side*46..side*48, z 10..12
         return bx >= 46 && bx <= 48 && bz >= 10 && bz <= 12 && l.getY() > floor + 11.5 && l.getY() < floor + 16;
     }
-    boolean running() { return run != null; }
+    /** A dragon this server run made (one that backs off is still shown after the fight let go of it) or a weak spot of the running fight. */
+    boolean live(Entity e) { return DRAGONS.contains(e.getEntityId()) || weakSpot(run, e); }
+    private static final Set<Integer> DRAGONS = new HashSet<>();
+    private static boolean weakSpot(Run r, Entity e) { if (r != null) for (LivingEntity w : r.weak) if (w.getEntityId() == e.getEntityId()) return true; return false; }
 
     // ------------------------------------------------------------------ geometry (pure, checked by GateTest)
     /** Where a point of the dragon model is in the world: dragon at bx, by, bz with that yaw (Minecraft degrees). */
@@ -305,7 +317,7 @@ final class AhamkaraGate implements Listener {
             room.team.add(p.getUniqueId());
             IN.add(p.getUniqueId());
             p.setFallDistance(0);
-            p.sendTitle("§6갈라진 소원", room.name() + "§f · 옆 방과 말로 정보를 나누세요", 5, 60, 15);
+            p.sendTitle("§6갈라진 소원", room.name(), 5, 60, 15);
         }
         if (IN.isEmpty()) { run = null; return "이동하지 못했습니다."; }
         double sum = power(all(r));
@@ -332,7 +344,6 @@ final class AhamkaraGate implements Listener {
         r.fx.clear("lift");
         summonDragon(r);
         watcherRoom(r);
-        say(r, NAME + (r.floor + 1) + "층: 용은 " + r.dr().name() + "§f, 비늘 수문장은 " + r.wr().name() + "§f에 나타났습니다.");
     }
 
     private void finish(Run r, boolean won) {
@@ -341,12 +352,17 @@ final class AhamkaraGate implements Listener {
         mobs.clear(r);
         if (r.dragon != null) r.dragon.remove();
         letGo(r);
+        clearWeak(r);
         r.fx.clearAll();
         if (r.bar != null) r.bar.removeAll();
         for (Room room : r.rooms) { IN.removeAll(room.team); HOLDERS.removeAll(room.team); }
         r.done.accept(won);
     }
     void shutdown() { if (run != null) finish(run, false); }
+    boolean running() { return run != null; }
+    /** AhamkaraEntry: the whole party (the fallen stand up) when the heart run starts; null for tests. */
+    void regroup(java.util.function.UnaryOperator<List<Player>> f) { regroup = f; }
+    private java.util.function.UnaryOperator<List<Player>> regroup;
 
     private List<Player> players(Run r, Room room) {
         List<Player> out = new ArrayList<>();
@@ -362,6 +378,7 @@ final class AhamkaraGate implements Listener {
     private void tick(Run r) {
         r.fx.tick();
         r.t++;
+        weakSpots(r);
         if (r.step == Step.RIFT) return;   // AhamkaraRift has the players
         if (r.toRift) { r.toRift = false; goRift(r); return; }
         if (all(r).isEmpty()) { finish(r, false); return; }
@@ -384,7 +401,7 @@ final class AhamkaraGate implements Listener {
     }
 
     private void keepInRooms(Run r) {
-        if (r.step == Step.DIVE) { if (!r.gathered) for (Player p : all(r)) if (p.getLocation().getY() < TOP - 2) { p.teleport(topSpawn(r)); p.setFallDistance(0); bar(p, "§b마법진에 모두 모여야 내려갈 수 있습니다"); } return; }
+        if (r.step == Step.DIVE) { if (!r.gathered) for (Player p : all(r)) if (p.getLocation().getY() < TOP - 2) { p.teleport(topSpawn(r)); p.setFallDistance(0); bar(p, "§b아직 내려갈 수 없습니다"); } return; }
         if (r.step == Step.HEART) { for (Player p : all(r)) if (p.getLocation().getY() < 50) { p.teleport(new Location(r.w, MAW_IN[0], MAW_IN[1], MAW_IN[2], 0, 0)); p.setFallDistance(0); } return; }
         if (r.step == Step.LAST) {   // everybody in the red room
             Room room = r.rooms[0];
@@ -406,6 +423,7 @@ final class AhamkaraGate implements Listener {
     // ---- dragon
     private void summonDragon(Run r) {
         if (r.dragon != null) r.dragon.remove();
+        r.fx.clear("slam");
         removeOrb(r);
         int s = r.dr().side;
         r.bx = bossX(s); r.by = r.y() + 1; r.bz = .5; r.yaw = bossYaw(s);
@@ -444,31 +462,30 @@ final class AhamkaraGate implements Listener {
                 if (r.step == Step.ROUND2) { if (!r.eyesDone) startOrb(r, them); else r.ph = P_DONE; return; }
                 if (r.step == Step.LAST) { if (r.hp > 0) startOrb(r, them); return; }
                 if (r.step == Step.TOP && r.rounds >= ci2("rounds")) { r.shown = r.topEyes.stream().mapToInt(Integer::intValue).toArray(); startOrb(r, them); return; }
-                if (rnd.nextBoolean()) { r.tent = rnd.nextInt(2); play(r, RISE_R + r.tent, 20 * 60); r.ph = P_RISE; for (Player p : them) bar(p, "§e촉수가 올라옵니다! 앞에서 유인하고 찍기 전에 피하세요"); }
-                else { play(r, BLAST); r.ph = P_BLAST; for (Player p : them) { p.playSound(p.getLocation(), Sound.ENTITY_ENDER_DRAGON_GROWL, .8f, 1.3f); bar(p, "§9입이 파랗게 빛납니다 §7· 곧 불을 뿜습니다, 기둥 뒤로"); } }
+                if (rnd.nextBoolean()) { r.tent = rnd.nextInt(2); play(r, RISE_R + r.tent, 20 * 60); r.ph = P_RISE; }
+                else { play(r, BLAST); r.ph = P_BLAST; for (Player p : them) { p.playSound(p.getLocation(), Sound.ENTITY_ENDER_DRAGON_GROWL, .8f, 1.3f); } }
             }
             case P_RISE -> {
                 if (k < LENGTH.get(RISE_R)) return;
                 boolean lured = false;
-                for (Player p : them) lured |= inFront(r, p.getLocation(), r.tent == 1);
+                for (Player p : them) lured |= lures(r, p.getLocation(), r.tent == 1);
                 if (lured) {
                     play(r, SWAY_R + r.tent, SLAM + PIN + 4);
                     r.ph = P_SWAY;
                     double[] c = tentacleMid(r, r.tent == 1);
-                    r.fx.telegraph("", "disc", c[0], r.by, c[2], 0, 4.2, SLAM);
-                    for (Player p : them) bar(p, "§c촉수가 흔들립니다! 3초 뒤에 내려찍습니다");
+                    r.fx.telegraph("slam", "disc", c[0], r.by, c[2], 0, 4.2, SLAM);   // cleared when it hits: these pieces have no life of their own
+                    
                 } else if (k >= LENGTH.get(RISE_R) + ci("tentacle-wait-seconds") * 20) { play(r, LOWER_R + r.tent); r.ph = P_SETTLE; }
                 else if (k % 10 == 0) pulse(r, tentacleUp(r, r.tent == 1), 140, 140, 150, .9);
             }
             case P_SWAY -> {
-                if (k == SLAM) slam(r, them, r.tent == 1);
+                if (k == SLAM) { r.fx.clear("slam"); slam(r, them, r.tent == 1); }
                 if (k > SLAM && k <= SLAM + PIN && k % 3 == 0) for (double[] m : WHIP) pulse(r, dragonPoint(r, m, r.tent == 1), 60, 150, 255, 1.6);
                 if (k >= SLAM + PIN) { play(r, LIFT_R + r.tent); r.ph = P_SETTLE; }
             }
             case P_BLAST -> {
                 if (k <= CHARGE_B && k % 2 == 0) pulse(r, dragonPoint(r, MAW_UP, false), 60, 150, 255, 2.2);
                 if (k >= FIRE_A && k <= FIRE_B && k % 5 == 0) fire(r, them);
-                if (k == FIRE_B + 1) for (Player p : them) bar(p, "§c입이 빨갛게 빛납니다! 지금 입을 공격하세요 (3초)");
                 if (k > FIRE_B && k <= RED_B && k % 2 == 0) pulse(r, dragonPoint(r, MAW_WEAK, false), 255, 40, 30, 2.4);
                 if (k >= LENGTH.get(BLAST)) rest(r, 60);
             }
@@ -498,6 +515,68 @@ final class AhamkaraGate implements Listener {
     /** standing where the feeler would come down = "in front of it" */
     private boolean inFront(Run r, Location l, boolean left) { double[] c = tentacleMid(r, left); return Math.hypot(l.getX() - c[0], l.getZ() - c[2]) <= 4.2 && l.getY() < r.by + 3; }
 
+    /** Near enough to bring the feeler down: a lane from the place it hits into the room (user 2026-12-23; the place it hits is the same). */
+    private boolean lures(Run r, Location l, boolean left) { return inFront(r, l, left) || l.getY() < r.by + 3 && lane(l.getX(), l.getZ(), r.bx, r.bz, r.yaw, left, cd("tentacle-reach"), cd("tentacle-wide")); }
+    static boolean lane(double x, double z, double bx, double bz, float yaw, boolean left, double reach, double wide) {
+        double[] a = world(WHIP[0], bx, 0, bz, yaw, left), b = world(WHIP[2], bx, 0, bz, yaw, left), o = world(new double[]{0, 0, 0}, bx, 0, bz, yaw, false), f = world(new double[]{0, 0, -1}, bx, 0, bz, yaw, false);
+        double fx = f[0] - o[0], fz = f[2] - o[2], dx = x - (a[0] + b[0]) / 2, dz = z - (a[2] + b[2]) / 2, ahead = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx);
+        return ahead > -2 && ahead <= reach && side <= wide;
+    }
+
+    // ---- the weak spots: unseen bodies that basic attacks and skills hit like any foe (user 2026-12-23: no aiming with the crosshair)
+    private void weakSpots(Run r) {
+        int k = r.animT, want = 0;
+        if (r.dragon != null && (r.step == Step.ROUND1 || r.step == Step.TOP) && !r.revealed && !r.eyesDone) {
+            if (r.ph == P_SWAY && k >= SLAM && k <= SLAM + PIN) want = 1;
+            else if (r.ph == P_BLAST && k > FIRE_B && k <= RED_B) want = 2;
+        }
+        if (want == r.weakKind) return;
+        clearWeak(r);
+        r.weakKind = want;
+        if (want == 1) for (double[] m : WHIP) weakBody(r, dragonPoint(r, new double[]{m[0], 0, m[2]}, r.tent == 1), 6);
+        if (want == 2) {
+            weakBody(r, dragonPoint(r, new double[]{MAW_WEAK[0], MAW_WEAK[1] - 2.3, MAW_WEAK[2]}, false), 9);
+            for (int i = 0; i < 2; i++) weakBody(r, dragonPoint(r, new double[]{0, 3.1 * i, -9.5}, false), 6);   // below the mouth, for swords
+        }
+    }
+    private void weakBody(Run r, double[] q, int size) {
+        r.weak.add(r.w.spawn(new Location(r.w, q[0], q[1], q[2]), Slime.class, e -> {
+            e.setSize(size);
+            e.setAI(false);
+            e.setGravity(false);
+            e.setSilent(true);
+            e.setInvisible(true);
+            e.setCollidable(false);
+            e.setPersistent(false);
+            e.setRemoveWhenFarAway(false);
+            e.addScoreboardTag(TAG);
+        }));
+    }
+    private void clearWeak(Run r) { for (LivingEntity e : r.weak) e.remove(); r.weak.clear(); r.weakHit.clear(); r.weakKind = 0; }
+
+    /** Damage of a basic attack or skill on a weak spot fills the stagger. */
+    private void weakDamage(Run r, Player p, LivingEntity e, double dmg) {
+        if (!r.one() && !r.dr().team.contains(p.getUniqueId()) || r.revealed || r.eyesDone) return;
+        int[] last = r.weakHit.get(p.getUniqueId());
+        if (last != null && last[0] == r.t && last[1] != e.getEntityId()) return;   // one wide skill over several bodies counts once
+        r.weakHit.put(p.getUniqueId(), new int[]{r.t, e.getEntityId()});
+        r.stun += dmg;
+        mobs.number(e, dmg);
+        Location c = e.getLocation().add(0, e.getHeight() / 2, 0);
+        r.w.spawnParticle(Particle.CRIT, c, 12, .5, .5, .5, .3, null, true);
+        p.playSound(p.getLocation(), Sound.ENTITY_PLAYER_ATTACK_CRIT, .8f, 1.2f);
+        if (r.stun >= stunNeed(r)) stagger(r);
+    }
+    private void stagger(Run r) {
+        r.stun = 0;
+        play(r, STAGGER);
+        r.ph = P_STAGGER;
+        r.w.playSound(r.dragon.getLocation(), Sound.ENTITY_ENDER_DRAGON_HURT, 2f, .5f);
+        r.shown = r.top() ? pickNew(rnd, r.topEyes) : pickEyes(rnd);
+        r.revealed = true;
+        if (r.top()) for (int e : r.shown) r.topEyes.add(e);
+    }
+
     private void slam(Run r, List<Player> them, boolean left) {
         double dmg = cd("slam-damage-pct") / 100;
         for (double[] m : WHIP) { double[] q = dragonPoint(r, m, left); r.fx.crater("rage", q[0], r.by, q[2], 2.2, PIN); }
@@ -508,7 +587,6 @@ final class AhamkaraGate implements Listener {
             boolean near = inFront(r, l, left);
             for (double[] m : WHIP) { double[] q = dragonPoint(r, m, left); if (Math.hypot(l.getX() - q[0], l.getZ() - q[2]) < 2.6 && l.getY() < r.by + 3) near = true; }
             if (near) { hurt(p, dmg); Vector out = new Vector(l.getX() - r.bx, 0, l.getZ() - r.bz); if (out.lengthSquared() < .01) out = new Vector(0, 0, -1); p.setVelocity(out.normalize().setY(.5).multiply(.9)); }
-            else bar(p, "§9촉수가 바닥에 박혔습니다! 푸르게 빛나는 촉수를 공격하세요 (5초)");
         }
     }
 
@@ -533,7 +611,7 @@ final class AhamkaraGate implements Listener {
         play(r, ORB, LENGTH.get(ORB) + orbTicks(r) + 40);
         r.ph = P_ORB;
         r.hit.clear();
-        for (Player p : them) { p.sendTitle("§5검은 구체", r.step == Step.LAST ? "§f구체가 터지기 전에 구체를 때려 남은 체력을 깎으세요" : r.top() ? "§f기억한 눈 " + r.shown.length + "개를 한 대씩 맞히세요" : "§f옆 방이 알려준 눈 2개를 한 대씩 맞히세요", 0, 60, 10); p.playSound(p.getLocation(), Sound.ENTITY_WARDEN_SONIC_CHARGE, 1.2f, .5f); }
+        for (Player p : them) { p.playSound(p.getLocation(), Sound.ENTITY_WARDEN_SONIC_CHARGE, 1.2f, .5f); }
     }
     private int orbTicks(Run r) { return (r.step == Step.LAST ? ci2("last-orb-seconds") : r.top() ? ci2("orb-seconds") : ci("orb-seconds")) * 20; }
     private double orbSize(Run r, int k) { int open = LENGTH.get(ORB), all = Math.max(1, orbTicks(r)); return 1.2 + 4.8 * Math.max(0, Math.min(1, (k - open) / (double) all)); }
@@ -560,7 +638,7 @@ final class AhamkaraGate implements Listener {
     /** the hit of one aimed attack: the player's own 공격력 */
     private static double attack(Player p) { try { return Math.max(1, CombatStats.stats(p).attackBonus()); } catch (RuntimeException ex) { return 10; } }
 
-    /** An aimed hit by p (look ray or projectile): the blue feeler / red mouth fill the stagger, in the orb phase the eyes or the orb. */
+    /** An aimed hit by p (look ray or projectile): in the orb phase the eyes or the orb. The stagger is filled by real damage (weakDamage). */
     private void aimed(Run r, Player p, double[] eye, double[] dir) {
         if (r.step == Step.HEART) { heartHit(r, p, eye, dir); return; }
         if (r.dragon == null || r.step != Step.ROUND1 && r.step != Step.ROUND2 && !r.one() || !r.one() && !r.dr().team.contains(p.getUniqueId())) return;
@@ -589,28 +667,8 @@ final class AhamkaraGate implements Listener {
             eyeHit(r, p, best);
             return;
         }
-        if (r.step != Step.ROUND1 && r.step != Step.TOP || r.revealed || r.eyesDone) return;
-        boolean weak = false;
-        double[] q = null;
-        if (r.ph == P_SWAY && k > SLAM && k <= SLAM + PIN) for (double[] m : WHIP) if (aim(eye, dir, dragonPoint(r, m, r.tent == 1), R_WHIP, 64) >= 0) { weak = true; q = dragonPoint(r, m, r.tent == 1); }
-        if (r.ph == P_BLAST && k > FIRE_B && k <= RED_B && aim(eye, dir, dragonPoint(r, MAW_WEAK, false), R_MAW, 64) >= 0) { weak = true; q = dragonPoint(r, MAW_WEAK, false); }
-        if (!weak) return;
-        r.cool.put(p.getUniqueId(), r.t);
-        r.stun += attack(p);
-        r.w.spawnParticle(Particle.CRIT, q[0], q[1], q[2], 12, .5, .5, .5, .3, null, true);
-        p.playSound(p.getLocation(), Sound.ENTITY_PLAYER_ATTACK_CRIT, .8f, 1.2f);
-        if (r.stun >= stunNeed(r)) {
-            r.stun = 0;
-            play(r, STAGGER);
-            r.ph = P_STAGGER;
-            r.w.playSound(r.dragon.getLocation(), Sound.ENTITY_ENDER_DRAGON_HURT, 2f, .5f);
-            r.shown = r.top() ? pickNew(rnd, r.topEyes) : pickEyes(rnd);
-            r.revealed = true;
-            if (r.top()) for (int e : r.shown) r.topEyes.add(e);
-            for (Player q2 : crew(r)) q2.sendTitle("§e그로기 " + (r.top() ? (r.rounds + 1) + "/" + ci2("rounds") : ""), r.top() ? "§f켜진 눈 2개를 기억하세요 (마지막에 모두 맞힙니다)" : "§f켜진 눈 2개를 기억해 옆 방에 알려주세요", 0, 50, 10);
-        }
     }
-    /** the stagger: everybody in the room hitting stun-hits-per-player times with their own 공격력 */
+    /** the stagger: ref-power x people in the room x stun-hits-per-player of real damage */
     private double stunNeed(Run r) { return Math.max(1, power(crew(r)) * cd("stun-hits-per-player")); }
     /** the health of every gimmick is set for the planned 전투력 (상태창 공격력) per person, not for the party that came: weaker parties need more hits */
     private double power(List<Player> them) { double ref = cd2("ref-power"); if (ref > 0) return ref * Math.max(1, them.size()); double s = 0; for (Player p : them) s += attack(p); return s; }
@@ -623,7 +681,6 @@ final class AhamkaraGate implements Listener {
         if (!r.hit.add(e)) return;
         r.fx.boom("rage", q[0], q[1], q[2], 3);
         r.w.playSound(new Location(r.w, q[0], q[1], q[2]), Sound.BLOCK_GLASS_BREAK, 2f, .6f);
-        say(r, NAME + "§d" + EYE_NAMES[e] + "§f 눈을 맞혔습니다. (" + r.hit.size() + "/" + r.shown.length + ")");
         int m = (1 << EYES.length) - 1;
         for (int h : r.hit) m &= ~(1 << h);
         eyesLit(r, m);
@@ -634,17 +691,17 @@ final class AhamkaraGate implements Listener {
             play(r, STAGGER);
             r.ph = P_STAGGER;
             r.w.playSound(r.dragon.getLocation(), Sound.ENTITY_ENDER_DRAGON_HURT, 2f, .5f);
-            say(r, NAME + "§a용이 그로기에 걸려 물러납니다. §7(구체에 준 피해 " + (long) r.dealt + ")");
+            say(r, NAME + "§a용이 물러납니다.");
         }
     }
 
     private void wipe(Run r, String why) {
-        for (Player p : all(r)) { p.sendTitle("§4전멸", "§7" + why, 0, 60, 20); p.setHealth(0); }
+        for (Player p : all(r)) { p.sendTitle("§4전멸", "", 0, 60, 20); p.setHealth(0); }
         finish(r, false);
     }
 
     // ---- the watcher room (user 2026-12-22)
-    // The captain's killer gets the essence. Only they see one symbol at the foot of the 정해진 기둥 and tell the others which it is.
+    // The captain drops the essence and whoever takes it holds it. Only they see one symbol at the foot of the 정해진 기둥 and tell the others which it is.
     // Whoever climbs the pillar sees the symbols scattered over the floor (random places, the told one is there once) and says where
     // it lies. The holder walks there (a symbol shows to them only within near-sight) and releases with Q. The essence is used up
     // by the release: the right symbol cleanses, a wrong one kills the holder, nothing near wastes it. Lost essence = a new captain.
@@ -667,7 +724,13 @@ final class AhamkaraGate implements Listener {
         if (r.captain == null) Bukkit.getScheduler().runTaskLater(plugin, () -> { if (run == r && !r.cleansed && r.holder == null) captainDown(r, null); }, 1);   // no PipiFacilities on the server: straight to the essence
     }
 
+    private void clearFallen(Run r) {
+        if (r.fallen != null && r.fallen.d.isValid()) r.fallen.d.remove();
+        r.fx.clear("fallen");
+        r.fallen = null; r.fallenAt = null;
+    }
     private void clearSymbols(Run r) {
+        clearFallen(r);
         for (WardenFx.Piece q : r.marks) if (q.d.isValid()) q.d.remove();
         if (r.ref != null && r.ref.d.isValid()) r.ref.d.remove();
         r.marks.clear(); r.spots.clear(); r.ids.clear(); r.ref = null; r.target = -1;
@@ -685,20 +748,40 @@ final class AhamkaraGate implements Listener {
         for (int i = 0; i < spots.size(); i++) {
             double[] s = spots.get(i);
             r.spots.add(s); r.ids.add(deck.get(i));
-            r.marks.add(r.fx.add("sym", "sym_" + SYMBOLS[deck.get(i)] + "_dim", s[0], s[1], s[2], 0, 1.0, 0).billboard());
+            WardenFx.Piece q = r.fx.add("sym", "sym_" + SYMBOLS[deck.get(i)] + "_dim", s[0], s[1] + .3, s[2], 0, 1.4, 0).billboard();
+            q.d.setVisibleByDefault(false);      // sight() shows it to those who may see it
+            r.marks.add(q);
         }
         r.target = r.ids.isEmpty() ? -1 : r.ids.get(rnd.nextInt(r.ids.size()));
         if (r.target >= 0) r.ref = r.fx.add("sym", "sym_" + SYMBOLS[r.target] + "_lit", w.side * 45 + .5, F + 2.3, 11.5, 0, 1.1, 0).billboard();   // at the foot of the pillar
         sight(r);
     }
 
-    private void captainDown(Run r, Player by) {
+    /** The captain fell: its essence drops to the floor. Whoever walks into it has it (사용자 지시 2026-12-22). at = null: where the captain stands. */
+    private void captainDown(Run r, Location at) {
         r.captain = null;
         Room w = r.wr();
-        if (by == null || !w.team.contains(by.getUniqueId())) { List<Player> l = players(r, w); if (l.isEmpty()) return; by = l.get(rnd.nextInt(l.size())); }
-        layout(r);
+        Location home = new Location(r.w, w.side * 42 + .5, r.y() + 1, -2.5);
+        if (at == null) at = home;
+        at = at.clone();
+        while (at.getY() > r.y() + .5 && at.clone().add(0, -.1, 0).getBlock().isPassable()) at.add(0, -.5, 0);
+        if (at.getY() < r.y() + .5 || !at.getBlock().isPassable()) at = home;   // over the shaft or inside a wall: nobody could reach it
+        clearFallen(r);
+        r.fallenAt = at;
+        r.fallenT = r.t;
+        r.fallen = r.fx.add("fallen", "hrun_flash", at.getX(), at.getY() + 1, at.getZ(), 0, .9, 0).spin(4);
+        r.fallen.d.setItemStack(essenceItem());
+        r.fx.add("fallen", "wish_beam", at.getX(), at.getY(), at.getZ(), 0, .35, 8, .35, 0);
+        AhamkaraMobs.flash(r.fx, at, 1, 5, 16);
+        r.w.playSound(at, Sound.BLOCK_AMETHYST_BLOCK_RESONATE, 1.6f, .8f);
+    }
+
+    /** Somebody took the essence from the floor. */
+    private void taken(Run r, Player by) {
+        Room w = r.wr();
+        layout(r);     // takes the fallen one away as well
         give(r, by);
-        for (Player p : players(r, w)) p.sendTitle("§b정수", p == by ? "§f기둥 아래의 문양을 알려주세요. 평타 = 레이저, Q = 방출(한 번)" : "§f기둥 위에 올라가 " + by.getName() + " 님이 말한 문양의 위치를 알려주세요", 0, 80, 10);
+        say(r, NAME + "§b" + by.getName() + "§f 님이 정수를 주웠습니다.");
     }
 
     private void give(Run r, Player p) {
@@ -709,20 +792,22 @@ final class AhamkaraGate implements Listener {
         r.essence = ci("essence-seconds") * 20;
         p.playSound(p.getLocation(), Sound.BLOCK_BEACON_POWER_SELECT, 1f, 1.4f);
         sight(r);
-        if (players(r, r.wr()).size() <= 1)   // alone in the room: nobody can climb the pillar for them
-            p.sendMessage(NAME + "§7[혼자] 기둥 위에서 봐 줄 동료가 없습니다. 바닥을 돌아다니며 가까이 가서 문양을 찾으세요.");
+        if (r.solo) p.sendMessage(NAME + "§7[혼자 테스트] 기둥 위의 동료가 없어서 바닥의 문양 15개를 모두 보여 줍니다. 기둥 아래와 같은 문양 옆에서 Q로 방출하세요.");
+        else if (players(r, r.wr()).size() <= 1)   // alone in the room: nobody can climb the pillar for them
+            { }
     }
 
     /** The essence is gone without a cleanse (wasted, the holder died or left): a new captain comes, then a new layout. */
     private void lost(Run r, String why) {
         letGo(r);
         clearSymbols(r);
-        say(r, NAME + "§c" + why + " §7잠시 후 비늘 수문장이 다시 나타납니다.");
+        say(r, NAME + "§c" + why);
         r.captainAt = r.t + ci("captain-again-seconds") * 20;
     }
 
     /** Who sees what: those on top of the 정해진 기둥 see every symbol on the floor; the holder sees only the one at the foot of the
-     *  pillar and any symbol within near-sight; everyone else sees none of them, not even where they are. */
+     *  pillar and any symbol within near-sight (= release-reach: whatever Q would hit can be seen); everyone else sees none of them,
+     *  not even where they are. Solo test: there is no friend on the pillar, so the holder sees them all. */
     private void sight(Run r) {
         if (r.cleansed) return;
         Room w = r.wr();
@@ -732,7 +817,7 @@ final class AhamkaraGate implements Listener {
             Location l = p.getLocation();
             for (int i = 0; i < r.marks.size(); i++) {
                 double[] s = r.spots.get(i);
-                boolean sees = up || holder && Math.hypot(l.getX() - s[0], l.getZ() - s[2]) <= near && Math.abs(l.getY() - s[1]) < 3;
+                boolean sees = up || holder && r.solo || holder && Math.hypot(l.getX() - s[0], l.getZ() - s[2]) <= near && Math.abs(l.getY() - s[1]) < 3;
                 if (sees) p.showEntity(plugin, r.marks.get(i).d); else p.hideEntity(plugin, r.marks.get(i).d);
             }
             if (r.ref != null) { if (holder) p.showEntity(plugin, r.ref.d); else p.hideEntity(plugin, r.ref.d); }
@@ -745,6 +830,22 @@ final class AhamkaraGate implements Listener {
         List<Player> them = players(r, r.wr());
         if (them.isEmpty()) { if (r.t >= r.autoW) cleanse(r, null); return; }
         if (r.captainAt >= 0 && r.t >= r.captainAt) spawnCaptain(r);
+        if (r.captain != null && mobs.of(r).stream().noneMatch(f -> f.e.getUniqueId().equals(r.captain))) {   // it fell out of the room: a new one
+            r.captain = null;
+            r.captainAt = r.t + ci("captain-again-seconds") * 20;
+        }
+        if (r.fallenAt != null && r.holder == null) {
+            if (r.t % 10 == 0) r.w.spawnParticle(Particle.SOUL_FIRE_FLAME, r.fallenAt.clone().add(0, 1, 0), 4, .3, .4, .3, .01, null, true);
+            if (r.t - r.fallenT < 20) return;     // a moment to see it drop
+            Player first = null; double best = 1.6;
+            for (Player p : them) {
+                Location l = p.getLocation();
+                double q = Math.hypot(l.getX() - r.fallenAt.getX(), l.getZ() - r.fallenAt.getZ());
+                if (q <= best && Math.abs(l.getY() - r.fallenAt.getY()) < 2) { best = q; first = p; }
+            }
+            if (first != null) taken(r, first);
+            return;
+        }
         if (r.holder == null) return;
         Player h = Bukkit.getPlayer(r.holder);
         if (h == null || h.isDead() || !them.contains(h)) { lost(r, "정수를 든 사람이 쓰러져 정수가 사라졌습니다."); return; }
@@ -756,9 +857,10 @@ final class AhamkaraGate implements Listener {
 
     private void cleanse(Run r, Player by) {
         r.cleansed = true;
+        clearFallen(r);
         if (by != null) {
             int n = r.stacks.merge(by.getUniqueId(), 1, Integer::sum);
-            say(r, NAME + "§b" + by.getName() + "§f 님이 §e" + SYMBOL_NAMES[r.target] + "§f 문양을 정화했습니다. (정수 " + n + "중첩)");
+            say(r, NAME + "§b" + by.getName() + "§f 님이 문양을 정화했습니다.");
         } else if (!r.wr().team.isEmpty() || r.solo) say(r, NAME + "§7[서버 진행] " + r.wr().name() + "§7의 문양이 정화되었습니다.");
         letGo(r);
         int hit = r.ids.indexOf(r.target);
@@ -804,8 +906,8 @@ final class AhamkaraGate implements Listener {
         r.w.playSound(e, Sound.ENTITY_BREEZE_WIND_BURST, 1f, 1.3f);
         if (best < 0) {
             r.w.spawnParticle(Particle.SOUL_FIRE_FLAME, l.clone().add(0, 1, 0), 30, .6, .4, .6, .02, null, true);
-            p.sendTitle("§7정수가 흩어졌습니다", "§7근처에 문양이 없습니다", 0, 40, 10);
-            lost(r, p.getName() + " 님이 문양이 없는 곳에 방출했습니다.");
+            p.sendTitle("§7정수가 흩어졌습니다", "", 0, 40, 10);
+            lost(r, "정수가 흩어졌습니다.");
             return;
         }
         double[] at = r.spots.get(best);
@@ -820,8 +922,8 @@ final class AhamkaraGate implements Listener {
         } else {
             r.fx.boom("rage", at[0], at[1], at[2], 1.6);
             p.playSound(p.getLocation(), Sound.BLOCK_ANVIL_LAND, .8f, .6f);
-            p.sendTitle("§4틀린 문양", "§7" + SYMBOL_NAMES[id], 0, 40, 10);
-            lost(r, p.getName() + " 님이 틀린 문양(" + SYMBOL_NAMES[id] + ")에 방출했습니다.");
+            p.sendTitle("§7정수가 흩어졌습니다", "", 0, 40, 10);
+            lost(r, "정수가 흩어졌습니다.");
             p.setHealth(0);
         }
     }
@@ -840,7 +942,6 @@ final class AhamkaraGate implements Listener {
             watcherRoom(r);
             r.step = Step.ROUND2;
             r.hit.clear();
-            say(r, NAME + "용이 " + r.dr().name() + "§f으로, 비늘 수문장이 " + r.wr().name() + "§f으로 옮겨갔습니다.");
             if (players(r, r.rooms[1 - r.d]).isEmpty() || r.solo) {   // the room that saw the eyes was the server's: tell the eyes
                 List<String> n = new ArrayList<>();
                 for (int e : r.shown) n.add(EYE_NAMES[e]);
@@ -864,7 +965,7 @@ final class AhamkaraGate implements Listener {
         for (AhamkaraMobs.Foe f : mobs.of(r)) mobs.remove(f);
         r.fx.clear("sym");
         for (Room room : r.rooms) { Location l = liftOf(r, room, r.y()); r.fx.add("lift", "wish_beam", l.getX(), l.getY() - 1, l.getZ(), 0, 1.4, 10, 1.4, 0); }
-        for (Player p : all(r)) { p.sendTitle("§a" + (r.floor + 1) + "층 통과", "§f승강기 빛기둥에 들어가세요", 5, 50, 10); p.playSound(p.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, .7f, 1.2f); }
+        for (Player p : all(r)) { p.sendTitle("§a" + (r.floor + 1) + "층 통과", "", 5, 50, 10); p.playSound(p.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, .7f, 1.2f); }
     }
 
     private void liftTick(Run r) {
@@ -909,7 +1010,7 @@ final class AhamkaraGate implements Listener {
         r.ph = P_APPEAR;
         r.stun = 0;
         for (Player p : all(r)) {
-            p.sendTitle("§62관문 「소원을 삼킨 용」", "§f모두 모였습니다 · 눈 " + ci2("rounds") * 2 + "개를 기억하세요", 5, 70, 15);
+            p.sendTitle("§62관문 「소원을 삼킨 용」", "", 5, 70, 15);
             p.playSound(p.getLocation(), Sound.ENTITY_ENDER_DRAGON_GROWL, 1.2f, .5f);
         }
     }
@@ -947,7 +1048,7 @@ final class AhamkaraGate implements Listener {
         r.fx.add("circle", "tele_disc", CIRCLE[0], TOP + 1.05, CIRCLE[2], 0, R_CIRCLE, 0);
         r.fx.add("circle", "wish_beam", CIRCLE[0], TOP + 1, CIRCLE[2], 0, 1.2, 5, 1.2, 0);
         for (Player p : all(r)) {
-            p.sendTitle("§b마법진이 열렸습니다", "§f모두 마법진에 모이면 우물 속 용에게 옮겨집니다", 0, 60, 10);
+            p.sendTitle("§b마법진이 열렸습니다", "", 0, 60, 10);
             p.playSound(p.getLocation(), Sound.BLOCK_END_PORTAL_FRAME_FILL, 1.2f, .7f);
         }
     }
@@ -971,7 +1072,6 @@ final class AhamkaraGate implements Listener {
             Location l = new Location(r.w, .5 + Math.cos(a) * 10, r.by + 12, .5 + Math.sin(a) * 10);
             l.setDirection(new Vector(-Math.cos(a), -.5, -Math.sin(a)));
             p.teleport(l); p.setFallDistance(0);
-            p.sendTitle("§6고름을 터뜨리세요", "§f떨어지면서 용 몸의 빛나는 고름 " + PUS.length + "개", 0, 50, 10);
             p.playSound(p.getLocation(), Sound.ENTITY_ENDERMAN_TELEPORT, 1f, .8f);
         }
     }
@@ -1018,8 +1118,8 @@ final class AhamkaraGate implements Listener {
         r.fx.boom("rage", q[0], q[1], q[2], 3);
         r.w.playSound(new Location(r.w, q[0], q[1], q[2]), Sound.BLOCK_SLIME_BLOCK_BREAK, 1.6f, .6f);
         int left = 0; for (double s : r.sore) if (s > 0) left++;
-        say(r, NAME + "§6고름§f을 터뜨렸습니다. (" + (PUS.length - left) + "/" + PUS.length + ")");
-        damageBoss(r, r.max * cd2("pus-pop-pct") / 100);   // the damage is in the lumps: 3 % each
+        damageBoss(r, r.max * cd2("pus-pop-pct") / 100);   // the damage is in the lumps: 1 % each
+        say(r, NAME + "§6고름§f을 터뜨렸습니다. (" + (PUS.length - left) + "/" + PUS.length + ") §7· 아함카라 §c" + pctLeft(r) + "%");
     }
 
     private void endDive(Run r) {
@@ -1028,7 +1128,7 @@ final class AhamkaraGate implements Listener {
         r.fx.clear("lift");
         if (AhamkaraRift.opens(r.hp, r.max, riftPct(), r.riftDone)) { goRift(r); return; }
         r.loop++;
-        say(r, NAME + "아함카라 " + pctLeft(r) + "% · 용이 다시 탑을 오릅니다. §f각자 방으로 돌아가 1층부터 다시 합니다.");
+        say(r, NAME + "아함카라 " + pctLeft(r) + "% · 용이 다시 탑을 오릅니다.");
         r.step = Step.ROUND1;
         r.floor = 0;
         for (Room room : r.rooms) for (Player p : players(r, room)) { p.teleport(spawnOf(r, room)); p.setFallDistance(0); }
@@ -1059,7 +1159,7 @@ final class AhamkaraGate implements Listener {
     private void afterRift(Run r, boolean won) {
         if (run != r) return;
         if (!won) {
-            for (Player p : all(r)) p.sendTitle("§4전멸", "§7소원의 틈에서 구슬을 얻지 못했습니다", 0, 60, 20);
+            for (Player p : all(r)) p.sendTitle("§4전멸", "", 0, 60, 20);
             finish(r, false);
             return;
         }
@@ -1083,7 +1183,7 @@ final class AhamkaraGate implements Listener {
             Player p = party.get(i);
             if (p.isInsideVehicle()) p.leaveVehicle();
             p.teleport(spawnOf(r, room).add(0, 0, (i - (party.size() - 1) / 2.0) * 2)); p.setFallDistance(0);
-            p.sendTitle("§6" + room.name(), "§f구체가 터지기 전에 남은 체력을 모두 깎으세요", 5, 70, 15);
+            p.sendTitle("§6" + room.name(), "", 5, 70, 15);
         }
         summonDragon(r);
         if (r.bar != null) { r.bar.setColor(org.bukkit.boss.BarColor.PURPLE); r.bar.setTitle("§6아함카라 §f" + pctLeft(r) + "%"); }
@@ -1100,7 +1200,7 @@ final class AhamkaraGate implements Listener {
         r.ph = P_DONE;
         r.lastT = 0;
         if (r.dragon != null) { Bridge.act(r.dragon, DEATH, 20 * 60); r.w.playSound(r.dragon.getLocation(), Sound.ENTITY_ENDER_DRAGON_DEATH, 1.2f, .8f); }
-        for (Player p : all(r)) p.sendTitle("§6아함카라가 쓰러집니다", "§f열린 입 속으로 들어가 심장을 부수세요", 5, 60, 15);
+        for (Player p : all(r)) p.sendTitle("§6아함카라가 쓰러집니다", "", 5, 60, 15);
     }
 
     private void startHeart(Run r) {
@@ -1108,21 +1208,28 @@ final class AhamkaraGate implements Listener {
         if (r.dragon != null) { r.dragon.remove(); r.dragon = null; }
         double sum = power(all(r));
         r.heartMax = r.heart = Math.max(1, sum * cd2("heart-hits-per-player"));
-        r.heartFx = r.fx.add("heart", "hrun_heart", HEART_AT[0], HEART_AT[1], HEART_AT[2], 0, 1.6, 0).spin(1);
-        r.fx.add("heart", "hrun_flash", HEART_AT[0], HEART_AT[1], HEART_AT[2], 0, 5, 0).billboard().tilt(90, 0);
-        r.fx.add("heart", "wish_beam", HEART_AT[0], HEART_AT[1] - 3.5, HEART_AT[2], 0, .5, 12, .5, 0);
         if (r.bar != null) { r.bar.setColor(org.bukkit.boss.BarColor.RED); r.bar.setTitle("§c아함카라의 심장"); r.bar.setProgress(1); }
         for (Player p : all(r)) {
             p.teleport(new Location(r.w, MAW_IN[0], MAW_IN[1], MAW_IN[2], 0, 0)); p.setFallDistance(0);
-            p.sendTitle("§c용의 입속", "§f목구멍을 지나 심장을 부수세요", 5, 60, 15);
+            p.sendTitle("§c용의 입속", "", 5, 60, 15);
         }
+        showHeart(r);
+    }
+
+    private void showHeart(Run r) {
+        r.fx.clear("heart");
+        r.heartFx = r.fx.add("heart", "hrun_heart", HEART_AT[0], HEART_AT[1], HEART_AT[2], 0, 1.6, 0).spin(1);
+        r.fx.add("heart", "hrun_flash", HEART_AT[0], HEART_AT[1], HEART_AT[2], 0, 5, 0).billboard().tilt(90, 0);
+        r.fx.add("heart", "wish_beam", HEART_AT[0], HEART_AT[1] - 3.5, HEART_AT[2], 0, .5, 12, .5, 0);
     }
 
     private void heartTick(Run r) {
+        if (r.t % 10 == 0 && (r.heartFx == null || r.heartFx.d.isDead())) showHeart(r);   // its chunk was still loading, or unloaded in between
         if (r.t % 20 == 0) {   // it beats
             for (Player p : all(r)) p.playSound(new Location(r.w, HEART_AT[0], HEART_AT[1], HEART_AT[2]), Sound.ENTITY_WARDEN_HEARTBEAT, 2f, .6f);
-            if (r.heartFx != null) r.heartFx.key(r.heartFx.d.getTicksLived() + 1, 4, 1.85).key(r.heartFx.d.getTicksLived() + 5, 8, 1.6);
+            if (r.heartFx != null) r.heartFx.size(1.85, 1.85, 1.85, 4);
         }
+        if (r.t % 20 == 5 && r.heartFx != null) r.heartFx.size(1.6, 1.6, 1.6, 8);
     }
 
     private void heartHit(Run r, Player p, double[] eye, double[] dir) {
@@ -1147,8 +1254,8 @@ final class AhamkaraGate implements Listener {
         finish(r, true);
         if (rewards != null) rewards.cleared(party, 1, solo);   // 1구간 보상
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
-            List<Player> alive = new ArrayList<>();
-            for (Player q : party) if (q.isOnline() && !q.isDead() && q.getWorld().getName().equals(AhamkaraMap.WORLD)) alive.add(q);
+            List<Player> alive = new ArrayList<>(), all = regroup == null || solo ? null : regroup.apply(party);
+            for (Player q : all == null ? party : all) if (q.isOnline() && !q.isDead() && q.getWorld().getName().equals(AhamkaraMap.WORLD)) alive.add(q);
             String error = heartRun == null ? "심장런을 불러오지 못했습니다." : alive.isEmpty() ? "남은 사람이 없습니다." : heartRun.begin(alive, solo, done);
             if (error != null) { for (Player q : alive) q.sendMessage(NAME + "§c" + error); done.accept(true); }
         }, 60);
@@ -1172,42 +1279,50 @@ final class AhamkaraGate implements Listener {
     }
 
     // ---- the screen
+    /** The essence interface of PipiTravel (EssenceHud): seconds left, seconds in all, is a symbol within reach of the release. Sent on change and once a second. */
+    private void essenceHud(Run r, Player p) {
+        Location l = p.getLocation();
+        double reach = cd("release-reach");
+        boolean near = false;
+        for (double[] s : r.spots) near |= Math.hypot(l.getX() - s[0], l.getZ() - s[2]) <= reach && Math.abs(l.getY() - s[1]) < 3;
+        String text = "PIPI_ESSENCE:" + (r.essence + 19) / 20 + "|" + ci("essence-seconds") + "|" + (near ? 1 : 0);
+        if (text.equals(r.essenceHud) && r.t % 20 != 0) return;
+        r.essenceHud = text;
+        p.sendMessage(text);
+    }
     private void hud(Run r) {
+        if (r.step == Step.HEART) RaidBar.show(r.bar, "아함카라의 심장", r.heart, r.heartMax, "", "ahamkara_soul_stone");
+        else RaidBar.show(r.bar, "아함카라", r.hp, r.max, "", "ahamkara_soul_stone");
         for (Room room : r.rooms) for (Player p : players(r, room)) {
             boolean dragonRoom = room == r.dr();
             String s;
             if (r.step == Step.TOP) {
                 int pct = (int) Math.min(99, r.stun * 100 / stunNeed(r));
-                if (r.ph == P_ORB) s = "§5구체가 터지기까지 §f" + Math.max(0, (LENGTH.get(ORB) + orbTicks(r) - r.animT + 19) / 20) + "초 §7· 기억한 눈 " + r.hit.size() + "/" + r.shown.length;
-                else if (r.eyesDone) s = "§a눈을 모두 맞혔습니다";
-                else s = "§c그로기 §f" + r.rounds + "/" + ci2("rounds") + " · " + pct + "% §7(푸른 촉수 · 빨간 입) · 기억한 눈 " + r.topEyes.size() + "개";
-                bar(p, s); continue;
-            }
-            if (r.step == Step.LAST) {
-                bar(p, r.hp <= 0 ? "§6아함카라가 쓰러집니다" : r.ph == P_ORB ? "§5구체가 터지기까지 §f" + Math.max(0, (LENGTH.get(ORB) + orbTicks(r) - r.animT + 19) / 20) + "초 §7· 구체를 공격 · 아함카라 " + pctLeft(r) + "%" : "§5용이 입을 엽니다 §7· 아함카라 " + pctLeft(r) + "%");
+                s = r.ph == P_ORB || r.eyesDone ? "" : "§c그로기 §f" + r.rounds + "/" + ci2("rounds") + " · " + pct + "%";
+                if (!s.isEmpty()) bar(p, s);
                 continue;
             }
-            if (r.step == Step.HEART) { bar(p, "§c심장 §f" + (int) Math.ceil(Math.max(0, r.heart) * 100 / r.heartMax) + "% §7· 목구멍 끝 심장 방에서 심장을 공격"); continue; }
-            if (r.step == Step.DIVE) {
-                if (!r.gathered) { int in = 0; List<Player> party = all(r); for (Player q : party) if (inCircle(q.getLocation())) in++; bar(p, "§b마법진에 모이세요 §f" + in + "/" + party.size()); continue; }
-                int left = 0; for (double v : r.sore) if (v > 0) left++; bar(p, "§6고름 §f" + (PUS.length - left) + "/" + PUS.length + " §7· 떨어지면서 빛나는 고름을 공격 · 아함카라 " + pctLeft(r) + "%"); continue;
+            if (r.step == Step.LAST) {
+                bar(p, r.hp <= 0 ? "§6아함카라가 쓰러집니다" : "§6아함카라 §f" + pctLeft(r) + "%");
+                continue;
             }
-            if (r.step == Step.LIFT) s = r.lifted.contains(p.getUniqueId()) ? "§7다른 사람을 기다리는 중" : "§a승강기 빛기둥에 들어가세요";
-            else if (r.step == Step.SWAP) s = "§7용과 수문장이 방을 바꿉니다";
+            if (r.step == Step.HEART) { bar(p, "§c심장 §f" + (int) Math.ceil(Math.max(0, r.heart) * 100 / r.heartMax) + "%"); continue; }
+            if (r.step == Step.DIVE) {
+                if (!r.gathered) { int in = 0; List<Player> party = all(r); for (Player q : party) if (inCircle(q.getLocation())) in++; bar(p, "§b마법진 §f" + in + "/" + party.size()); continue; }
+                int left = 0; for (double v : r.sore) if (v > 0) left++; bar(p, "§6고름 §f" + (PUS.length - left) + "/" + PUS.length + " §7· 아함카라 " + pctLeft(r) + "%"); continue;
+            }
+            if (r.step == Step.LIFT) s = r.lifted.contains(p.getUniqueId()) ? "§7다른 사람을 기다리는 중" : "";
+            else if (r.step == Step.SWAP) s = "";
             else if (dragonRoom) {
                 int pct = (int) Math.min(99, r.stun * 100 / stunNeed(r));
-                if (r.step == Step.ROUND1 && r.revealed) s = "§e켜진 눈을 옆 방에 알려주세요 §7· 옆 방 정화 " + (r.cleansed ? "§a완료" : "§c진행 중");
-                else if (r.step == Step.ROUND2 && r.eyesDone) s = "§a눈을 모두 맞혔습니다 §7· 옆 방 정화 " + (r.cleansed ? "§a완료" : "§c진행 중");
-                else if (r.step == Step.ROUND2 && r.ph == P_ORB) s = "§5구체가 터지기까지 §f" + Math.max(0, (LENGTH.get(ORB) + ci("orb-seconds") * 20 - r.animT + 19) / 20) + "초 §7· 알려준 눈 " + r.hit.size() + "/2 · 구체 피해 " + (long) r.dealt;
-                else if (r.step == Step.ROUND2) s = "§5용이 무언가를 준비합니다";
-                else s = "§c그로기 §f" + pct + "% §7(바닥에 박혀 푸르게 빛나는 촉수 · 빨갛게 빛나는 입을 공격)";
+                s = r.step == Step.ROUND2 || r.revealed ? "" : "§c그로기 §f" + pct + "%";
             } else {
-                if (r.cleansed) s = "§a정화 완료 §7· 옆 방을 기다리는 중";
-                else if (r.captain != null) s = "§6비늘 수문장을 쓰러뜨리세요";
-                else if (p.getUniqueId().equals(r.holder)) s = "§b정수 §f" + (r.essence + 19) / 20 + "초 §7· 평타 레이저 · §bQ 방출§7을 빛나는 문양에";
-                else s = "§b정수: " + (r.holder == null ? "-" : Bukkit.getOfflinePlayer(r.holder).getName()) + " §f" + (r.essence + 19) / 20 + "초 §7· 기둥 위에서 빛나는 문양을 알려주세요";
+                s = "";
+                if (r.cleansed || r.captain != null || r.holder == null) { }
+                else if (p.getUniqueId().equals(r.holder)) essenceHud(r, p);
+                else s = "§b정수: " + Bukkit.getOfflinePlayer(r.holder).getName() + " §f" + (r.essence + 19) / 20 + "초";
             }
-            bar(p, s);
+            if (!s.isEmpty()) bar(p, s);
         }
     }
 
@@ -1317,7 +1432,15 @@ final class AhamkaraGate implements Listener {
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
-    public void dragonHurt(EntityDamageEvent e) { if (e.getEntity().getScoreboardTags().contains(TAG)) e.setCancelled(true); }
+    public void dragonHurt(EntityDamageEvent e) {
+        if (!e.getEntity().getScoreboardTags().contains(TAG)) return;
+        boolean was = e.isCancelled();
+        double dmg = e.getFinalDamage();
+        e.setCancelled(true);
+        Run r = run;
+        if (r == null || was || dmg <= 0 || !weakSpot(r, e.getEntity()) || !(e instanceof EntityDamageByEntityEvent by) || !(AhamkaraMobs.source(by.getDamager()) instanceof Player p) || !in(p) || holding(p)) return;
+        weakDamage(r, p, (LivingEntity) e.getEntity(), dmg);
+    }
 
     private void leave(Player p) {
         Run r = run;
@@ -1339,7 +1462,9 @@ final class AhamkaraGate implements Listener {
             try {
                 Object level = w.getClass().getMethod("getHandle").invoke(w);
                 Object nms = Class.forName(C).getMethod("spawn", Object.class, String.class, double.class, double.class, double.class, float.class).invoke(null, level, kind, x, y, z, yaw);
-                return (LivingEntity) nms.getClass().getMethod("getBukkitEntity").invoke(nms);
+                LivingEntity made = (LivingEntity) nms.getClass().getMethod("getBukkitEntity").invoke(nms);
+                DRAGONS.add(made.getEntityId());
+                return made;
             } catch (ReflectiveOperationException | RuntimeException | LinkageError ex) {
                 Bukkit.getLogger().warning("[PipiLife] 아함카라를 만들지 못했습니다. PipiFacilities 서버 버전을 확인하세요: " + ex);
                 return null;

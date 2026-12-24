@@ -128,7 +128,14 @@ final class Armory implements Listener {
     }
 
     // ---- combat mode ----
+    /** Hotbar slot of the weapon in combat mode, -1 outside of it. */
+    static int combatSlot(Player player) {
+        Armory a = instance;
+        State s = a == null ? null : a.states.get(player.getUniqueId());
+        return s == null ? -1 : s.slot;
+    }
     boolean combatCommand(Player player, String[] args) {
+        if (AhamkaraGate.holding(player)) { AhamkaraGate.noCombatSwitch(player); return true; }
         if (args.length >= 2 && args[1].equals("on")) {
             int preferred = 0;
             if (args.length >= 3) try { preferred = Integer.parseInt(args[2]); } catch (NumberFormatException ignored) { }

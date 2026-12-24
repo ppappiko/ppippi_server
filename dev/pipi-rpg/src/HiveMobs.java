@@ -95,8 +95,9 @@ final class HiveMobs {
 
     // ------------------------------------------------------------------ bridge
     /** The modelled mob, or null when PipiFacilities is not on the server (then use fallback(kind)). */
-    LivingEntity spawn(Location at, String kind) {
-        if (!modeled(kind)) return null;
+    LivingEntity spawn(Location at, String kind) { return spawn(at, kind, modeled(kind)); }
+    private LivingEntity spawn(Location at, String kind, boolean known) {
+        if (!known) return null;
         try {
             Object world = at.getWorld().getClass().getMethod("getHandle").invoke(at.getWorld());
             Object nms = Class.forName("dev.pipi.facilities.RaidMobs").getMethod("spawn", Object.class, String.class, double.class, double.class, double.class, float.class)
@@ -108,6 +109,44 @@ final class HiveMobs {
             if (!warned) { warned = true; raid.plugin.getLogger().warning("군체 몬스터 모델 생성 실패(바닐라 몹으로 대체): PipiFacilities 서버 버전 확인: " + ex); }
             return null;
         }
+    }
+
+    /** 비탄의 군주 (looks only, never in brains). An older PipiFacilities would make a runner of it: then null. */
+    LivingEntity spawnLord(Location at) {
+        try {
+            Class.forName("dev.pipi.facilities.RaidMobs").getDeclaredField("LORD");
+        } catch (ReflectiveOperationException | LinkageError old) { return null; }
+        LivingEntity e = spawn(at, "sorrow_lord", true);
+        if (e != null) brains.remove(e.getUniqueId());
+        return e;
+    }
+    void placeLord(LivingEntity e, Location l, float yaw) {
+        try { Class.forName("dev.pipi.facilities.RaidMobs").getMethod("place", Object.class, double.class, double.class, double.class, float.class, float.class).invoke(null, handle(e), l.getX(), l.getY(), l.getZ(), yaw, 0f); }
+        catch (ReflectiveOperationException | RuntimeException ignored) { }
+    }
+    void lordFlags(LivingEntity e, int flags) {
+        try { Class.forName("dev.pipi.facilities.RaidMobs").getMethod("eyes", Object.class, int.class).invoke(null, handle(e), flags); }
+        catch (ReflectiveOperationException | RuntimeException ignored) { }
+    }
+
+    /** Ticks of the model's death motion (the bomber bursts instead). */
+    private static final Map<String, Integer> DEATH = Map.of("runner", 30, "acolyte", 34, "knight", 48, "wizard", 34, "keeper", 38, "ogre", 56, "tentacle", 40);
+    /** A slain model plays its death before it goes: it can no longer be hit and does nothing. false = remove it at once (vanilla stand-in). */
+    boolean corpse(LivingEntity e, String kind) {
+        Integer len = DEATH.get(kind.equals("decoy") ? "keeper" : canon(kind));
+        try { if (len == null || !e.isValid() || !handle(e).getClass().getName().startsWith("dev.pipi.facilities.RaidMobs")) return false; }
+        catch (ReflectiveOperationException | RuntimeException ex) { return false; }
+        for (String t : new ArrayList<>(e.getScoreboardTags())) e.removeScoreboardTag(t);
+        e.addScoreboardTag(RaidSorrow.FX);
+        e.setInvulnerable(true);
+        e.setSilent(true);
+        e.setGlowing(false);
+        e.setCustomNameVisible(false);
+        e.setCustomName(null);
+        if (e instanceof Mob m) m.setAI(false);
+        act(e, 4, len + 40);
+        Bukkit.getScheduler().runTaskLater(raid.plugin, () -> { if (e.isValid()) e.remove(); }, len);
+        return true;
     }
 
     private static Object handle(Entity e) throws ReflectiveOperationException { return e.getClass().getMethod("getHandle").invoke(e); }
@@ -173,7 +212,7 @@ final class HiveMobs {
             case "runner" -> { if (d < 2.3) start(b, 9); }
             case "bomber" -> { if (d < 2.9) start(b, 40); }
             case "acolyte" -> { if (d < 20 && b.e.hasLineOfSight(t)) start(b, 18); }
-            case "knight" -> { if (d < 3) { b.atk = 100; act(b.e, 2, 8); } else if (d < 24 && b.e.hasLineOfSight(t)) start(b, 28); }
+            case "knight" -> { if (d < 3) { b.atk = 100; act(b.e, 3, 10); } else if (d < 24 && b.e.hasLineOfSight(t)) start(b, 28); }
             case "wizard" -> { if (d < 24 && b.e.hasLineOfSight(t)) start(b, 24); }
             case "keeper" -> { if (d < 14 && b.e.hasLineOfSight(t)) start(b, 27); }
             case "ogre" -> {

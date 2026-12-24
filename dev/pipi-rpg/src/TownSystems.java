@@ -673,6 +673,7 @@ final class TownSystems implements Listener {
         }
         bag.setStorageContents(contents);
         score.setScore((int) balance);
+        if (!menu.buy) plugin.questCount(player, "sell");
         tell(player, (menu.buy ? "구매" : "판매") + " 완료 · " + fmt(total) + "골드");
         openShopTab(player, menu.tab, null);
     }
@@ -1325,6 +1326,7 @@ final class TownSystems implements Listener {
             Integer.toString(progress.count()), Long.toString(progress.interval()), Integer.toString(claimed), Long.toString(pausedAt(job)));
         if (!plugin.store(key, next)) return tell(player, "가공 상태를 저장하지 못했습니다.");
         plugin.tutorialCrafted(player, job.get(0));
+        plugin.questCount(player, "craft");
         if (cursor) player.setItemOnCursor(output);
         else {
             int left = take * unit;
@@ -1670,6 +1672,10 @@ final class TownSystems implements Listener {
         return stage == 4 ? List.of(wardenSoulStone(5)) : stage == 5 ? List.of(ahamkaraSoulStone(5)) : List.of();
     }
 
+    int researchStage(Player player) { return openStage(player); }
+    boolean researched(Player player, String key) { return learned(player, key); }
+    int gearLevel(ItemStack item) { return gearValue(item, "level", 0); }
+
     private int openStage(Player player) {
         return Math.clamp(plugin.data().getInt(user(player) + ".research-stage", 1), 1, RESEARCH_STAGES.size());
     }
@@ -1766,9 +1772,11 @@ final class TownSystems implements Listener {
     /** tier = boss tier group in the 장비 제작 screen (0 엔더 드래곤 · 1 워든 · 2~5 future bosses); group = weapon | melee | ranged | magic | tool. */
     private static final String AMBER_PICK = "호박석 곡괭이", RED_JADE_PICK = "홍옥석 곡괭이";
     private record ForgeRecipe(Material material, String label, int plates, int diamonds, int gold, int tier, String group) {}
-    /** Chest slots carrying the visible forge recipes (22 preview · 31 result · 40 craft · 41 confirm · 49 back are reserved). */
-    private static final int[] FORGE_SLOTS = java.util.stream.IntStream.range(0, 54)
-        .filter(i -> i != 22 && i != 31 && i != 40 && i != 41 && i != 49).toArray();
+    /** Chest slots carrying the visible forge recipes (22 preview · 31 result · 40 craft · 41 confirm · 49 back · 50~53 boss tabs are reserved). */
+    private static final int[] FORGE_SLOTS = java.util.stream.IntStream.range(0, 49)
+        .filter(i -> i != 22 && i != 31 && i != 40 && i != 41).toArray();
+    /** Boss tabs of the 장비 제작 screen: chest slot 50 + tier. One tab = the recipes of one tier (all of them would not fit in a chest). */
+    private static final int FORGE_TAB = 50, FORGE_TABS = 4;
     private static final class ForgeDesk implements InventoryHolder {
         final int tab, selected;
         final boolean confirming;
@@ -1833,7 +1841,7 @@ final class TownSystems implements Listener {
 
     /** Boss clear a forge recipe needs: null = always open; "future" = boss not implemented yet (never shown). */
     private static String forgeBoss(ForgeRecipe recipe) {
-        return switch (recipe.tier()) { case 0 -> null; case 1 -> "warden"; default -> "future"; }; // 1티어 = 워든 처치 (엔더 드래곤 관문은 삭제됨)
+        return switch (recipe.tier()) { case 0 -> null; case 1 -> "warden"; case 2 -> "sorrow"; case 3 -> "ahamkara"; default -> "future"; }; // 1티어 = 워든 처치 (엔더 드래곤 관문은 삭제됨)
     }
 
     private boolean forgeUnlocked(Player player, ForgeRecipe recipe) {
@@ -1841,9 +1849,21 @@ final class TownSystems implements Listener {
         return boss == null || BOSSES.contains(boss) && bossCleared(player.getUniqueId(), boss);
     }
 
-    /** Recipes this player can see and craft (hidden ones are neither sent to the client nor craftable). */
-    private List<ForgeRecipe> forgeRecipes(Player player) {
-        return forgeCatalog(player).stream().filter(recipe -> forgeUnlocked(player, recipe)).toList();
+    /** Recipes of one tier tab this player can see and craft (hidden ones are neither sent to the client nor craftable). */
+    private List<ForgeRecipe> forgeRecipes(Player player, int tier) {
+        return forgeCatalog(player).stream().filter(recipe -> recipe.tier() == tier && forgeUnlocked(player, recipe)).toList();
+    }
+
+    private boolean forgeTabOpen(Player player, int tier) { return !forgeRecipes(player, tier).isEmpty(); }
+
+    private ItemStack forgeTabIcon(int tier, boolean selected) {
+        String[] ids = {null, "warden_soul_stone", "sorrow_soul_stone", "ahamkara_soul_stone"}, names = {"기본", "워든", "통곡의 왕좌", "아함카라"};
+        Material mod = ids[tier] == null ? null : ModItems.byIdOrNull(ids[tier]);
+        ItemStack icon = plugin.statusIcon(tier == 0 ? Material.ANVIL : mod != null ? mod : Material.NETHER_STAR, names[tier] + " · " + tier + "티어");
+        var meta = icon.getItemMeta();
+        meta.getPersistentDataContainer().set(new NamespacedKey(plugin, "forge_tab"), PersistentDataType.STRING, tier + ":" + (selected ? 1 : 0));
+        icon.setItemMeta(meta);
+        return icon;
     }
 
     private static int forgeSlotIndex(int slot) {
@@ -1852,10 +1872,10 @@ final class TownSystems implements Listener {
     }
 
     // ---- boss clears: per player in data "town.<uuid>.boss-clear.<boss>" (gate the smith's gear tiers) ----
-    static final List<String> BOSSES = List.of("warden", "ender_dragon");
+    static final List<String> BOSSES = List.of("warden", "sorrow", "ahamkara", "ender_dragon");
     private final Map<UUID, Set<UUID>> dragonDamagers = new HashMap<>();
 
-    private static String bossName(String boss) { return boss.equals("warden") ? "워든" : "엔더 드래곤"; }
+    private static String bossName(String boss) { return switch (boss) { case "warden" -> "워든"; case "sorrow" -> "통곡의 왕좌"; case "ahamkara" -> "아함카라"; default -> "엔더 드래곤"; }; }
 
     boolean bossCleared(UUID id, String boss) { return plugin.data().getBoolean("town." + id + ".boss-clear." + boss); }
 
@@ -1870,6 +1890,8 @@ final class TownSystems implements Listener {
             Player player = Bukkit.getPlayer(id);
             if (player == null || !player.isOnline()) continue;
             refreshForgeDesk(player);
+            int tier = boss.equals("warden") ? 1 : boss.equals("sorrow") ? 2 : boss.equals("ahamkara") ? 3 : 0;
+            if (tier > 0) player.sendMessage("§6[대장간] §f" + bossName(boss) + " 처치! 이제 대장간에서 §e" + tier + "티어 무기와 방어구§f를 만들 수 있습니다.");
         }
     }
 
@@ -1879,12 +1901,12 @@ final class TownSystems implements Listener {
             openForgeDesk(player, menu.tab, -1, false, null);
     }
 
-    /** /pipilife bossclear <player> <warden|ender_dragon> [remove] (op test command). */
+    /** /pipilife bossclear <player> <warden|sorrow|ahamkara|ender_dragon> [remove] (op test command). */
     boolean bossClearCommand(Player sender, String[] args) {
         if (!sender.isOp()) return tell(sender, "§c관리자 전용 명령어입니다.");
         if (args.length < 3 || args.length > 4 || !BOSSES.contains(args[2].toLowerCase(Locale.ROOT))
             || args.length == 4 && !args[3].equalsIgnoreCase("remove"))
-            return tell(sender, "/pipilife bossclear <플레이어> <warden|ender_dragon> [remove]");
+            return tell(sender, "/pipilife bossclear <플레이어> <warden|sorrow|ahamkara|ender_dragon> [remove]");
         String boss = args[2].toLowerCase(Locale.ROOT);
         Player online = Bukkit.getPlayerExact(args[1]);
         OfflinePlayer target = online;
@@ -2052,8 +2074,9 @@ final class TownSystems implements Listener {
             inventory.setItem(16, plugin.statusIcon(Material.GRINDSTONE, "제련", "제작한 장비·도구를 부수고", "제작 재료의 절반(올림)을 돌려받습니다"));
             inventory.setItem(22, plugin.statusIcon(Material.BARRIER, "나가기"));
         } else {
-            // every visible recipe goes out at once; the PipiTravel client groups them by boss tab / tier group via pipilife:forge_group
-            List<ForgeRecipe> recipes = forgeRecipes(player);
+            // the recipes of the open tier tab; the PipiTravel client groups them via pipilife:forge_group and draws the tabs from pipilife:forge_tab
+            List<ForgeRecipe> recipes = forgeRecipes(player, tab);
+            for (int t = 0; t < FORGE_TABS; t++) if (t == tab || forgeTabOpen(player, t)) inventory.setItem(FORGE_TAB + t, forgeTabIcon(t, t == tab));
             NamespacedKey groupKey = new NamespacedKey(plugin, "forge_group");
             for (int i = 0; i < recipes.size() && i < FORGE_SLOTS.length; i++) {
                 ForgeRecipe recipe = recipes.get(i);
@@ -2106,10 +2129,13 @@ final class TownSystems implements Listener {
                 if (menu.confirming || menu.result != null) openForgeDesk(player, menu.tab, menu.selected, false, null);
                 else openForgeDesk(player, -1, -1, false, null);
             } else if (menu.confirming && slot == 41) {
-                List<ForgeRecipe> recipes = forgeRecipes(player);
+                List<ForgeRecipe> recipes = forgeRecipes(player, menu.tab);
                 if (menu.selected < 0 || menu.selected >= recipes.size()) return;
                 ItemStack result = createForgeItem(player, recipes.get(menu.selected));
                 if (player.getOpenInventory().getTopInventory().getHolder() == menu) openForgeDesk(player, menu.tab, menu.selected, false, result);
+            } else if (!menu.confirming && menu.result == null && slot >= FORGE_TAB) {
+                int tier = slot - FORGE_TAB;
+                if (tier != menu.tab && tier < FORGE_TABS && forgeTabOpen(player, tier)) openForgeDesk(player, tier, -1, false, null);
             } else if (!menu.confirming && menu.result == null) {
                 int index = forgeSlotIndex(slot);
                 if (index >= 0) openForgeDesk(player, menu.tab, index, false, null);

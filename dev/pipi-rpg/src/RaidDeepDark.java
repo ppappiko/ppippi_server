@@ -2217,7 +2217,7 @@ final class RaidDeepDark implements Listener {
                 for (Player p : online(s)) p.sendTitle("§c전멸...", "", 0, 80, 10);
                 for (Player p : alive) p.setHealth(0);
                 go(St.END);
-                Bukkit.getScheduler().runTaskLater(plugin, () -> { if (session == s && s.fight == this && s.stage == Stage.FIGHT) fail(s, "광역 음파 공격에 전멸했습니다."); }, 60L);
+                Bukkit.getScheduler().runTaskLater(plugin, () -> { if (session == s && s.fight == this && s.stage == Stage.FIGHT) fail(s, "전멸했습니다."); }, 60L);
             }
         }
 
@@ -2240,6 +2240,7 @@ final class RaidDeepDark implements Listener {
             snd(w, bx, groundY() + 3, bz, Sound.ENTITY_WARDEN_DEATH, 6f, .6f);
             unGhostAll(s);
             s.deathAt.clear();
+            if (plugin.extras != null) plugin.extras.firstClear("warden", online(s));   // 서버 최초 클리어 칭호 (기록 전에)
             try { town.grantBossClear(new ArrayList<>(s.members), "warden"); } // 보스 처치 기록 (대장간 보스 탭)
             catch (RuntimeException ex) { plugin.getLogger().severe("warden clear record failed: " + ex); }
             for (Player p : online(s)) {
